@@ -13,6 +13,7 @@ model Personne {
   dateNaissance     DateTime           @map("dt_naissance")
   sexe              Sexe
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   beneficiaire Beneficiaire?
   familleAgent FamilleAgent?

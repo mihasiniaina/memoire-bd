@@ -20,6 +20,7 @@ model Prestataire {
   echeanceResiliation    String?            @map("echenace_resiliation")
   observation            String?
   suppressionStatut      SuppressionStatut?
+  causeSuppression       String?            @map("cause_suppression")
 
   attestations     Attestation[]
   facturesGlobales FactureGlobale[]
@@ -42,6 +43,7 @@ model Lieu {
   id                Int                @id @default(autoincrement())
   nom               String             @map("nom")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   prestataires Prestataire[]
 
@@ -56,6 +58,7 @@ model CategoriePrestataire {
   id                Int                @id @default(autoincrement())
   nom               String             @map("nom")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   prestataires Prestataire[]
 

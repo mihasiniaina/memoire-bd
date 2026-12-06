@@ -3,6 +3,7 @@ model Direction {
   nom               String
   services          Service[]
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   structure StructureOrganisationnelle @relation(fields: [codeDirection], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
@@ -18,6 +19,7 @@ model Service {
   nom               String
   codeDirection     String             @map("code_direction")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   direction Direction @relation(fields: [codeDirection], references: [codeDirection])
 

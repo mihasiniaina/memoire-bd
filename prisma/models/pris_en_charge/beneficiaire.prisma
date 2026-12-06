@@ -3,6 +3,7 @@ model Beneficiaire {
   idp                   String                @unique @map("idp")
   observationIDP        String?               @map("observation_idp")
   suppressionStatut     SuppressionStatut?
+  causeSuppression      String?               @map("cause_suppression")
   attestations          Attestation[]
   facturesIndividuelles FactureIndividuelle[]
   lignesSuivi           LigneSuivi[]

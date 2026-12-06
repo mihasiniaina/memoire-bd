@@ -15,6 +15,7 @@ model Agent {
   statutPEC                StatutPEC          @map("statut_pec")
   agentType                AgentType          @default(AGENT_ACTIF) @map("agent_type")
   suppressionStatut        SuppressionStatut?
+  causeSuppression         String?             @map("cause_suppression")
 
   familleAgent FamilleAgent[]
 
@@ -40,6 +41,7 @@ model CategorieAgent {
   id                Int                @id @default(autoincrement())
   codeCategory      String             @unique @map("code_category")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
   agents            Agent[]
 
   createdAt DateTime @default(now()) @map("created_at")

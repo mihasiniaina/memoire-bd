@@ -16,6 +16,7 @@ model Attestation {
   statut             StatutAttestation  @default(EN_ATTENTE)
   datePEC            DateTime           @map("dt_pec")
   suppressionStatut  SuppressionStatut?
+  causeSuppression   String?            @map("cause_suppression")
 
   prestataireID   Int    @map("prestataire_id")
   idpBeneficiaire String @map("beneficiaire_id")

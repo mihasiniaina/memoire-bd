@@ -5,6 +5,7 @@ model FamilleAgent {
   conjoint          Conjoint?
   enfant            Enfant?
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   personne Personne @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
@@ -21,6 +22,7 @@ model Conjoint {
   id                Int                @id
   numConjoint       Int                @unique @default(autoincrement()) @map("num_conjoint")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   familleAgent FamilleAgent @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
@@ -35,6 +37,7 @@ model Enfant {
   id                Int                @id
   numEnfant         Int                @unique @default(autoincrement()) @map("num_enfant")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
 
   familleAgent FamilleAgent @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 

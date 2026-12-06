@@ -20,6 +20,7 @@ model StructureOrganisationnelle {
   id                             String                         @id
   structureOrganisationnelleType StructureOrganisationnelleType @map("structure_organisationnelle_type")
   suppressionStatut              SuppressionStatut?
+  causeSuppression               String?                         @map("cause_suppression")
   agence                         Agence?
   direction                      Direction?
 
@@ -36,6 +37,7 @@ model Agence {
   codeAgence        String                     @id @map("code_agence")
   nomAgence         String                     @map("nom_agence")
   suppressionStatut SuppressionStatut?
+  causeSuppression  String?                    @map("cause_suppression")
   structure         StructureOrganisationnelle @relation(fields: [codeAgence], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   createdAt DateTime @default(now()) @map("created_at")
