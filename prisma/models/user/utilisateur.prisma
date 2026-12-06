@@ -1,17 +1,27 @@
 model Utilisateur {
-  id        Int            @id @default(autoincrement())
-  nom       String
-  role      RoleUtilisateur
-  username  String?
-  email     String?        @unique
-  mdp       String?        @map("mot_de_passe")
-  profil    String?
+  id         Int             @id @default(autoincrement())
+  keycloakId String?         @unique @map("keycloak_id") @db.Uuid
+  nom        String
+  role       RoleUtilisateur @default(OPERATEUR)
+  email      String?         @unique
+  profil     String?
+  actif      Boolean         @default(true)
+
+  roles  UtilisateurRole[]
+  groupes GroupeMembre[]
+  sessions Session[]
+  invitationsRecues Invitation[] @relation("InvitationsRecues")
+  invitationsCreees Invitation[] @relation("InvitationsCreees")
+
   facturesEnregistrees FactureGlobale[]   @relation("FactureEnregistreePar")
   facturesValidees     FactureGlobale[]   @relation("FactureValideePar")
   mouvementsEffectues  MouvementFacture[] @relation("MouvementEffectuePar")
   mouvementsRecus      MouvementFacture[] @relation("MouvementAdresseA")
   lignesSuivi          LigneSuivi[]
   piecesJointesAjoutees PieceJointeFacture[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("utilisateur")
   @@schema("utilisateur")

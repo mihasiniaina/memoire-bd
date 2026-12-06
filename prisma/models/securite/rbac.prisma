@@ -1,0 +1,186 @@
+enum TypeGroupe {
+  POSTE     @map("poste")
+  SERVICE   @map("service")
+  DIRECTION @map("direction")
+  AGENCE    @map("agence")
+  AUTRE     @map("autre")
+
+  @@map("type_groupe")
+  @@schema("securite")
+}
+
+enum StatutInvitation {
+  EN_ATTENTE @map("en_attente")
+  ENVOYEE    @map("envoyee")
+  ACCEPTEE   @map("acceptee")
+  EXPIREE    @map("expiree")
+  ANNULEE    @map("annulee")
+  ECHEC      @map("echec")
+
+  @@map("statut_invitation")
+  @@schema("securite")
+}
+
+model Role {
+  id              Int              @id @default(autoincrement())
+  code            String           @unique @db.VarChar(100)
+  nom             String           @db.VarChar(150)
+  description     String?
+  roleFacturation RoleUtilisateur? @map("role_facturation")
+  estSysteme      Boolean          @default(false) @map("est_systeme")
+  actif           Boolean          @default(true)
+
+  utilisateurs UtilisateurRole[]
+  groupes      GroupeRole[]
+  permissions  RolePermission[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("roles")
+  @@schema("securite")
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  code        String           @unique @db.VarChar(150)
+  nom         String           @db.VarChar(150)
+  description String?
+  module      String           @db.VarChar(50)
+
+  roles RolePermission[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([module])
+  @@map("permissions")
+  @@schema("securite")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+  @@schema("securite")
+}
+
+model UtilisateurRole {
+  utilisateurId Int @map("utilisateur_id")
+  roleId        Int @map("role_id")
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  role        Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  attribueLe DateTime @default(now()) @map("attribue_le")
+
+  @@id([utilisateurId, roleId])
+  @@index([roleId])
+  @@map("utilisateur_roles")
+  @@schema("securite")
+}
+
+model Groupe {
+  id          Int        @id @default(autoincrement())
+  code        String     @unique @db.VarChar(100)
+  nom         String     @db.VarChar(150)
+  description String?
+  type        TypeGroupe @default(AUTRE)
+  actif       Boolean    @default(true)
+
+  membres GroupeMembre[]
+  roles   GroupeRole[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([type])
+  @@map("groupes")
+  @@schema("securite")
+}
+
+model GroupeMembre {
+  groupeId      Int @map("groupe_id")
+  utilisateurId Int @map("utilisateur_id")
+
+  groupe      Groupe      @relation(fields: [groupeId], references: [id], onDelete: Cascade)
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  ajouteLe DateTime @default(now()) @map("ajoute_le")
+
+  @@id([groupeId, utilisateurId])
+  @@index([utilisateurId])
+  @@map("groupe_membres")
+  @@schema("securite")
+}
+
+model GroupeRole {
+  groupeId Int @map("groupe_id")
+  roleId   Int @map("role_id")
+
+  groupe Groupe @relation(fields: [groupeId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  attribueLe DateTime @default(now()) @map("attribue_le")
+
+  @@id([groupeId, roleId])
+  @@index([roleId])
+  @@map("groupe_roles")
+  @@schema("securite")
+}
+
+model Invitation {
+  id          Int               @id @default(autoincrement())
+  email       String            @db.VarChar(254)
+  keycloakId  String?           @map("keycloak_id") @db.Uuid
+  statut      StatutInvitation  @default(EN_ATTENTE)
+  expireLe    DateTime          @map("expire_le")
+  envoyeeLe   DateTime?         @map("envoyee_le")
+  accepteeLe  DateTime?         @map("acceptee_le")
+  derniereErreur String?        @map("derniere_erreur")
+
+  utilisateurId Int?         @map("utilisateur_id")
+  utilisateur   Utilisateur? @relation("InvitationsRecues", fields: [utilisateurId], references: [id], onDelete: SetNull)
+  creeeParId    Int?         @map("creee_par_id")
+  creeePar      Utilisateur? @relation("InvitationsCreees", fields: [creeeParId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([statut])
+  @@index([utilisateurId])
+  @@map("invitations")
+  @@schema("securite")
+}
+
+model Session {
+  id                    String    @id @db.VarChar(64)
+  keycloakSub           String    @map("keycloak_sub") @db.VarChar(255)
+  accessTokenChiffre    String    @map("access_token_chiffre") @db.Text
+  refreshTokenChiffre   String    @map("refresh_token_chiffre") @db.Text
+  idTokenChiffre        String?   @map("id_token_chiffre") @db.Text
+  csrfTokenChiffre      String    @map("csrf_token_chiffre") @db.Text
+  accessExpireLe        DateTime  @map("access_expire_le")
+  refreshExpireLe       DateTime? @map("refresh_expire_le")
+  inactiviteExpireLe    DateTime  @map("inactivite_expire_le")
+  expirationAbsolue     DateTime  @map("expiration_absolue")
+  revoqueeLe            DateTime? @map("revoquee_le")
+  derniereActiviteLe    DateTime  @default(now()) @map("derniere_activite_le")
+
+  utilisateurId Int         @map("utilisateur_id")
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([utilisateurId])
+  @@index([inactiviteExpireLe])
+  @@map("sessions")
+  @@schema("securite")
+}
