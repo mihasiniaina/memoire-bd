@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import {
+  bool,
   cleanEnv,
   port,
   str,
   num,
+  url,
   makeValidator,
   EnvError,
   EnvMissingError,
@@ -27,6 +29,20 @@ const dirName = makeValidator<string>((input) => {
   return input;
 });
 
+/** Requires a base64url secret that decodes to exactly 32 bytes. */
+const cle32Octets = makeValidator<string>((input) => {
+  let decoded: Buffer;
+  try {
+    decoded = Buffer.from(input, 'base64url');
+  } catch {
+    throw new Error('La clé doit être encodée en base64url.');
+  }
+  if (decoded.length !== 32) {
+    throw new Error('La clé doit contenir exactement 32 octets.');
+  }
+  return input;
+});
+
 const validators = {
   NODE_ENV: str({
     choices: ['development', 'production'],
@@ -37,6 +53,26 @@ const validators = {
   DB_NAME: str({ default: 'cem_facturation' }),
   DB_USER: str({ default: 'postgres' }),
   DB_PASSWORD: str({ default: 'postgres' }),
+
+  APP_BASE_URL: url({ default: 'http://localhost:3000' }),
+  FRONTEND_BASE_URL: url({ default: 'http://localhost:5173' }),
+
+  KEYCLOAK_URL: url({ default: 'http://localhost:8080' }),
+  KEYCLOAK_REALM: str({ default: 'cem' }),
+  KEYCLOAK_BFF_CLIENT_ID: str({ default: 'frais-medicaux-cem-bff' }),
+  KEYCLOAK_BFF_CLIENT_SECRET: str({ default: 'dev-bff-secret' }),
+  KEYCLOAK_ADMIN_CLIENT_ID: str({ default: 'frais-medicaux-cem-admin' }),
+  KEYCLOAK_ADMIN_CLIENT_SECRET: str({ default: 'dev-admin-secret' }),
+  KEYCLOAK_TIMEOUT_MS: num({ default: 10000 }),
+  KEYCLOAK_INVITATION_TTL_SECONDS: num({ default: 7 * 24 * 60 * 60 }),
+
+  SESSION_COOKIE_NAME: str({ default: 'cem_session' }),
+  SESSION_COOKIE_SECURE: bool({ default: false }),
+  SESSION_IDLE_TTL_SECONDS: num({ default: 30 * 60 }),
+  SESSION_ABSOLUTE_TTL_SECONDS: num({ default: 15 * 24 * 60 * 60 }),
+  SESSION_ENCRYPTION_KEY: cle32Octets({
+    default: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  }),
 
   STORAGE_ROOT: str({ default: 'data' }),
   UPLOAD_MAX_IMAGE_SIZE: num({ default: DEFAULT_MAX_IMAGE_SIZE }),
@@ -94,7 +130,40 @@ const DATABASE_URL =
   `postgresql://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}` +
   `@${DB_HOST}:${DB_PORT}/${DB_NAME}`;
 
+const withoutTrailingSlash = (value: string): string => value.replace(/\/+$/, '');
+
+const KEYCLOAK_ISSUER =
+  `${withoutTrailingSlash(cleaned.KEYCLOAK_URL)}/realms/${cleaned.KEYCLOAK_REALM}`;
+const APP_BASE_URL = withoutTrailingSlash(cleaned.APP_BASE_URL);
+const FRONTEND_BASE_URL = withoutTrailingSlash(cleaned.FRONTEND_BASE_URL);
+const KEYCLOAK_CALLBACK_URL = `${APP_BASE_URL}/auth/callback`;
+const KEYCLOAK_REGISTRATION_CALLBACK_URL = `${APP_BASE_URL}/auth/registration/complete`;
+
+const INSECURE_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
+  KEYCLOAK_BFF_CLIENT_SECRET: ['dev-bff-secret', 'change-me'],
+  KEYCLOAK_ADMIN_CLIENT_SECRET: ['dev-admin-secret', 'change-me'],
+  SESSION_ENCRYPTION_KEY: ['AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'],
+};
+
+if (cleaned.NODE_ENV === 'production') {
+  const insecure = Object.entries(INSECURE_DEFAULTS).filter(([key, values]) => {
+    const value = (cleaned as Record<string, unknown>)[key];
+    return typeof value === 'string' && values.includes(value);
+  });
+  if (insecure.length > 0) {
+    const details = insecure.map(([key]) => `  - ${key}`).join('\n');
+    throw new EnvValidationError(
+      `Les secrets suivants doivent être configurés en production:\n${details}`,
+    );
+  }
+}
+
 export const env = Object.freeze({
   ...cleaned,
   DATABASE_URL,
+  APP_BASE_URL,
+  FRONTEND_BASE_URL,
+  KEYCLOAK_ISSUER,
+  KEYCLOAK_CALLBACK_URL,
+  KEYCLOAK_REGISTRATION_CALLBACK_URL,
 });

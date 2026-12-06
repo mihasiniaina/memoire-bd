@@ -1,0 +1,355 @@
+import {
+  BadGatewayException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import type {
+  TokenEndpointResponse,
+  TokenEndpointResponseHelpers,
+} from 'openid-client';
+import type { SessionModel } from '../../../generated/prisma/models.js';
+import { env } from '../../../common/settings/env.validator.js';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { AuthorizationService } from '../../securite/authorization/authorization.service.js';
+import type { AuthContext } from '../auth.types.js';
+import { TokenCipherService } from '../crypto/token-cipher.service.js';
+import { KeycloakOidcService } from '../keycloak/keycloak-oidc.service.js';
+
+export type ReponseJetons = TokenEndpointResponse &
+  TokenEndpointResponseHelpers;
+
+export interface JetonsSession {
+  accessToken: string;
+  refreshToken: string;
+  idToken?: string;
+  expiresIn: number;
+  refreshExpiresIn?: number;
+}
+
+export interface SessionCreee {
+  cookie: string;
+  csrfToken: string;
+  sessionId: string;
+}
+
+export interface SessionDeconnexion {
+  id: string;
+  utilisateurId: number;
+  refreshToken?: string;
+  idToken?: string;
+}
+
+@Injectable()
+export class SessionService {
+  private readonly logger = new Logger(SessionService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly chiffrement: TokenCipherService,
+    private readonly keycloak: KeycloakOidcService,
+    private readonly authorization: AuthorizationService,
+  ) {}
+
+  /** Crée une session serveur et retourne le cookie opaque et le jeton CSRF. */
+  async creerSession(
+    utilisateurId: number,
+    keycloakSub: string,
+    jetons: JetonsSession,
+  ): Promise<SessionCreee> {
+    if (jetons.refreshToken.length === 0) {
+      throw new BadGatewayException(
+        'Keycloak n’a pas retourné de jeton de rafraîchissement.',
+      );
+    }
+
+    const cookie = this.chiffrement.genererJeton();
+    const csrfToken = this.chiffrement.genererJeton();
+    const maintenant = Date.now();
+    const expirationAbsolue = new Date(
+      maintenant + env.SESSION_ABSOLUTE_TTL_SECONDS * 1000,
+    );
+    const refreshExpireLe = new Date(
+      maintenant +
+        (jetons.refreshExpiresIn ?? env.SESSION_IDLE_TTL_SECONDS) * 1000,
+    );
+    const inactiviteExpireLe = this.calculerInactivite(
+      maintenant,
+      refreshExpireLe,
+      expirationAbsolue,
+    );
+
+    await this.prisma.session.create({
+      data: {
+        id: this.chiffrement.hacher(cookie),
+        keycloakSub,
+        accessTokenChiffre: this.chiffrement.chiffrer(jetons.accessToken),
+        refreshTokenChiffre: this.chiffrement.chiffrer(jetons.refreshToken),
+        idTokenChiffre:
+          jetons.idToken === undefined
+            ? null
+            : this.chiffrement.chiffrer(jetons.idToken),
+        csrfTokenChiffre: this.chiffrement.chiffrer(csrfToken),
+        accessExpireLe: new Date(maintenant + jetons.expiresIn * 1000),
+        refreshExpireLe,
+        inactiviteExpireLe,
+        expirationAbsolue,
+        derniereActiviteLe: new Date(maintenant),
+        utilisateurId,
+      },
+    });
+
+    return { cookie, csrfToken, sessionId: this.chiffrement.hacher(cookie) };
+  }
+
+  /** Charge et valide une session, en rafraîchissant les jetons si nécessaire. */
+  async obtenirContexte(cookie: string): Promise<AuthContext | null> {
+    const session = await this.trouverSession(cookie);
+    if (session === null) return null;
+
+    const sessionValide = await this.validerEtRafraichir(session);
+    if (sessionValide === null) return null;
+
+    const contexte = await this.construireContexte(sessionValide);
+    if (contexte === null) return null;
+
+    await this.mettreAJourActivite(sessionValide);
+    return contexte;
+  }
+
+  /** Force un rafraîchissement même si le jeton d'accès est encore valide. */
+  async rafraichirMaintenant(cookie: string): Promise<AuthContext | null> {
+    const session = await this.trouverSession(cookie);
+    if (session === null) return null;
+
+    const sessionValide = await this.validerSession(session);
+    if (sessionValide === null) return null;
+
+    const rafraichie = await this.rafraichirSession(sessionValide);
+    if (rafraichie === null) return null;
+
+    const contexte = await this.construireContexte(rafraichie);
+    if (contexte === null) return null;
+
+    await this.mettreAJourActivite(rafraichie);
+    return contexte;
+  }
+
+  /** Retourne les jetons nécessaires à la déconnexion, avant révocation locale. */
+  async obtenirSessionPourDeconnexion(
+    cookie: string,
+  ): Promise<SessionDeconnexion | null> {
+    const session = await this.trouverSession(cookie);
+    if (session === null) return null;
+
+    let refreshToken: string | undefined;
+    let idToken: string | undefined;
+    try {
+      refreshToken = this.chiffrement.dechiffrer(
+        session.refreshTokenChiffre,
+      );
+      if (session.idTokenChiffre !== null) {
+        idToken = this.chiffrement.dechiffrer(session.idTokenChiffre);
+      }
+    } catch {
+      this.logger.warn(
+        `Jetons illisibles pour la session ${session.id}; déconnexion locale uniquement.`,
+      );
+    }
+    return {
+      id: session.id,
+      utilisateurId: session.utilisateurId,
+      refreshToken,
+      idToken,
+    };
+  }
+
+  async revoquerSession(sessionId: string): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { id: sessionId, revoqueeLe: null },
+      data: { revoqueeLe: new Date(), inactiviteExpireLe: new Date() },
+    });
+  }
+
+  async revoquerToutesSessions(utilisateurId: number): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { utilisateurId, revoqueeLe: null },
+      data: { revoqueeLe: new Date(), inactiviteExpireLe: new Date() },
+    });
+  }
+
+  /** Construit les jetons de session à partir de la réponse Keycloak. */
+  depuisReponse(
+    jetons: ReponseJetons,
+    ancienneSession?: SessionModel,
+  ): JetonsSession {
+    const refreshToken =
+      jetons.refresh_token ??
+      (ancienneSession === undefined
+        ? undefined
+        : this.chiffrement.dechiffrer(ancienneSession.refreshTokenChiffre));
+    if (refreshToken === undefined) {
+      throw new BadGatewayException(
+        'Keycloak n’a pas retourné de jeton de rafraîchissement.',
+      );
+    }
+
+    const expiresIn =
+      typeof jetons.expires_in === 'number' ? jetons.expires_in : 1800;
+    const refreshExpiresInBrut = (
+      jetons as unknown as Record<string, unknown>
+    ).refresh_expires_in;
+    const refreshExpiresIn =
+      typeof refreshExpiresInBrut === 'number'
+        ? refreshExpiresInBrut
+        : undefined;
+
+    return {
+      accessToken: jetons.access_token,
+      refreshToken,
+      idToken: jetons.id_token,
+      expiresIn,
+      refreshExpiresIn,
+    };
+  }
+
+  private async trouverSession(cookie: string): Promise<SessionModel | null> {
+    if (cookie.length === 0) return null;
+    return this.prisma.session.findUnique({
+      where: { id: this.chiffrement.hacher(cookie) },
+    });
+  }
+
+  private async validerEtRafraichir(
+    session: SessionModel,
+  ): Promise<SessionModel | null> {
+    const valide = await this.validerSession(session);
+    if (valide === null) return null;
+
+    if (valide.accessExpireLe.getTime() <= Date.now() + 60_000) {
+      return this.rafraichirSession(valide);
+    }
+    return valide;
+  }
+
+  private async validerSession(
+    session: SessionModel,
+  ): Promise<SessionModel | null> {
+    const maintenant = Date.now();
+    if (
+      session.revoqueeLe !== null ||
+      session.expirationAbsolue.getTime() <= maintenant ||
+      session.inactiviteExpireLe.getTime() <= maintenant
+    ) {
+      await this.revoquerSession(session.id);
+      return null;
+    }
+    return session;
+  }
+
+  private async rafraichirSession(
+    session: SessionModel,
+  ): Promise<SessionModel | null> {
+    let refreshToken: string;
+    try {
+      refreshToken = this.chiffrement.dechiffrer(
+        session.refreshTokenChiffre,
+      );
+    } catch {
+      await this.revoquerSession(session.id);
+      return null;
+    }
+
+    try {
+      const reponse = await this.keycloak.rafraichir(refreshToken);
+      const jetons = this.depuisReponse(reponse, session);
+      const maintenant = Date.now();
+      const refreshExpireLe = new Date(
+        maintenant +
+          (jetons.refreshExpiresIn ?? env.SESSION_IDLE_TTL_SECONDS) * 1000,
+      );
+      const inactiviteExpireLe = this.calculerInactivite(
+        maintenant,
+        refreshExpireLe,
+        session.expirationAbsolue,
+      );
+      return await this.prisma.session.update({
+        where: { id: session.id },
+        data: {
+          accessTokenChiffre: this.chiffrement.chiffrer(jetons.accessToken),
+          refreshTokenChiffre: this.chiffrement.chiffrer(jetons.refreshToken),
+          idTokenChiffre:
+            jetons.idToken === undefined
+              ? session.idTokenChiffre
+              : this.chiffrement.chiffrer(jetons.idToken),
+          accessExpireLe: new Date(
+            maintenant + Math.max(jetons.expiresIn, 1) * 1000,
+          ),
+          refreshExpireLe,
+          inactiviteExpireLe,
+          derniereActiviteLe: new Date(maintenant),
+        },
+      });
+    } catch (erreur: unknown) {
+      this.logger.warn(
+        `Rafraîchissement de session impossible: ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+      );
+      await this.revoquerSession(session.id);
+      return null;
+    }
+  }
+
+  private async construireContexte(
+    session: SessionModel,
+  ): Promise<AuthContext | null> {
+    const utilisateur = await this.authorization.chargerUtilisateurAuthentifie(
+      session.utilisateurId,
+    );
+    if (utilisateur === null || !utilisateur.actif) {
+      await this.revoquerSession(session.id);
+      return null;
+    }
+
+    let csrfToken: string;
+    try {
+      csrfToken = this.chiffrement.dechiffrer(session.csrfTokenChiffre);
+    } catch {
+      await this.revoquerSession(session.id);
+      return null;
+    }
+
+    return { sessionId: session.id, utilisateur, csrfToken };
+  }
+
+  private async mettreAJourActivite(session: SessionModel): Promise<void> {
+    const maintenant = Date.now();
+    const nouvelleInactivite = this.calculerInactivite(
+      maintenant,
+      session.refreshExpireLe,
+      session.expirationAbsolue,
+    );
+    if (
+      nouvelleInactivite.getTime() > session.inactiviteExpireLe.getTime()
+    ) {
+      await this.prisma.session.update({
+        where: { id: session.id },
+        data: {
+          inactiviteExpireLe: nouvelleInactivite,
+          derniereActiviteLe: new Date(maintenant),
+        },
+      });
+    }
+  }
+
+  private calculerInactivite(
+    maintenant: number,
+    refreshExpireLe: Date | null,
+    expirationAbsolue: Date,
+  ): Date {
+    const candidats = [
+      maintenant + env.SESSION_IDLE_TTL_SECONDS * 1000,
+      expirationAbsolue.getTime(),
+      refreshExpireLe?.getTime() ?? Number.POSITIVE_INFINITY,
+    ];
+    return new Date(Math.min(...candidats));
+  }
+}

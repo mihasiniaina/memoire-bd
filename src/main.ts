@@ -4,6 +4,7 @@ import { AppModule } from './app.module.js';
 import { ApplicationExceptionFilter } from './common/filters/application-exception.filter.js';
 import { SoftDeleteExceptionFilter } from './common/filters/soft-delete-exception.filter.js';
 import { ValidationPipe } from '@nestjs/common';
+import { env } from './common/settings/env.validator.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -24,7 +25,12 @@ async function bootstrap() {
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('docs', app, document);
-  app.enableCors();
+  app.enableCors({
+    origin: env.FRONTEND_BASE_URL,
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+  });
   await app.listen(process.env.PORT ?? 3000);
 }
 await bootstrap();

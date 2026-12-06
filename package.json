@@ -21,7 +21,8 @@
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "seed:demo-suivi": "tsc -p tsconfig.demo.json && node dist-demo/scripts/seed-demo-suivi.js",
-    "seed:facturation-demo": "tsc -p tsconfig.seed-facturation.json && node dist-seed-facturation/scripts/seed-facturation-demo.js"
+    "seed:facturation-demo": "tsc -p tsconfig.seed-facturation.json && node dist-seed-facturation/scripts/seed-facturation-demo.js",
+    "seed:securite": "tsc -p tsconfig.seed-securite.json && node dist-seed-securite/scripts/seed-securite.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -36,6 +37,8 @@
     "dotenv": "^18.0.4",
     "envalid": "^8.2.0",
     "handlebars": "^4.7.10",
+    "jose": "^6.2.19",
+    "openid-client": "^6.9.1",
     "pdf-to-img": "^7.0.1",
     "pg": "^8.23.0",
     "puppeteer": "^25.13.0",
