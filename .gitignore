@@ -5,6 +5,7 @@ test
 /dist
 /dist-demo
 /dist-seed-facturation
+/dist-seed-securite
 /node_modules
 /build
 /test

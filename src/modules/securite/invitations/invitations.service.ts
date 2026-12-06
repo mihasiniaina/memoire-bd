@@ -1,0 +1,226 @@
+import {
+  BadGatewayException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { InvitationModel } from '../../../generated/prisma/models.js';
+import {
+  StatutInvitation,
+} from '../../../generated/prisma/enums.js';
+import { env } from '../../../common/settings/env.validator.js';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { KeycloakAdminService } from '../../auth/keycloak/keycloak-admin.service.js';
+import type { InvitationResponseDto } from './dtos/invitation.dto.js';
+
+const ACTIONS_INVITATION = [
+  'VERIFY_EMAIL',
+  'UPDATE_PROFILE',
+  'UPDATE_PASSWORD',
+] as const;
+
+const STATUTS_RENVOYABLES: readonly StatutInvitation[] = [
+  StatutInvitation.EN_ATTENTE,
+  StatutInvitation.ENVOYEE,
+  StatutInvitation.EXPIREE,
+  StatutInvitation.ECHEC,
+];
+
+export interface ParametresInvitation {
+  utilisateurId: number;
+  email: string;
+  keycloakId: string;
+  creeeParId?: number;
+}
+
+export interface FiltresInvitations {
+  statut?: StatutInvitation;
+  email?: string;
+}
+
+@Injectable()
+export class InvitationsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly keycloak: KeycloakAdminService,
+  ) {}
+
+  /**
+   * Crée la trace locale puis demande à Keycloak d'envoyer l'e-mail d'actions.
+   * Un échec d'envoi n'est pas levé ici : l'invitation reste consultable et
+   * peut être renvoyée par un administrateur.
+   */
+  async envoyer(
+    parametres: ParametresInvitation,
+  ): Promise<InvitationModel> {
+    const invitation = await this.prisma.invitation.create({
+      data: {
+        email: parametres.email,
+        keycloakId: parametres.keycloakId,
+        utilisateurId: parametres.utilisateurId,
+        creeeParId: parametres.creeeParId,
+        expireLe: this.prochaineExpiration(),
+        statut: StatutInvitation.EN_ATTENTE,
+      },
+    });
+    return this.tenterEnvoi(invitation);
+  }
+
+  async lister(filtres: FiltresInvitations = {}): Promise<InvitationResponseDto[]> {
+    await this.marquerExpirees();
+    const invitations = await this.prisma.invitation.findMany({
+      where: {
+        statut: filtres.statut,
+        email:
+          filtres.email === undefined
+            ? undefined
+            : { contains: filtres.email.trim().toLowerCase(), mode: 'insensitive' },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return invitations.map((invitation) => this.versReponse(invitation));
+  }
+
+  async renvoyer(id: number): Promise<InvitationResponseDto> {
+    const invitation = await this.prisma.invitation.findUnique({
+      where: { id },
+    });
+    if (invitation === null) {
+      throw new NotFoundException(`L’invitation ${id} est introuvable.`);
+    }
+    if (invitation.statut === StatutInvitation.ACCEPTEE) {
+      throw new ConflictException('Cette invitation a déjà été acceptée.');
+    }
+    if (!STATUTS_RENVOYABLES.includes(invitation.statut)) {
+      throw new ConflictException(
+        'Cette invitation ne peut pas être renvoyée dans son état actuel.',
+      );
+    }
+
+    const reactualisee = await this.prisma.invitation.update({
+      where: { id },
+      data: {
+        statut: StatutInvitation.EN_ATTENTE,
+        expireLe: this.prochaineExpiration(),
+        derniereErreur: null,
+      },
+    });
+    const resultat = await this.tenterEnvoi(reactualisee);
+    if (resultat.statut === StatutInvitation.ECHEC) {
+      throw new BadGatewayException(
+        `L’invitation n’a pas pu être envoyée: ${resultat.derniereErreur ?? 'erreur inconnue.'}`,
+      );
+    }
+    return this.versReponse(resultat);
+  }
+
+  async annuler(id: number): Promise<InvitationResponseDto> {
+    const invitation = await this.prisma.invitation.findUnique({
+      where: { id },
+    });
+    if (invitation === null) {
+      throw new NotFoundException(`L’invitation ${id} est introuvable.`);
+    }
+    if (invitation.statut === StatutInvitation.ACCEPTEE) {
+      throw new ConflictException(
+        'Une invitation acceptée ne peut pas être annulée.',
+      );
+    }
+    const annulee = await this.prisma.invitation.update({
+      where: { id },
+      data: { statut: StatutInvitation.ANNULEE },
+    });
+    return this.versReponse(annulee);
+  }
+
+  /** Marque les invitations acceptées pour une adresse e-mail. */
+  async marquerAcceptees(email: string): Promise<void> {
+    await this.prisma.invitation.updateMany({
+      where: {
+        email: email.trim().toLowerCase(),
+        statut: { in: [StatutInvitation.EN_ATTENTE, StatutInvitation.ENVOYEE] },
+      },
+      data: {
+        statut: StatutInvitation.ACCEPTEE,
+        accepteeLe: new Date(),
+        derniereErreur: null,
+      },
+    });
+  }
+
+  private async tenterEnvoi(
+    invitation: InvitationModel,
+  ): Promise<InvitationModel> {
+    if (invitation.keycloakId === null) {
+      return this.prisma.invitation.update({
+        where: { id: invitation.id },
+        data: {
+          statut: StatutInvitation.ECHEC,
+          derniereErreur:
+            'Aucune identité Keycloak n’est associée à cette invitation.',
+        },
+      });
+    }
+
+    try {
+      await this.keycloak.envoyerEmailActions(
+        invitation.keycloakId,
+        ACTIONS_INVITATION,
+        env.KEYCLOAK_BFF_CLIENT_ID,
+        env.KEYCLOAK_REGISTRATION_CALLBACK_URL,
+        env.KEYCLOAK_INVITATION_TTL_SECONDS,
+      );
+      return await this.prisma.invitation.update({
+        where: { id: invitation.id },
+        data: {
+          statut: StatutInvitation.ENVOYEE,
+          envoyeeLe: new Date(),
+          derniereErreur: null,
+        },
+      });
+    } catch (erreur: unknown) {
+      const message =
+        erreur instanceof Error ? erreur.message : String(erreur);
+      return this.prisma.invitation.update({
+        where: { id: invitation.id },
+        data: {
+          statut: StatutInvitation.ECHEC,
+          derniereErreur: message.slice(0, 2000),
+        },
+      });
+    }
+  }
+
+  private async marquerExpirees(): Promise<void> {
+    await this.prisma.invitation.updateMany({
+      where: {
+        statut: { in: [StatutInvitation.EN_ATTENTE, StatutInvitation.ENVOYEE] },
+        expireLe: { lt: new Date() },
+      },
+      data: { statut: StatutInvitation.EXPIREE },
+    });
+  }
+
+  private prochaineExpiration(): Date {
+    return new Date(
+      Date.now() + env.KEYCLOAK_INVITATION_TTL_SECONDS * 1000,
+    );
+  }
+
+  versReponse(invitation: InvitationModel): InvitationResponseDto {
+    return {
+      id: invitation.id,
+      email: invitation.email,
+      keycloakId: invitation.keycloakId,
+      statut: invitation.statut,
+      expireLe: invitation.expireLe,
+      envoyeeLe: invitation.envoyeeLe,
+      accepteeLe: invitation.accepteeLe,
+      derniereErreur: invitation.derniereErreur,
+      utilisateurId: invitation.utilisateurId,
+      creeeParId: invitation.creeeParId,
+      createdAt: invitation.createdAt,
+      updatedAt: invitation.updatedAt,
+    };
+  }
+}

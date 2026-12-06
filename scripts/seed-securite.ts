@@ -1,0 +1,235 @@
+import 'dotenv/config';
+import { RoleUtilisateur, StatutInvitation } from '../src/generated/prisma/enums.js';
+import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
+import { KeycloakAdminService } from '../src/modules/auth/keycloak/keycloak-admin.service.js';
+import { InvitationsService } from '../src/modules/securite/invitations/invitations.service.js';
+import {
+  CATALOGUE_PERMISSIONS,
+  ROLE_ADMIN,
+} from '../src/modules/securite/permissions/permission-catalog.js';
+
+function lireVariable(nom: string): string | undefined {
+  const valeur = process.env[nom]?.trim();
+  return valeur === undefined || valeur.length === 0 ? undefined : valeur;
+}
+
+async function synchroniserCatalogue(prisma: PrismaService): Promise<number> {
+  await prisma.$transaction(async (transaction) => {
+    for (const permission of CATALOGUE_PERMISSIONS) {
+      await transaction.permission.upsert({
+        where: { code: permission.code },
+        create: { ...permission },
+        update: {
+          nom: permission.nom,
+          description: permission.description,
+          module: permission.module,
+        },
+      });
+    }
+
+    const roleAdmin = await transaction.role.upsert({
+      where: { code: ROLE_ADMIN.code },
+      create: {
+        code: ROLE_ADMIN.code,
+        nom: ROLE_ADMIN.nom,
+        description: ROLE_ADMIN.description,
+        roleFacturation: ROLE_ADMIN.roleFacturation,
+        estSysteme: ROLE_ADMIN.estSysteme,
+        actif: true,
+      },
+      update: {
+        nom: ROLE_ADMIN.nom,
+        description: ROLE_ADMIN.description,
+        roleFacturation: ROLE_ADMIN.roleFacturation,
+        estSysteme: ROLE_ADMIN.estSysteme,
+        actif: true,
+      },
+      select: { id: true },
+    });
+
+    const permissions = await transaction.permission.findMany({
+      where: { code: { in: CATALOGUE_PERMISSIONS.map(({ code }) => code) } },
+      select: { id: true },
+    });
+    await transaction.rolePermission.deleteMany({
+      where: { roleId: roleAdmin.id },
+    });
+    await transaction.rolePermission.createMany({
+      data: permissions.map(({ id }) => ({
+        roleId: roleAdmin.id,
+        permissionId: id,
+      })),
+    });
+  });
+
+  return CATALOGUE_PERMISSIONS.length;
+}
+
+async function bootstrapAdmin(
+  prisma: PrismaService,
+  keycloak: KeycloakAdminService,
+  invitations: InvitationsService,
+): Promise<void> {
+  const email = lireVariable('SECURITE_ADMIN_EMAIL')?.toLowerCase();
+  if (email === undefined) {
+    console.log(
+      'Aucun administrateur initialisé : définissez SECURITE_ADMIN_EMAIL pour en créer un.',
+    );
+    return;
+  }
+
+  const nom = lireVariable('SECURITE_ADMIN_NOM') ?? 'Administrateur';
+  const motDePasse = lireVariable('SECURITE_ADMIN_PASSWORD');
+  if (motDePasse !== undefined && motDePasse.length < 8) {
+    throw new Error(
+      'SECURITE_ADMIN_PASSWORD doit contenir au moins 8 caractères.',
+    );
+  }
+
+  const roleAdmin = await prisma.role.findUniqueOrThrow({
+    where: { code: ROLE_ADMIN.code },
+    select: { id: true },
+  });
+
+  const identite = await keycloak.creerUtilisateur({
+    email,
+    nom,
+    emailVerifie: motDePasse !== undefined,
+    ...(motDePasse === undefined ? {} : { motDePasse }),
+  });
+  if (motDePasse !== undefined) {
+    await keycloak.definirMotDePasse(identite.utilisateur.id, motDePasse);
+    await keycloak.mettreAJourUtilisateur(identite.utilisateur.id, {
+      enabled: true,
+      emailVerified: true,
+      firstName: nom,
+    });
+  }
+
+  let utilisateur = await prisma.utilisateur.findUnique({
+    where: { email },
+    select: { id: true, keycloakId: true },
+  });
+  if (utilisateur === null) {
+    utilisateur = await prisma.utilisateur.create({
+      data: {
+        keycloakId: identite.utilisateur.id,
+        nom,
+        email,
+        role: RoleUtilisateur.CHEF,
+        actif: true,
+        roles: { create: [{ roleId: roleAdmin.id }] },
+      },
+      select: { id: true, keycloakId: true },
+    });
+    console.log(`Administrateur local créé (id ${utilisateur.id}).`);
+  } else {
+    if (
+      utilisateur.keycloakId !== null &&
+      utilisateur.keycloakId !== identite.utilisateur.id
+    ) {
+      throw new Error(
+        `L’utilisateur ${email} est déjà lié à une autre identité Keycloak.`,
+      );
+    }
+    await prisma.utilisateur.update({
+      where: { id: utilisateur.id },
+      data: {
+        keycloakId: identite.utilisateur.id,
+        nom,
+        actif: true,
+      },
+    });
+    await prisma.utilisateurRole.upsert({
+      where: {
+        utilisateurId_roleId: {
+          utilisateurId: utilisateur.id,
+          roleId: roleAdmin.id,
+        },
+      },
+      create: { utilisateurId: utilisateur.id, roleId: roleAdmin.id },
+      update: {},
+    });
+    console.log(`Administrateur existant mis à jour (id ${utilisateur.id}).`);
+  }
+
+  if (motDePasse !== undefined) {
+    console.log(
+      'Mot de passe administrateur défini dans Keycloak (aucun mot de passe stocké en base).',
+    );
+    return;
+  }
+
+  const invitationExistante = await prisma.invitation.findFirst({
+    where: {
+      email,
+      statut: {
+        in: [
+          StatutInvitation.EN_ATTENTE,
+          StatutInvitation.ENVOYEE,
+          StatutInvitation.EXPIREE,
+          StatutInvitation.ECHEC,
+        ],
+      },
+    },
+    orderBy: { id: 'desc' },
+    select: { id: true, statut: true },
+  });
+  if (invitationExistante !== null) {
+    if (
+      invitationExistante.statut === StatutInvitation.EN_ATTENTE ||
+      invitationExistante.statut === StatutInvitation.ENVOYEE
+    ) {
+      console.log(
+        `Une invitation ${invitationExistante.statut.toLowerCase()} existe déjà pour ${email}.`,
+      );
+      return;
+    }
+    try {
+      await invitations.renvoyer(invitationExistante.id);
+      console.log(`Invitation administrateur renvoyée à ${email}.`);
+    } catch (erreur: unknown) {
+      console.warn(
+        `Invitation administrateur en échec : ${
+          erreur instanceof Error ? erreur.message : String(erreur)
+        }`,
+      );
+    }
+    return;
+  }
+
+  const invitation = await invitations.envoyer({
+    utilisateurId: utilisateur.id,
+    email,
+    keycloakId: identite.utilisateur.id,
+  });
+  if (invitation.statut === StatutInvitation.ECHEC) {
+    console.warn(
+      `Invitation administrateur en échec : ${invitation.derniereErreur ?? 'erreur inconnue'}`,
+    );
+  } else {
+    console.log(`Invitation administrateur envoyée à ${email}.`);
+  }
+}
+
+async function main(): Promise<void> {
+  const prisma = new PrismaService();
+  const keycloak = new KeycloakAdminService();
+  const invitations = new InvitationsService(prisma, keycloak);
+
+  await prisma.$connect();
+  try {
+    const nombre = await synchroniserCatalogue(prisma);
+    console.log(
+      `Catalogue synchronisé : ${nombre} permissions, rôle ${ROLE_ADMIN.code} complet.`,
+    );
+    await bootstrapAdmin(prisma, keycloak, invitations);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((erreur: unknown) => {
+  console.error(erreur);
+  process.exitCode = 1;
+});
