@@ -1,8 +1,6 @@
 import {
-  BadRequestException,
   Body,
   Controller,
-  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -11,9 +9,11 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   StreamableFile,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
   UsePipes,
   ValidationPipe,
@@ -32,18 +32,23 @@ import { ImageUploadInterceptor } from '../../common/interceptors/image-upload.i
 import { createOptionalImageFilePipe } from '../../common/pipes/image-file.pipe.js';
 import { RoleUtilisateur } from '../../generated/prisma/enums.js';
 import { FileStorageService } from '../../infrastructure/storage/file-storage.service.js';
-import {
-  MessageResponseDto,
-  UtilisateurReponseAvecMessageDto,
-  UtilisateurResponseDto,
-} from '../facturation/dtos/utilisateur-response.dto.js';
+import type { AuthContext } from '../auth/auth.types.js';
+import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
+import { CsrfGuard } from '../auth/guards/csrf.guard.js';
+import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
+import { PermissionsGuard } from '../securite/authorization/permissions.guard.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import {
   CreerUtilisateurDto,
+  DefinirGroupesUtilisateurDto,
+  DefinirRolesUtilisateurDto,
+  FiltresUtilisateursDto,
   ModifierUtilisateurDto,
+  UtilisateurReponseAvecMessageDto,
+  UtilisateurResponseDto,
 } from './dtos/utilisateur.dto.js';
 import { UtilisateurService } from './utilisateur.service.js';
 
-const ROLES_VALIDES = Object.values(RoleUtilisateur);
 const VALIDATION_PAYLOAD = new ValidationPipe({
   transform: true,
   whitelist: true,
@@ -58,6 +63,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 
 @ApiTags('Utilisateurs')
 @Controller('utilisateurs')
+@UseGuards(SessionAuthGuard, CsrfGuard, PermissionsGuard)
 export class UtilisateurController {
   constructor(
     private readonly utilisateurs: UtilisateurService,
@@ -65,17 +71,21 @@ export class UtilisateurController {
   ) {}
 
   @Get()
+  @RequiertPermissions('utilisateurs.lire')
   @ApiOkResponse({ type: UtilisateurResponseDto, isArray: true })
   @ApiOperation({
     summary: 'Lister les utilisateurs',
     description:
-      'Retourne les utilisateurs, avec un filtrage optionnel par rôle.',
+      'Retourne les utilisateurs avec leurs rôles RBAC et leurs groupes.',
   })
-  lister(@Query('role') role?: string): Promise<UtilisateurResponseDto[]> {
-    return this.utilisateurs.lister(this.validerRoles(role));
+  lister(
+    @Query() filtres: FiltresUtilisateursDto,
+  ): Promise<UtilisateurResponseDto[]> {
+    return this.utilisateurs.lister(filtres);
   }
 
   @Get(':id')
+  @RequiertPermissions('utilisateurs.lire')
   @ApiOkResponse({ type: UtilisateurResponseDto })
   @ApiOperation({
     summary: 'Consulter un utilisateur',
@@ -88,23 +98,31 @@ export class UtilisateurController {
   }
 
   @Post()
+  @RequiertPermissions('utilisateurs.inviter')
   @ApiCreatedResponse({ type: UtilisateurReponseAvecMessageDto })
   @ApiOperation({
-    summary: 'Créer un utilisateur',
-    description: 'Crée un utilisateur avec ses informations et son rôle.',
+    summary: 'Créer un utilisateur et lui envoyer une invitation',
+    description:
+      'Crée l’identité Keycloak, le compte local et envoie l’e-mail d’invitation Keycloak.',
   })
   @HttpCode(HttpStatus.CREATED)
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['nom', 'role', 'username', 'email', 'mdp'],
+      required: ['nom', 'email'],
       properties: {
         nom: { type: 'string' },
-        role: { type: 'string', enum: Object.values(RoleUtilisateur) },
-        username: { type: 'string' },
         email: { type: 'string', format: 'email' },
-        mdp: { type: 'string', format: 'password', writeOnly: true },
+        role: { type: 'string', enum: Object.values(RoleUtilisateur) },
+        roles: {
+          type: 'string',
+          description: 'Codes de rôles séparés par des virgules.',
+        },
+        groupes: {
+          type: 'string',
+          description: 'Identifiants de groupes séparés par des virgules.',
+        },
         profil: { type: 'string', format: 'binary' },
       },
     },
@@ -113,6 +131,7 @@ export class UtilisateurController {
   @UsePipes(VALIDATION_PAYLOAD)
   async creer(
     @Body() donnees: CreerUtilisateurDto,
+    @AuthCourante() contexte: AuthContext,
     @UploadedFile(createOptionalImageFilePipe())
     image?: Express.Multer.File,
   ): Promise<UtilisateurReponseAvecMessageDto> {
@@ -120,17 +139,10 @@ export class UtilisateurController {
       ? await this.fileStorage.saveImage(image, 'profil')
       : undefined;
     try {
-      return {
-        message: "L'utilisateur a été créé avec succès.",
-        utilisateur: await this.utilisateurs.creer({
-          nom: donnees.nom,
-          role: donnees.role,
-          username: donnees.username,
-          email: donnees.email,
-          mdp: donnees.mdp,
-          ...(profil === undefined ? {} : { profil }),
-        }),
-      };
+      return await this.utilisateurs.creer(donnees, {
+        profil,
+        creeeParId: contexte.utilisateur.id,
+      });
     } catch (erreur: unknown) {
       if (profil !== undefined) await this.fileStorage.deleteImage(profil);
       throw erreur;
@@ -138,6 +150,7 @@ export class UtilisateurController {
   }
 
   @Patch(':id')
+  @RequiertPermissions('utilisateurs.modifier')
   @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
   @ApiOperation({
     summary: 'Modifier un utilisateur',
@@ -149,10 +162,8 @@ export class UtilisateurController {
       type: 'object',
       properties: {
         nom: { type: 'string' },
-        role: { type: 'string', enum: Object.values(RoleUtilisateur) },
-        username: { type: 'string' },
         email: { type: 'string', format: 'email' },
-        mdp: { type: 'string', format: 'password', writeOnly: true },
+        role: { type: 'string', enum: Object.values(RoleUtilisateur) },
         profil: { type: 'string', format: 'binary' },
       },
     },
@@ -173,17 +184,13 @@ export class UtilisateurController {
       : undefined;
     let utilisateur: UtilisateurResponseDto;
     try {
-      utilisateur = await this.utilisateurs.modifier(id, {
-        nom: donnees.nom,
-        role: donnees.role,
-        username: donnees.username,
-        email: donnees.email,
-        mdp: donnees.mdp,
-        ...(nouveauProfil === undefined ? {} : { profil: nouveauProfil }),
+      utilisateur = await this.utilisateurs.modifier(id, donnees, {
+        profil: nouveauProfil,
       });
     } catch (erreur: unknown) {
-      if (nouveauProfil !== undefined)
+      if (nouveauProfil !== undefined) {
         await this.fileStorage.deleteImage(nouveauProfil);
+      }
       throw erreur;
     }
     if (
@@ -194,12 +201,72 @@ export class UtilisateurController {
       await this.fileStorage.deleteImage(ancienProfil);
     }
     return {
-      message: "L'utilisateur a été modifié avec succès.",
+      message: 'L’utilisateur a été modifié avec succès.',
+      utilisateur,
+    };
+  }
+
+  @Put(':id/roles')
+  @RequiertPermissions('utilisateurs.roles.gerer')
+  @ApiOkResponse({ type: UtilisateurResponseDto })
+  @ApiOperation({ summary: 'Définir les rôles directs d’un utilisateur' })
+  definirRoles(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() donnees: DefinirRolesUtilisateurDto,
+  ): Promise<UtilisateurResponseDto> {
+    return this.utilisateurs.definirRoles(id, donnees.roles);
+  }
+
+  @Put(':id/groupes')
+  @RequiertPermissions('utilisateurs.groupes.gerer')
+  @ApiOkResponse({ type: UtilisateurResponseDto })
+  @ApiOperation({ summary: 'Définir les groupes d’un utilisateur' })
+  definirGroupes(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() donnees: DefinirGroupesUtilisateurDto,
+  ): Promise<UtilisateurResponseDto> {
+    return this.utilisateurs.definirGroupes(id, donnees.groupes);
+  }
+
+  @Post(':id/desactiver')
+  @RequiertPermissions('utilisateurs.supprimer')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
+  @ApiOperation({
+    summary: 'Désactiver un utilisateur',
+    description:
+      'Désactive le compte local, révoque ses sessions et désactive l’identité Keycloak.',
+  })
+  async desactiver(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<UtilisateurReponseAvecMessageDto> {
+    const utilisateur = await this.utilisateurs.desactiver(id);
+    return {
+      message: 'L’utilisateur a été désactivé.',
+      utilisateur,
+    };
+  }
+
+  @Post(':id/reactiver')
+  @RequiertPermissions('utilisateurs.modifier')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
+  @ApiOperation({
+    summary: 'Réactiver un utilisateur',
+    description: 'Réactive le compte local et l’identité Keycloak.',
+  })
+  async reactiver(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<UtilisateurReponseAvecMessageDto> {
+    const utilisateur = await this.utilisateurs.reactiver(id);
+    return {
+      message: 'L’utilisateur a été réactivé.',
       utilisateur,
     };
   }
 
   @Get(':id/profil')
+  @RequiertPermissions('utilisateurs.lire')
   @ApiProduces('image/png', 'image/jpeg', 'image/webp')
   @ApiOkResponse({
     description: 'Image de profil de l’utilisateur.',
@@ -211,7 +278,7 @@ export class UtilisateurController {
     const { profil } = await this.utilisateurs.obtenir(id);
     if (profil === null) {
       throw new NotFoundException(
-        `L'utilisateur ${id} n'a pas d'image de profil.`,
+        `L’utilisateur ${id} n’a pas d’image de profil.`,
       );
     }
     const mimeType = MIME_BY_EXT[extname(profil).toLowerCase()];
@@ -226,40 +293,5 @@ export class UtilisateurController {
       type: mimeType,
       disposition: `inline; filename="${basename(profil)}"`,
     });
-  }
-
-  @Delete(':id')
-  @ApiOperation({
-    summary: 'Supprimer un utilisateur',
-    description:
-      'Supprime définitivement un utilisateur qui n’est plus utilisé.',
-  })
-  @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: MessageResponseDto })
-  async supprimer(
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<MessageResponseDto> {
-    const utilisateur = await this.utilisateurs.obtenir(id);
-    await this.utilisateurs.supprimer(id);
-    if (utilisateur.profil !== null) {
-      await this.fileStorage.deleteImage(utilisateur.profil);
-    }
-    return { message: "L'utilisateur a été supprimé avec succès." };
-  }
-
-  private validerRoles(role?: string): RoleUtilisateur[] | undefined {
-    if (role === undefined) return undefined;
-    const valeurs = role.split(',').map((valeur) => valeur.trim());
-    if (
-      valeurs.length === 0 ||
-      valeurs.some(
-        (valeur) => !ROLES_VALIDES.includes(valeur as RoleUtilisateur),
-      )
-    ) {
-      throw new BadRequestException(
-        'Le filtre role contient un rôle invalide.',
-      );
-    }
-    return valeurs as RoleUtilisateur[];
   }
 }

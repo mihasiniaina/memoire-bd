@@ -6,7 +6,7 @@ import {
   createImageFilePipe,
   createOptionalImageFilePipe,
 } from '../../common/pipes/image-file.pipe.js';
-import { RoleUtilisateur } from '../../generated/prisma/enums.js';
+import { StatutInvitation } from '../../generated/prisma/enums.js';
 import { CreerUtilisateurDto } from './dtos/utilisateur.dto.js';
 import { UtilisateurService } from './utilisateur.service.js';
 
@@ -18,57 +18,118 @@ describe('UtilisateurService', () => {
   it('normalise et valide les identifiants de création', async () => {
     const dto = plainToInstance(CreerUtilisateurDto, {
       nom: ' Opérateur ',
-      role: RoleUtilisateur.OPERATEUR,
-      username: ' user01 ',
       email: ' USER01@EXAMPLE.COM ',
-      mdp: 'secret-123',
+      roles: ' operateur, adjoint ',
+      groupes: '1, 2',
     });
 
     expect(await validate(dto)).toEqual([]);
-    expect(dto.username).toBe('user01');
+    expect(dto.nom).toBe('Opérateur');
     expect(dto.email).toBe('user01@example.com');
+    expect(dto.roles).toEqual(['OPERATEUR', 'ADJOINT']);
+    expect(dto.groupes).toEqual([1, 2]);
   });
 
   it('refuse une adresse e-mail invalide', async () => {
     const dto = plainToInstance(CreerUtilisateurDto, {
       nom: 'Opérateur',
-      role: RoleUtilisateur.OPERATEUR,
-      username: 'user01',
       email: 'invalid',
-      mdp: 'secret-123',
     });
 
     expect(await validate(dto)).not.toEqual([]);
   });
 
-  it('stocke un hash du mot de passe sans le retourner', async () => {
+  it('refuse un filtre de rôle inconnu', async () => {
+    const service = new UtilisateurService(
+      {} as PrismaService,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.lister({ role: 'ADJOINT,INCONNU' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('crée l’identité Keycloak puis envoie l’invitation', async () => {
+    const maintenant = new Date();
     const create = vi.fn(
       async ({ data }: { data: Record<string, unknown> }) => ({
         id: 1,
+        keycloakId: data.keycloakId,
         nom: data.nom,
-        role: data.role,
-        username: data.username,
         email: data.email,
+        role: data.role,
+        actif: true,
         profil: data.profil ?? null,
+        createdAt: maintenant,
+        updatedAt: maintenant,
+        roles: [],
+        groupes: [],
       }),
     );
     const prisma = {
-      utilisateur: { create },
+      utilisateur: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create,
+      },
     } as unknown as PrismaService;
-    const service = new UtilisateurService(prisma);
+    const keycloak = {
+      creerUtilisateur: vi.fn().mockResolvedValue({
+        utilisateur: { id: 'keycloak-1' },
+        cree: true,
+      }),
+    };
+    const invitations = {
+      envoyer: vi.fn().mockResolvedValue({
+        id: 7,
+        email: 'user01@example.com',
+        keycloakId: 'keycloak-1',
+        statut: StatutInvitation.ENVOYEE,
+        expireLe: maintenant,
+        envoyeeLe: maintenant,
+        accepteeLe: null,
+        derniereErreur: null,
+        utilisateurId: 1,
+        creeeParId: 42,
+        createdAt: maintenant,
+        updatedAt: maintenant,
+      }),
+      versReponse: vi.fn((invitation: object) => invitation),
+    };
 
-    const utilisateur = await service.creer({
-      nom: 'Opérateur',
-      role: RoleUtilisateur.OPERATEUR,
-      username: 'user01',
+    const service = new UtilisateurService(
+      prisma,
+      keycloak as never,
+      invitations as never,
+      { revoquerToutesSessions: vi.fn() } as never,
+    );
+
+    const resultat = await service.creer(
+      { nom: 'Opérateur', email: 'USER01@example.com' },
+      { creeeParId: 42 },
+    );
+
+    expect(keycloak.creerUtilisateur).toHaveBeenCalledWith({
       email: 'user01@example.com',
-      mdp: 'secret-123',
+      nom: 'Opérateur',
     });
-
-    const motDePasseStocke = create.mock.calls[0][0].data.mdp;
-    expect(motDePasseStocke).toMatch(/^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/);
-    expect(motDePasseStocke).not.toBe('secret-123');
-    expect(utilisateur).not.toHaveProperty('mdp');
+    expect(create.mock.calls[0][0].data).toMatchObject({
+      keycloakId: 'keycloak-1',
+      email: 'user01@example.com',
+      nom: 'Opérateur',
+      roles: { create: [] },
+      groupes: { create: [] },
+    });
+    expect(invitations.envoyer).toHaveBeenCalledWith({
+      utilisateurId: 1,
+      email: 'user01@example.com',
+      keycloakId: 'keycloak-1',
+      creeeParId: 42,
+    });
+    expect(resultat.message).toContain('invitation');
+    expect(resultat.utilisateur.keycloakId).toBe('keycloak-1');
   });
 
   it('valide le type image du profil et permet son omission', async () => {

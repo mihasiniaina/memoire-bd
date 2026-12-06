@@ -14,7 +14,9 @@ import { PersonneModule } from './modules/personne/personne.module.js';
 import { PlafondModule } from './modules/plafond/plafond.module.js';
 import { ProviderCategoryModule } from './modules/provider-category/provider-category.module.js';
 import { ProviderModule } from './modules/provider/provider.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
 import { FacturationModule } from './modules/facturation/facturation.module.js';
+import { SecuriteModule } from './modules/securite/securite.module.js';
 import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
 @Module({
@@ -35,6 +37,8 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     ProviderCategoryModule,
     ProviderModule,
     FacturationModule,
+    AuthModule,
+    SecuriteModule,
     UtilisateurModule,
   ],
 })

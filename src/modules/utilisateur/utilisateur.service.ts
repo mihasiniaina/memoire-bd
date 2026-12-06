@@ -1,131 +1,581 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { randomBytes, scrypt } from 'node:crypto';
 import { Prisma } from '../../generated/prisma/client.js';
-import { RoleUtilisateur } from '../../generated/prisma/enums.js';
+import {
+  RoleUtilisateur,
+  StatutInvitation,
+} from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
+import { KeycloakAdminService, KeycloakAdminError } from '../auth/keycloak/keycloak-admin.service.js';
+import { SessionService } from '../auth/session/session.service.js';
+import { InvitationsService } from '../securite/invitations/invitations.service.js';
 import {
   CreerUtilisateurDto,
+  FiltresUtilisateursDto,
   ModifierUtilisateurDto,
+  type UtilisateurReponseAvecMessageDto,
+  type UtilisateurResponseDto,
 } from './dtos/utilisateur.dto.js';
 
 const UTILISATEUR_SELECT = {
   id: true,
+  keycloakId: true,
   nom: true,
-  role: true,
-  username: true,
   email: true,
+  role: true,
+  actif: true,
   profil: true,
+  createdAt: true,
+  updatedAt: true,
+  roles: {
+    where: { role: { actif: true } },
+    select: {
+      role: {
+        select: {
+          id: true,
+          code: true,
+          nom: true,
+          roleFacturation: true,
+        },
+      },
+    },
+    orderBy: { role: { code: 'asc' } },
+  },
+  groupes: {
+    where: { groupe: { actif: true } },
+    select: {
+      groupe: {
+        select: { id: true, code: true, nom: true, type: true },
+      },
+    },
+    orderBy: { groupe: { code: 'asc' } },
+  },
 } as const;
+
+type UtilisateurAvecRelations = Prisma.UtilisateurGetPayload<{
+  select: typeof UTILISATEUR_SELECT;
+}>;
+
+type RoleAssigne = {
+  id: number;
+  code: string;
+  actif: boolean;
+  roleFacturation: RoleUtilisateur | null;
+};
+
+const PRIORITE_ROLE: Readonly<Record<RoleUtilisateur, number>> = {
+  [RoleUtilisateur.OPERATEUR]: 0,
+  [RoleUtilisateur.ADJOINT]: 1,
+  [RoleUtilisateur.CHEF]: 2,
+};
 
 @Injectable()
 export class UtilisateurService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(UtilisateurService.name);
 
-  lister(roles?: RoleUtilisateur[]) {
-    return this.prisma.utilisateur.findMany({
-      ...(roles === undefined ? {} : { where: { role: { in: roles } } }),
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly keycloak: KeycloakAdminService,
+    private readonly invitations: InvitationsService,
+    private readonly sessions: SessionService,
+  ) {}
+
+  async lister(
+    filtres: FiltresUtilisateursDto = {},
+  ): Promise<UtilisateurResponseDto[]> {
+    const roles = this.analyserRolesFiltre(filtres.role);
+    const utilisateurs = await this.prisma.utilisateur.findMany({
+      where: {
+        ...(roles === undefined ? {} : { role: { in: roles } }),
+        ...(filtres.actif === undefined ? {} : { actif: filtres.actif }),
+        ...(filtres.recherche === undefined ||
+        filtres.recherche.trim().length === 0
+          ? {}
+          : {
+              OR: [
+                {
+                  nom: {
+                    contains: filtres.recherche.trim(),
+                    mode: 'insensitive',
+                  },
+                },
+                {
+                  email: {
+                    contains: filtres.recherche.trim(),
+                    mode: 'insensitive',
+                  },
+                },
+              ],
+            }),
+      },
       select: UTILISATEUR_SELECT,
-      orderBy: [{ role: 'asc' }, { nom: 'asc' }, { id: 'asc' }],
+      orderBy: [{ actif: 'desc' }, { nom: 'asc' }, { id: 'asc' }],
     });
+    return utilisateurs.map((utilisateur) => this.versReponse(utilisateur));
   }
 
-  async obtenir(id: number) {
-    const utilisateur = await this.prisma.utilisateur.findUnique({
-      where: { id },
-      select: UTILISATEUR_SELECT,
+  async obtenir(id: number): Promise<UtilisateurResponseDto> {
+    const utilisateur = await this.trouverOuEchouer(id);
+    return this.versReponse(utilisateur);
+  }
+
+  async creer(
+    donnees: CreerUtilisateurDto,
+    options: { profil?: string; creeeParId?: number } = {},
+  ): Promise<UtilisateurReponseAvecMessageDto> {
+    const roles = await this.chargerRoles(donnees.roles ?? []);
+    const groupes = await this.chargerGroupes(donnees.groupes ?? []);
+    const email = donnees.email.trim().toLowerCase();
+
+    const existant = await this.prisma.utilisateur.findUnique({
+      where: { email },
+      select: { id: true },
     });
-    if (utilisateur === null) {
-      throw new NotFoundException(`L'utilisateur ${id} est introuvable.`);
+    if (existant !== null) {
+      throw new ConflictException(
+        'Cette adresse e-mail est déjà associée à un utilisateur.',
+      );
     }
-    return utilisateur;
-  }
 
-  async creer(donnees: CreerUtilisateurDto & { profil?: string }) {
+    const roleFacturation =
+      donnees.role ??
+      this.deriverRoleFacturation(roles) ??
+      RoleUtilisateur.OPERATEUR;
+
+    let identite: Awaited<
+      ReturnType<KeycloakAdminService['creerUtilisateur']>
+    >;
     try {
-      return await this.prisma.utilisateur.create({
+      identite = await this.keycloak.creerUtilisateur({
+        email,
+        nom: donnees.nom,
+      });
+    } catch (erreur: unknown) {
+      this.traduireErreurKeycloak(erreur);
+    }
+
+    let utilisateur: UtilisateurAvecRelations;
+    try {
+      utilisateur = await this.prisma.utilisateur.create({
         data: {
+          keycloakId: identite.utilisateur.id,
           nom: donnees.nom,
-          role: donnees.role,
-          username: donnees.username,
-          email: donnees.email,
-          mdp: await hashPassword(donnees.mdp),
-          profil: donnees.profil,
+          email,
+          role: roleFacturation,
+          profil: options.profil,
+          roles: {
+            create: roles.map(({ id: roleId }) => ({ roleId })),
+          },
+          groupes: {
+            create: groupes.map(({ id: groupeId }) => ({ groupeId })),
+          },
         },
         select: UTILISATEUR_SELECT,
       });
     } catch (erreur: unknown) {
+      if (identite.cree) {
+        await this.keycloak
+          .supprimerUtilisateur(identite.utilisateur.id)
+          .catch((nettoyage: unknown) => {
+            this.logger.warn(
+              `Impossible de supprimer l’identité Keycloak orpheline ${identite.utilisateur.id}: ${
+                nettoyage instanceof Error
+                  ? nettoyage.message
+                  : String(nettoyage)
+              }`,
+            );
+          });
+      }
       if (this.estErreurPrisma(erreur, 'P2002')) {
         throw new ConflictException(
-          'Cette adresse e-mail est déjà associée à un utilisateur.',
+          'Cette adresse e-mail ou cette identité est déjà associée à un utilisateur.',
         );
       }
       throw erreur;
     }
+
+    const invitation = await this.invitations.envoyer({
+      utilisateurId: utilisateur.id,
+      email,
+      keycloakId: identite.utilisateur.id,
+      creeeParId: options.creeeParId,
+    });
+
+    return {
+      message:
+        invitation.statut === StatutInvitation.ENVOYEE
+          ? 'L’utilisateur a été créé et l’invitation a été envoyée.'
+          : 'L’utilisateur a été créé, mais l’invitation n’a pas pu être envoyée. Elle peut être renvoyée depuis la liste des invitations.',
+      utilisateur: this.versReponse(utilisateur),
+      invitation: this.invitations.versReponse(invitation),
+    };
   }
 
   async modifier(
     id: number,
-    donnees: ModifierUtilisateurDto & { profil?: string },
-  ) {
+    donnees: ModifierUtilisateurDto,
+    options: { profil?: string } = {},
+  ): Promise<UtilisateurResponseDto> {
     if (
       donnees.nom === undefined &&
-      donnees.role === undefined &&
-      donnees.username === undefined &&
       donnees.email === undefined &&
-      donnees.mdp === undefined &&
-      donnees.profil === undefined
+      donnees.role === undefined &&
+      options.profil === undefined
     ) {
       throw new BadRequestException(
         'Au moins un champ doit être fourni pour modifier l’utilisateur.',
       );
     }
+
+    const existant = await this.prisma.utilisateur.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        keycloakId: true,
+        nom: true,
+        email: true,
+        profil: true,
+      },
+    });
+    if (existant === null) {
+      throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
+    }
+
+    const email = donnees.email?.trim().toLowerCase();
+    const emailChange = email !== undefined && email !== existant.email;
+    const nomChange =
+      donnees.nom !== undefined && donnees.nom !== existant.nom;
+
+    if (emailChange && email !== undefined) {
+      const autre = await this.prisma.utilisateur.findUnique({
+        where: { email },
+        select: { id: true },
+      });
+      if (autre !== null && autre.id !== id) {
+        throw new ConflictException(
+          'Cette adresse e-mail est déjà associée à un autre utilisateur.',
+        );
+      }
+    }
+
+    const miseAJourKeycloak: {
+      email?: string;
+      username?: string;
+      firstName?: string;
+    } = {};
+    if (emailChange) {
+      miseAJourKeycloak.email = email;
+      miseAJourKeycloak.username = email;
+    }
+    if (nomChange) {
+      miseAJourKeycloak.firstName = donnees.nom;
+    }
+
+    if (
+      existant.keycloakId !== null &&
+      Object.keys(miseAJourKeycloak).length > 0
+    ) {
+      try {
+        await this.keycloak.mettreAJourUtilisateur(
+          existant.keycloakId,
+          miseAJourKeycloak,
+        );
+      } catch (erreur: unknown) {
+        this.traduireErreurKeycloak(erreur);
+      }
+    }
+
     try {
-      return await this.prisma.utilisateur.update({
+      await this.prisma.utilisateur.update({
         where: { id },
         data: {
           nom: donnees.nom,
+          email: emailChange ? email : undefined,
           role: donnees.role,
-          username: donnees.username,
-          email: donnees.email,
-          profil: donnees.profil,
-          ...(donnees.mdp === undefined
+          ...(options.profil === undefined
             ? {}
-            : { mdp: await hashPassword(donnees.mdp) }),
+            : { profil: options.profil }),
         },
-        select: UTILISATEUR_SELECT,
       });
     } catch (erreur: unknown) {
-      if (this.estErreurPrisma(erreur, 'P2025')) {
-        throw new NotFoundException(`L'utilisateur ${id} est introuvable.`);
+      if (
+        existant.keycloakId !== null &&
+        Object.keys(miseAJourKeycloak).length > 0
+      ) {
+        await this.restaurerIdentiteKeycloak(
+          existant.keycloakId,
+          existant,
+          miseAJourKeycloak,
+        );
       }
       if (this.estErreurPrisma(erreur, 'P2002')) {
         throw new ConflictException(
-          'Cette adresse e-mail est déjà associée à un utilisateur.',
+          'Cette adresse e-mail est déjà associée à un autre utilisateur.',
         );
       }
+      if (this.estErreurPrisma(erreur, 'P2025')) {
+        throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
+      }
       throw erreur;
+    }
+
+    return await this.obtenir(id);
+  }
+
+  async definirRoles(
+    id: number,
+    codes: string[],
+  ): Promise<UtilisateurResponseDto> {
+    await this.verifierUtilisateur(id);
+    const roles = await this.chargerRoles(codes);
+    const roleFacturation = this.deriverRoleFacturation(roles);
+
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.utilisateurRole.deleteMany({
+        where: { utilisateurId: id },
+      });
+      if (roles.length > 0) {
+        await transaction.utilisateurRole.createMany({
+          data: roles.map(({ id: roleId }) => ({
+            utilisateurId: id,
+            roleId,
+          })),
+        });
+      }
+      if (roleFacturation !== undefined) {
+        await transaction.utilisateur.update({
+          where: { id },
+          data: { role: roleFacturation },
+        });
+      }
+    });
+
+    return await this.obtenir(id);
+  }
+
+  async definirGroupes(
+    id: number,
+    identifiants: number[],
+  ): Promise<UtilisateurResponseDto> {
+    await this.verifierUtilisateur(id);
+    const groupes = await this.chargerGroupes(identifiants);
+
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.groupeMembre.deleteMany({
+        where: { utilisateurId: id },
+      });
+      if (groupes.length > 0) {
+        await transaction.groupeMembre.createMany({
+          data: groupes.map(({ id: groupeId }) => ({
+            utilisateurId: id,
+            groupeId,
+          })),
+        });
+      }
+    });
+
+    return await this.obtenir(id);
+  }
+
+  async desactiver(id: number): Promise<UtilisateurResponseDto> {
+    const utilisateur = await this.trouverOuEchouer(id);
+    if (!utilisateur.actif) return this.versReponse(utilisateur);
+
+    await this.prisma.utilisateur.update({
+      where: { id },
+      data: { actif: false },
+    });
+    await this.sessions.revoquerToutesSessions(id);
+
+    if (utilisateur.keycloakId !== null) {
+      try {
+        await this.keycloak.desactiverUtilisateur(utilisateur.keycloakId);
+        await this.keycloak.fermerSessions(utilisateur.keycloakId);
+      } catch (erreur: unknown) {
+        this.logger.warn(
+          `Désactivation Keycloak incomplète pour l’utilisateur ${id}: ${
+            erreur instanceof Error ? erreur.message : String(erreur)
+          }`,
+        );
+      }
+    }
+    return await this.obtenir(id);
+  }
+
+  async reactiver(id: number): Promise<UtilisateurResponseDto> {
+    const utilisateur = await this.trouverOuEchouer(id);
+    if (utilisateur.actif) return this.versReponse(utilisateur);
+
+    if (utilisateur.keycloakId !== null) {
+      try {
+        await this.keycloak.activerUtilisateur(utilisateur.keycloakId);
+      } catch (erreur: unknown) {
+        this.traduireErreurKeycloak(erreur);
+      }
+    }
+    await this.prisma.utilisateur.update({
+      where: { id },
+      data: { actif: true },
+    });
+    return await this.obtenir(id);
+  }
+
+  private async trouverOuEchouer(
+    id: number,
+  ): Promise<UtilisateurAvecRelations> {
+    const utilisateur = await this.prisma.utilisateur.findUnique({
+      where: { id },
+      select: UTILISATEUR_SELECT,
+    });
+    if (utilisateur === null) {
+      throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
+    }
+    return utilisateur;
+  }
+
+  private async verifierUtilisateur(id: number): Promise<void> {
+    const existe = await this.prisma.utilisateur.count({ where: { id } });
+    if (existe === 0) {
+      throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
     }
   }
 
-  async supprimer(id: number): Promise<void> {
-    try {
-      await this.prisma.utilisateur.delete({ where: { id } });
-    } catch (erreur: unknown) {
-      if (this.estErreurPrisma(erreur, 'P2025')) {
-        throw new NotFoundException(`L'utilisateur ${id} est introuvable.`);
+  private async chargerRoles(codes: string[]): Promise<RoleAssigne[]> {
+    const uniques = [...new Set(codes.map((code) => code.trim().toUpperCase()))];
+    if (uniques.length === 0) return [];
+
+    const roles = await this.prisma.role.findMany({
+      where: { code: { in: uniques } },
+      select: {
+        id: true,
+        code: true,
+        actif: true,
+        roleFacturation: true,
+      },
+    });
+    const parCode = new Map(roles.map((role) => [role.code, role]));
+    const inconnus = uniques.filter((code) => !parCode.has(code));
+    if (inconnus.length > 0) {
+      throw new BadRequestException(
+        `Rôles inconnus: ${inconnus.join(', ')}.`,
+      );
+    }
+    const inactifs = roles
+      .filter((role) => !role.actif)
+      .map((role) => role.code);
+    if (inactifs.length > 0) {
+      throw new BadRequestException(`Rôles inactifs: ${inactifs.join(', ')}.`);
+    }
+    return roles;
+  }
+
+  private async chargerGroupes(identifiants: number[]): Promise<
+    { id: number }[]
+  > {
+    const uniques = [...new Set(identifiants)];
+    if (uniques.length === 0) return [];
+
+    const groupes = await this.prisma.groupe.findMany({
+      where: { id: { in: uniques } },
+      select: { id: true, actif: true },
+    });
+    const trouves = new Set(groupes.map(({ id }) => id));
+    const inconnus = uniques.filter((id) => !trouves.has(id));
+    if (inconnus.length > 0) {
+      throw new BadRequestException(
+        `Groupes inconnus: ${inconnus.join(', ')}.`,
+      );
+    }
+    const inactifs = groupes.filter(({ actif }) => !actif).map(({ id }) => id);
+    if (inactifs.length > 0) {
+      throw new BadRequestException(
+        `Groupes inactifs: ${inactifs.join(', ')}.`,
+      );
+    }
+    return groupes;
+  }
+
+  private deriverRoleFacturation(
+    roles: readonly RoleAssigne[],
+  ): RoleUtilisateur | undefined {
+    let resultat: RoleUtilisateur | undefined;
+    for (const role of roles) {
+      if (role.roleFacturation === null) continue;
+      if (
+        resultat === undefined ||
+        PRIORITE_ROLE[role.roleFacturation] > PRIORITE_ROLE[resultat]
+      ) {
+        resultat = role.roleFacturation;
       }
-      if (this.estErreurPrisma(erreur, 'P2003')) {
+    }
+    return resultat;
+  }
+
+  private analyserRolesFiltre(
+    valeur?: string,
+  ): RoleUtilisateur[] | undefined {
+    if (valeur === undefined) return undefined;
+    const roles = valeur.split(',').map((role) => role.trim());
+    const valides = Object.values(RoleUtilisateur);
+    if (
+      roles.length === 0 ||
+      roles.some((role) => !valides.includes(role as RoleUtilisateur))
+    ) {
+      throw new BadRequestException(
+        'Le filtre role contient un rôle invalide.',
+      );
+    }
+    return roles as RoleUtilisateur[];
+  }
+
+  private async restaurerIdentiteKeycloak(
+    keycloakId: string,
+    existant: { email: string | null; nom: string },
+    champsModifies: { email?: string; firstName?: string },
+  ): Promise<void> {
+    const restauration: {
+      email?: string;
+      username?: string;
+      firstName?: string;
+    } = {};
+    if (champsModifies.email !== undefined && existant.email !== null) {
+      restauration.email = existant.email;
+      restauration.username = existant.email;
+    }
+    if (champsModifies.firstName !== undefined) {
+      restauration.firstName = existant.nom;
+    }
+    if (Object.keys(restauration).length === 0) return;
+
+    try {
+      await this.keycloak.mettreAJourUtilisateur(keycloakId, restauration);
+    } catch (erreur: unknown) {
+      this.logger.warn(
+        `Restauration Keycloak impossible après échec local: ${
+          erreur instanceof Error ? erreur.message : String(erreur)
+        }`,
+      );
+    }
+  }
+
+  private traduireErreurKeycloak(erreur: unknown): never {
+    if (erreur instanceof KeycloakAdminError) {
+      if (erreur.status === 409) {
         throw new ConflictException(
-          'Cet utilisateur ne peut pas être supprimé car il est déjà utilisé par des factures ou des mouvements.',
+          'Cette adresse e-mail est déjà utilisée dans Keycloak.',
         );
       }
-      throw erreur;
+      throw new BadGatewayException(
+        'Keycloak n’a pas pu traiter la demande. Réessayez plus tard.',
+      );
     }
+    throw erreur;
   }
 
   private estErreurPrisma(erreur: unknown, code: string): boolean {
@@ -134,17 +584,31 @@ export class UtilisateurService {
       erreur.code === code
     );
   }
-}
 
-function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16).toString('hex');
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, 64, (erreur, derive) => {
-      if (erreur !== null) {
-        reject(erreur);
-        return;
-      }
-      resolve(`scrypt$${salt}$${derive.toString('hex')}`);
-    });
-  });
+  private versReponse(
+    utilisateur: UtilisateurAvecRelations,
+  ): UtilisateurResponseDto {
+    return {
+      id: utilisateur.id,
+      keycloakId: utilisateur.keycloakId,
+      nom: utilisateur.nom,
+      email: utilisateur.email,
+      role: utilisateur.role,
+      actif: utilisateur.actif,
+      profil: utilisateur.profil,
+      roles: utilisateur.roles.map(({ role }) => ({
+        id: role.id,
+        code: role.code,
+        nom: role.nom,
+      })),
+      groupes: utilisateur.groupes.map(({ groupe }) => ({
+        id: groupe.id,
+        code: groupe.code,
+        nom: groupe.nom,
+        type: groupe.type,
+      })),
+      createdAt: utilisateur.createdAt,
+      updatedAt: utilisateur.updatedAt,
+    };
+  }
 }
