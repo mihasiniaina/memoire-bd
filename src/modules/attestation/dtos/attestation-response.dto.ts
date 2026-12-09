@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { BeneficiaryResponseDto } from '../../beneficiary/dtos/beneficiary-response.dto.js';
 import type { ReadAttestation } from '../types/attestation.types.js';
 import { StatutAttestation } from '../types/attestation.types.js';
 
@@ -35,4 +36,7 @@ export class AttestationResponseDto implements ReadAttestation {
 
   @ApiProperty({ enum: StatutAttestation })
   attestationStatut!: StatutAttestation;
+
+  @ApiProperty({ type: () => BeneficiaryResponseDto })
+  beneficiary!: BeneficiaryResponseDto;
 }

@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
-import type { Attestation } from '../../../generated/prisma/client.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
+import {
+  BENEFICIARY_INCLUDE,
+  toReadBeneficiary,
+} from '../../beneficiary/utils/beneficiary.mapper.js';
 import {
   StatutAttestation,
   type CreateAttestation,
@@ -12,6 +16,14 @@ import {
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
 
+const ATTESTATION_INCLUDE = {
+  beneficiaire: { include: BENEFICIARY_INCLUDE },
+} satisfies Prisma.AttestationInclude;
+
+type AttestationWithBeneficiary = Prisma.AttestationGetPayload<{
+  include: typeof ATTESTATION_INCLUDE;
+}>;
+
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadAttestation'] })
 export class AttestationRepository {
@@ -21,7 +33,9 @@ export class AttestationRepository {
     return tx ?? this.prisma;
   }
 
-  private toReadAttestation(attestation: Attestation): ReadAttestation {
+  private toReadAttestation(
+    attestation: AttestationWithBeneficiary,
+  ): ReadAttestation {
     return {
       id: attestation.id,
       attestationPath: attestation.attestationPath,
@@ -33,7 +47,8 @@ export class AttestationRepository {
       idpBeneficiaire: attestation.idpBeneficiaire,
       datePEC: attestation.datePEC,
       createdAt: attestation.createdAt,
-      attestationStatut:attestation.statut
+      attestationStatut: attestation.statut,
+      beneficiary: toReadBeneficiary(attestation.beneficiaire),
     };
   }
 
@@ -50,6 +65,7 @@ export class AttestationRepository {
         idpBeneficiaire: attestation.idpBeneficiaire,
         datePEC: attestation.datePEC,
       },
+      include: ATTESTATION_INCLUDE,
     });
     return this.toReadAttestation(created);
   }
@@ -57,6 +73,7 @@ export class AttestationRepository {
   async findById(id: number, tx?: DbClient): Promise<ReadAttestation> {
     const attestation = await this.client(tx).attestation.findFirstOrThrow({
       where: { id },
+      include: ATTESTATION_INCLUDE,
     });
     return this.toReadAttestation(attestation);
   }
@@ -76,6 +93,7 @@ export class AttestationRepository {
         idpBeneficiary: attestation.idpBenificiaire,
         datePEC: attestation.datePEC,
       }),
+      include: ATTESTATION_INCLUDE,
     });
     return this.toReadAttestation(updated);
   }
@@ -92,6 +110,7 @@ export class AttestationRepository {
         dateValidation:
           decision === StatutAttestation.VALIDEE ? new Date() : null,
       },
+      include: ATTESTATION_INCLUDE,
     });
     return this.toReadAttestation(updated);
   }
@@ -109,6 +128,7 @@ export class AttestationRepository {
   async findAll(tx?: DbClient): Promise<ReadAttestation[]> {
     const attestations = await this.client(tx).attestation.findMany({
       orderBy: { createdAt: 'desc' },
+      include: ATTESTATION_INCLUDE,
     });
     return attestations.map((a) => this.toReadAttestation(a));
   }
@@ -118,7 +138,8 @@ export class AttestationRepository {
     tx?: DbClient,
   ): Promise<ReadAttestation[]> {
     const attestations = await this.client(tx).attestation.findMany({
-      where: { idpBeneficiaire: beneficiaryIdp},
+      where: { idpBeneficiaire: beneficiaryIdp },
+      include: ATTESTATION_INCLUDE,
     });
     return attestations.map((attestation) =>
       this.toReadAttestation(attestation),

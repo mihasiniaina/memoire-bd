@@ -1,4 +1,5 @@
 import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
+import type { ReadBeneficiary } from '../../beneficiary/types/beneficiary.types.js';
 
 export const StatutAttestation = {
   EN_ATTENTE: 'EN_ATTENTE',
@@ -52,6 +53,7 @@ export type ReadAttestation = {
   datePEC: Date;
   createdAt: Date;
   attestationStatut: StatutAttestation;
+  beneficiary: ReadBeneficiary;
 };
 
 export type FamilleData = {
