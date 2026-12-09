@@ -6,6 +6,10 @@ import type { ReadBeneficiary } from '../types/beneficiary.types.js';
 export class ReadBeneficiaryUseCase {
   constructor(private readonly beneficiaryRepository: BeneficiaryRepository) {}
 
+  async listAll(): Promise<ReadBeneficiary[]> {
+    return this.beneficiaryRepository.findAll();
+  }
+
   async findByMatricule(matricule: number): Promise<ReadBeneficiary[]> {
     return this.beneficiaryRepository.findByMatricule(matricule);
   }

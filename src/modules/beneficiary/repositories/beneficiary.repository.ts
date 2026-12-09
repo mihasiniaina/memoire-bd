@@ -121,6 +121,15 @@ export class BeneficiaryRepository {
     return this.toReadBeneficiary(updated);
   }
 
+  async findAll(tx?: DbClient): Promise<ReadBeneficiary[]> {
+    const beneficiaries = await this.client(tx).beneficiaire.findMany({
+      include: BENEFICIARY_INCLUDE,
+      orderBy: [{ personne: { nom: 'asc' } }, { personne: { prenom: 'asc' } }],
+    });
+
+    return beneficiaries.map((b) => this.toReadBeneficiary(b));
+  }
+
   async findByMatricule(
     matricule: number,
     tx?: DbClient,

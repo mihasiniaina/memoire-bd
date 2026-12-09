@@ -19,6 +19,12 @@ export class BeneficiaryController {
     private readonly updateBeneficiaryUseCase: UpdateBeneficiaryUseCase,
   ) {}
 
+  @Get()
+  @ApiOkResponse({ type: BeneficiaryResponseDto, isArray: true })
+  async findAll(): Promise<BeneficiaryResponseDto[]> {
+    return this.readBeneficiaryUseCase.listAll();
+  }
+
   @Get('by-matricule/:matricule')
   @ApiOkResponse({ type: BeneficiaryResponseDto, isArray: true })
   async findByMatricule(
