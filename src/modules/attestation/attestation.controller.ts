@@ -56,17 +56,27 @@ export class AttestationController {
   }
 
   @Patch(':id/approval')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Attestation approuvée.' })
-  async approve(@Param('id', ParseIntPipe) id: number) {
-    await this.attestationReviewUseCase.approve(id);
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({
+    type: AttestationResponseDto,
+    description: 'Attestation approuvée.',
+  })
+  async approve(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<AttestationResponseDto> {
+    return this.attestationReviewUseCase.approve(id);
   }
 
   @Patch(':id/rejection')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Attestation rejetée.' })
-  async reject(@Param('id', ParseIntPipe) id: number) {
-    await this.attestationReviewUseCase.reject(id);
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({
+    type: AttestationResponseDto,
+    description: 'Attestation rejetée.',
+  })
+  async reject(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<AttestationResponseDto> {
+    return this.attestationReviewUseCase.reject(id);
   }
 
   @Delete(':id')

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { AttestationRepository } from '../repositories/attestation.repository.js';
-import { AttestationPdfService } from '../services/attesatation-pdf.service.js';
+import {
+  StatutAttestation,
+  type ReadAttestation,
+} from '../types/attestation.types.js';
 
 @Injectable()
 export class ReviewAttestationUseCase {
@@ -9,11 +11,17 @@ export class ReviewAttestationUseCase {
     private readonly attestationRepository: AttestationRepository,
   ) {}
 
-  async approve(attestationId: number) {
-    await this.attestationRepository.updateStatus(attestationId, 'VALIDEE');
+  async approve(attestationId: number): Promise<ReadAttestation> {
+    return this.attestationRepository.updateStatus(
+      attestationId,
+      StatutAttestation.VALIDEE,
+    );
   }
 
-  async reject(attestationId: number) {
-      await this.attestationRepository.updateStatus(attestationId, 'REFUSEE');
+  async reject(attestationId: number): Promise<ReadAttestation> {
+    return this.attestationRepository.updateStatus(
+      attestationId,
+      StatutAttestation.REFUSEE,
+    );
   }
 }
