@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { RoleUtilisateur, StatutInvitation } from '../src/generated/prisma/enums.js';
+import { StatutInvitation } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService } from '../src/modules/auth/keycloak/keycloak-admin.service.js';
 import { InvitationsService } from '../src/modules/securite/invitations/invitations.service.js';
@@ -33,14 +33,12 @@ async function synchroniserCatalogue(prisma: PrismaService): Promise<number> {
         code: ROLE_ADMIN.code,
         nom: ROLE_ADMIN.nom,
         description: ROLE_ADMIN.description,
-        roleFacturation: ROLE_ADMIN.roleFacturation,
         estSysteme: ROLE_ADMIN.estSysteme,
         actif: true,
       },
       update: {
         nom: ROLE_ADMIN.nom,
         description: ROLE_ADMIN.description,
-        roleFacturation: ROLE_ADMIN.roleFacturation,
         estSysteme: ROLE_ADMIN.estSysteme,
         actif: true,
       },
@@ -116,7 +114,6 @@ async function bootstrapAdmin(
         keycloakId: identite.utilisateur.id,
         nom,
         email,
-        role: RoleUtilisateur.CHEF,
         actif: true,
         roles: { create: [{ roleId: roleAdmin.id }] },
       },

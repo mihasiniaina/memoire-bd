@@ -18,7 +18,7 @@ describe('createSoftDeleteExtension', () => {
     expect(extension.model.$allModels).not.toHaveProperty('deleteMany');
     expect(extension.model.Agent.delete).toEqual(expect.any(Function));
     expect(extension.model.Agent.deleteMany).toEqual(expect.any(Function));
-    expect(extension.model.Acte).toBeUndefined();
+    expect(extension.model.Prestataire).toBeUndefined();
 
     await expect(
       extension.model.Agent.delete.call({ $name: 'Agent' }),
@@ -71,7 +71,7 @@ describe('createSoftDeleteExtension', () => {
 
     await expect(
       extension.query.$allModels.$allOperations({
-        model: 'Acte',
+        model: 'Prestataire',
         operation: 'delete',
         args: { where: { id: 1 } },
         query,

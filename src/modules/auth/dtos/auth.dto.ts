@@ -1,8 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  RoleUtilisateur,
-  TypeGroupe,
-} from '../../../generated/prisma/enums.js';
+import { TypeGroupe } from '../../../generated/prisma/enums.js';
 
 export class RoleResumeDto {
   @ApiProperty()
@@ -38,9 +35,6 @@ export class UtilisateurAuthentifieDto {
 
   @ApiProperty()
   nom!: string;
-
-  @ApiProperty({ enum: RoleUtilisateur })
-  role!: RoleUtilisateur;
 
   @ApiProperty()
   actif!: boolean;

@@ -1,8 +1,5 @@
 import type { Request } from 'express';
-import type {
-  RoleUtilisateur,
-  TypeGroupe,
-} from '../../generated/prisma/enums.js';
+import type { TypeGroupe } from '../../generated/prisma/enums.js';
 
 export interface RoleResume {
   id: number;
@@ -22,7 +19,6 @@ export interface UtilisateurAuthentifie {
   keycloakId: string | null;
   email: string | null;
   nom: string;
-  role: RoleUtilisateur;
   actif: boolean;
   roles: RoleResume[];
   groupes: GroupeResume[];

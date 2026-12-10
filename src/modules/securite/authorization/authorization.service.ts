@@ -7,7 +7,6 @@ const UTILISATEUR_AUTHENTIFIE_SELECT = {
   keycloakId: true,
   email: true,
   nom: true,
-  role: true,
   actif: true,
   roles: {
     where: { role: { actif: true } },
@@ -87,7 +86,6 @@ export class AuthorizationService {
       keycloakId: utilisateur.keycloakId,
       email: utilisateur.email,
       nom: utilisateur.nom,
-      role: utilisateur.role,
       actif: utilisateur.actif,
       roles: utilisateur.roles.map(({ role }) => ({
         id: role.id,

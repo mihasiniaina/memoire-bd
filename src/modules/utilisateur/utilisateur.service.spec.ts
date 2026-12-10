@@ -41,7 +41,9 @@ describe('UtilisateurService', () => {
 
   it('refuse un filtre de rôle inconnu', async () => {
     const service = new UtilisateurService(
-      {} as PrismaService,
+      {
+        role: { findMany: vi.fn().mockResolvedValue([]) },
+      } as unknown as PrismaService,
       {} as never,
       {} as never,
       {} as never,
@@ -52,6 +54,47 @@ describe('UtilisateurService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('filtre les utilisateurs avec les rôles RBAC demandés', async () => {
+    const role = { id: 7, code: 'OPERATEUR', actif: true };
+    const maintenant = new Date();
+    const roleFindMany = vi.fn().mockResolvedValue([role]);
+    const utilisateurFindMany = vi.fn().mockResolvedValue([
+      {
+        id: 1,
+        keycloakId: null,
+        nom: 'Opérateur',
+        email: 'user01@example.com',
+        actif: true,
+        profil: null,
+        createdAt: maintenant,
+        updatedAt: maintenant,
+        roles: [{ role }],
+        groupes: [],
+      },
+    ]);
+    const prisma = {
+      role: { findMany: roleFindMany },
+      utilisateur: { findMany: utilisateurFindMany },
+    } as unknown as PrismaService;
+    const service = new UtilisateurService(
+      prisma,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.lister({ role: ' operateur ' });
+
+    expect(roleFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { code: { in: ['OPERATEUR'] } } }),
+    );
+    expect(utilisateurFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { roles: { some: { roleId: { in: [7] } } } },
+      }),
+    );
+  });
+
   it('crée l’identité Keycloak puis envoie l’invitation', async () => {
     const maintenant = new Date();
     const create = vi.fn(
@@ -60,7 +103,6 @@ describe('UtilisateurService', () => {
         keycloakId: data.keycloakId,
         nom: data.nom,
         email: data.email,
-        role: data.role,
         actif: true,
         profil: data.profil ?? null,
         createdAt: maintenant,

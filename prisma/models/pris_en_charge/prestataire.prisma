@@ -22,9 +22,8 @@ model Prestataire {
   suppressionStatut      SuppressionStatut?
   causeSuppression       String?            @map("cause_suppression")
 
-  attestations     Attestation[]
-  facturesGlobales FactureGlobale[]
-  conventionPath   String           @map("convention_path")
+  attestations   Attestation[]
+  conventionPath String           @map("convention_path")
 
   lieuID      Int @map("lieu_id")
   categorieID Int @map("categorie_id")

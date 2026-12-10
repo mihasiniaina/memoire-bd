@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1780" viewBox="0 0 2400 1780" role="img" aria-labelledby="titre description">
-  <title id="titre">Diagramme de classes de conception — Gestion des frais médicaux CEM</title>
-  <desc id="description">Diagramme UML actualisé des domaines Personnel, Prise en charge et Facturation, avec attributs, opérations applicatives, associations et multiplicités.</desc>
+  <title id="titre">Diagramme de conception historique — Gestion des frais médicaux CEM</title>
+  <desc id="description">Ancien diagramme UML des domaines Personnel, Prise en charge, Acte et Facturation. Il ne reflète pas les modules supprimés ni le schéma Prisma courant.</desc>
   <defs>
     <style>
       text { font-family: Arial, Helvetica, sans-serif; fill: #172033; }
@@ -33,8 +33,8 @@
   </defs>
 
   <rect x="0" y="0" width="2400" height="1780" fill="#ffffff" />
-  <text class="title" x="48" y="48">Diagramme de classes de conception — Gestion des frais médicaux CEM</text>
-  <text class="subtitle" x="48" y="76">Modèle actualisé à partir du schéma Prisma et des services/use-cases NestJS — novembre 2026</text>
+  <text class="title" x="48" y="48">Diagramme de conception historique — Gestion des frais médicaux CEM</text>
+  <text class="subtitle" x="48" y="76">Modèle historique; ne reflète pas les suppressions de modules effectuées en décembre 2026</text>
 
   <rect class="package" x="40" y="105" width="950" height="735" />
   <text class="package-title" x="62" y="137">Personnel &amp; identité</text>

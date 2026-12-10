@@ -19,9 +19,6 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "seed:demo-suivi": "tsc -p tsconfig.demo.json && node dist-demo/scripts/seed-demo-suivi.js",
-    "seed:facturation-demo": "tsc -p tsconfig.seed-facturation.json && node dist-seed-facturation/scripts/seed-facturation-demo.js",
     "seed:securite": "tsc -p tsconfig.seed-securite.json && node dist-seed-securite/scripts/seed-securite.js"
   },
   "dependencies": {

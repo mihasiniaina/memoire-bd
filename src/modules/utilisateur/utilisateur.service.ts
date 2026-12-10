@@ -7,10 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
-import {
-  RoleUtilisateur,
-  StatutInvitation,
-} from '../../generated/prisma/enums.js';
+import { StatutInvitation } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService, KeycloakAdminError } from '../auth/keycloak/keycloak-admin.service.js';
 import { SessionService } from '../auth/session/session.service.js';
@@ -28,7 +25,6 @@ const UTILISATEUR_SELECT = {
   keycloakId: true,
   nom: true,
   email: true,
-  role: true,
   actif: true,
   profil: true,
   createdAt: true,
@@ -41,7 +37,6 @@ const UTILISATEUR_SELECT = {
           id: true,
           code: true,
           nom: true,
-          roleFacturation: true,
         },
       },
     },
@@ -66,13 +61,6 @@ type RoleAssigne = {
   id: number;
   code: string;
   actif: boolean;
-  roleFacturation: RoleUtilisateur | null;
-};
-
-const PRIORITE_ROLE: Readonly<Record<RoleUtilisateur, number>> = {
-  [RoleUtilisateur.OPERATEUR]: 0,
-  [RoleUtilisateur.ADJOINT]: 1,
-  [RoleUtilisateur.CHEF]: 2,
 };
 
 @Injectable()
@@ -89,10 +77,14 @@ export class UtilisateurService {
   async lister(
     filtres: FiltresUtilisateursDto = {},
   ): Promise<UtilisateurResponseDto[]> {
-    const roles = this.analyserRolesFiltre(filtres.role);
+    const codesRoles = this.analyserRolesFiltre(filtres.role);
+    const roles =
+      codesRoles === undefined ? undefined : await this.chargerRoles(codesRoles);
     const utilisateurs = await this.prisma.utilisateur.findMany({
       where: {
-        ...(roles === undefined ? {} : { role: { in: roles } }),
+        ...(roles === undefined
+          ? {}
+          : { roles: { some: { roleId: { in: roles.map(({ id }) => id) } } } }),
         ...(filtres.actif === undefined ? {} : { actif: filtres.actif }),
         ...(filtres.recherche === undefined ||
         filtres.recherche.trim().length === 0
@@ -143,11 +135,6 @@ export class UtilisateurService {
       );
     }
 
-    const roleFacturation =
-      donnees.role ??
-      this.deriverRoleFacturation(roles) ??
-      RoleUtilisateur.OPERATEUR;
-
     let identite: Awaited<
       ReturnType<KeycloakAdminService['creerUtilisateur']>
     >;
@@ -167,7 +154,6 @@ export class UtilisateurService {
           keycloakId: identite.utilisateur.id,
           nom: donnees.nom,
           email,
-          role: roleFacturation,
           profil: options.profil,
           roles: {
             create: roles.map(({ id: roleId }) => ({ roleId })),
@@ -225,7 +211,6 @@ export class UtilisateurService {
     if (
       donnees.nom === undefined &&
       donnees.email === undefined &&
-      donnees.role === undefined &&
       options.profil === undefined
     ) {
       throw new BadRequestException(
@@ -297,7 +282,6 @@ export class UtilisateurService {
         data: {
           nom: donnees.nom,
           email: emailChange ? email : undefined,
-          role: donnees.role,
           ...(options.profil === undefined
             ? {}
             : { profil: options.profil }),
@@ -334,8 +318,6 @@ export class UtilisateurService {
   ): Promise<UtilisateurResponseDto> {
     await this.verifierUtilisateur(id);
     const roles = await this.chargerRoles(codes);
-    const roleFacturation = this.deriverRoleFacturation(roles);
-
     await this.prisma.$transaction(async (transaction) => {
       await transaction.utilisateurRole.deleteMany({
         where: { utilisateurId: id },
@@ -346,12 +328,6 @@ export class UtilisateurService {
             utilisateurId: id,
             roleId,
           })),
-        });
-      }
-      if (roleFacturation !== undefined) {
-        await transaction.utilisateur.update({
-          where: { id },
-          data: { role: roleFacturation },
         });
       }
     });
@@ -456,7 +432,6 @@ export class UtilisateurService {
         id: true,
         code: true,
         actif: true,
-        roleFacturation: true,
       },
     });
     const parCode = new Map(roles.map((role) => [role.code, role]));
@@ -501,37 +476,22 @@ export class UtilisateurService {
     return groupes;
   }
 
-  private deriverRoleFacturation(
-    roles: readonly RoleAssigne[],
-  ): RoleUtilisateur | undefined {
-    let resultat: RoleUtilisateur | undefined;
-    for (const role of roles) {
-      if (role.roleFacturation === null) continue;
-      if (
-        resultat === undefined ||
-        PRIORITE_ROLE[role.roleFacturation] > PRIORITE_ROLE[resultat]
-      ) {
-        resultat = role.roleFacturation;
-      }
-    }
-    return resultat;
-  }
-
-  private analyserRolesFiltre(
-    valeur?: string,
-  ): RoleUtilisateur[] | undefined {
+  private analyserRolesFiltre(valeur?: string): string[] | undefined {
     if (valeur === undefined) return undefined;
-    const roles = valeur.split(',').map((role) => role.trim());
-    const valides = Object.values(RoleUtilisateur);
-    if (
-      roles.length === 0 ||
-      roles.some((role) => !valides.includes(role as RoleUtilisateur))
-    ) {
+    const roles = [
+      ...new Set(
+        valeur
+          .split(',')
+          .map((role) => role.trim().toUpperCase())
+          .filter((role) => role.length > 0),
+      ),
+    ];
+    if (roles.length === 0) {
       throw new BadRequestException(
-        'Le filtre role contient un rôle invalide.',
+        'Le filtre role doit contenir au moins un code de rôle.',
       );
     }
-    return roles as RoleUtilisateur[];
+    return roles;
   }
 
   private async restaurerIdentiteKeycloak(
@@ -593,7 +553,6 @@ export class UtilisateurService {
       keycloakId: utilisateur.keycloakId,
       nom: utilisateur.nom,
       email: utilisateur.email,
-      role: utilisateur.role,
       actif: utilisateur.actif,
       profil: utilisateur.profil,
       roles: utilisateur.roles.map(({ role }) => ({

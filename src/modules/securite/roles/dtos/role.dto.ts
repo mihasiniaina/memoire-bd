@@ -3,7 +3,6 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -12,7 +11,6 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { RoleUtilisateur } from '../../../../generated/prisma/enums.js';
 import { PermissionResponseDto } from '../../dtos/securite.dto.js';
 
 const normaliserCode = ({ value }: { value: unknown }) =>
@@ -44,11 +42,6 @@ export class CreerRoleDto {
   @MaxLength(2000)
   description?: string;
 
-  @IsOptional()
-  @IsEnum(RoleUtilisateur, {
-    message: 'Le rôle de facturation associé est invalide.',
-  })
-  roleFacturation?: RoleUtilisateur;
 }
 
 export class ModifierRoleDto {
@@ -64,12 +57,6 @@ export class ModifierRoleDto {
   @IsString({ message: 'La description doit être une chaîne.' })
   @MaxLength(2000)
   description?: string | null;
-
-  @ValidateIf((_objet: object, valeur: unknown) => valeur !== undefined)
-  @IsEnum(RoleUtilisateur, {
-    message: 'Le rôle de facturation associé est invalide.',
-  })
-  roleFacturation?: RoleUtilisateur | null;
 
   @IsOptional()
   @IsBoolean({ message: 'Le champ actif doit être un booléen.' })
@@ -98,9 +85,6 @@ export class RoleResponseDto {
 
   @ApiProperty({ type: String, nullable: true })
   description!: string | null;
-
-  @ApiProperty({ enum: RoleUtilisateur, nullable: true })
-  roleFacturation!: RoleUtilisateur | null;
 
   @ApiProperty()
   estSysteme!: boolean;

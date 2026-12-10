@@ -1,5 +1,3 @@
-import { RoleUtilisateur } from '../../../generated/prisma/enums.js';
-
 export interface PermissionDefinition {
   code: string;
   nom: string;
@@ -37,11 +35,6 @@ const crud = (
   },
 ];
 
-/**
- * Catalogue contrôlé, versionné avec le code. Il ne contient volontairement
- * aucune permission pour les schémas `acte` et `facturation`, qui conservent
- * leur contrôle d'accès historique.
- */
 export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
   ...crud('utilisateurs', 'les utilisateurs'),
   {
@@ -114,6 +107,5 @@ export const ROLE_ADMIN = {
   nom: 'Administrateur',
   description:
     'Rôle système disposant de toutes les permissions du catalogue contrôlé.',
-  roleFacturation: RoleUtilisateur.CHEF,
   estSysteme: true,
 } as const;

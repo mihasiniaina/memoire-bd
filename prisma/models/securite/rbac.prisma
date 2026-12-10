@@ -26,7 +26,6 @@ model Role {
   code            String           @unique @db.VarChar(100)
   nom             String           @db.VarChar(150)
   description     String?
-  roleFacturation RoleUtilisateur? @map("role_facturation")
   estSysteme      Boolean          @default(false) @map("est_systeme")
   actif           Boolean          @default(true)
 

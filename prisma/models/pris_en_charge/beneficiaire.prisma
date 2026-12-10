@@ -5,9 +5,6 @@ model Beneficiaire {
   suppressionStatut     SuppressionStatut?
   causeSuppression      String?               @map("cause_suppression")
   attestations          Attestation[]
-  facturesIndividuelles FactureIndividuelle[]
-  lignesSuivi           LigneSuivi[]
-
   personne Personne @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   createdAt DateTime @default(now()) @map("created_at")

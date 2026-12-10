@@ -69,7 +69,6 @@ export class RolesService {
           code: donnees.code,
           nom: donnees.nom,
           description: donnees.description,
-          roleFacturation: donnees.roleFacturation,
         },
         select: { id: true },
       });
@@ -91,7 +90,6 @@ export class RolesService {
     if (
       donnees.nom === undefined &&
       donnees.description === undefined &&
-      donnees.roleFacturation === undefined &&
       donnees.actif === undefined
     ) {
       throw new BadRequestException(
@@ -115,7 +113,6 @@ export class RolesService {
       data: {
         nom: donnees.nom,
         description: donnees.description,
-        roleFacturation: donnees.roleFacturation,
         actif: donnees.actif,
       },
       select: { id: true },
@@ -197,7 +194,6 @@ export class RolesService {
       code: role.code,
       nom: role.nom,
       description: role.description,
-      roleFacturation: role.roleFacturation,
       estSysteme: role.estSysteme,
       actif: role.actif,
       permissions: role.permissions.map(({ permission }) => permission),

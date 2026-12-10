@@ -183,7 +183,6 @@ export class AuthController {
       id: utilisateur.id,
       email: utilisateur.email,
       nom: utilisateur.nom,
-      role: utilisateur.role,
       actif: utilisateur.actif,
       roles: utilisateur.roles,
       groupes: utilisateur.groupes,

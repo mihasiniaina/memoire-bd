@@ -30,7 +30,6 @@ import {
 import { basename, extname } from 'node:path';
 import { ImageUploadInterceptor } from '../../common/interceptors/image-upload.interceptor.js';
 import { createOptionalImageFilePipe } from '../../common/pipes/image-file.pipe.js';
-import { RoleUtilisateur } from '../../generated/prisma/enums.js';
 import { FileStorageService } from '../../infrastructure/storage/file-storage.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
@@ -114,7 +113,6 @@ export class UtilisateurController {
       properties: {
         nom: { type: 'string' },
         email: { type: 'string', format: 'email' },
-        role: { type: 'string', enum: Object.values(RoleUtilisateur) },
         roles: {
           type: 'string',
           description: 'Codes de rôles séparés par des virgules.',
@@ -163,7 +161,6 @@ export class UtilisateurController {
       properties: {
         nom: { type: 'string' },
         email: { type: 'string', format: 'email' },
-        role: { type: 'string', enum: Object.values(RoleUtilisateur) },
         profil: { type: 'string', format: 'binary' },
       },
     },

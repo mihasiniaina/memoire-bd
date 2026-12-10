@@ -4,7 +4,6 @@ import {
   IsArray,
   IsBoolean,
   IsEmail,
-  IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -14,10 +13,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  RoleUtilisateur,
-  TypeGroupe,
-} from '../../../generated/prisma/enums.js';
+import { TypeGroupe } from '../../../generated/prisma/enums.js';
 import { InvitationResponseDto } from '../../securite/invitations/dtos/invitation.dto.js';
 
 const nettoyerNom = ({ value }: { value: unknown }) =>
@@ -61,12 +57,6 @@ export class CreerUtilisateurDto {
   email!: string;
 
   @IsOptional()
-  @IsEnum(RoleUtilisateur, {
-    message: 'Le rôle de facturation est invalide.',
-  })
-  role?: RoleUtilisateur;
-
-  @IsOptional()
   @Transform(versCodes)
   @IsArray({ message: 'Les rôles doivent être une liste.' })
   @ArrayUnique({ message: 'Les rôles ne peuvent pas être répétés.' })
@@ -101,11 +91,6 @@ export class ModifierUtilisateurDto {
   @MaxLength(254)
   email?: string;
 
-  @IsOptional()
-  @IsEnum(RoleUtilisateur, {
-    message: 'Le rôle de facturation est invalide.',
-  })
-  role?: RoleUtilisateur;
 }
 
 export class DefinirRolesUtilisateurDto {
@@ -181,9 +166,6 @@ export class UtilisateurResponseDto {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   email!: string | null;
-
-  @ApiProperty({ enum: RoleUtilisateur })
-  role!: RoleUtilisateur;
 
   @ApiProperty()
   actif!: boolean;

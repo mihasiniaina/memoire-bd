@@ -72,14 +72,6 @@ export class FileStorageService {
     await this.remove(relativePath);
   }
 
-  async saveFacturePdf(buffer: Buffer): Promise<string> {
-    return this.savePdf({ buffer }, 'factures');
-  }
-
-  async saveFactureImage(file: StorableImage): Promise<string> {
-    return this.saveImage(file, 'factures');
-  }
-
   async openStoredFile(relativePath: string): Promise<Readable | null> {
     const full = this.resolveStoredPath(relativePath);
     if (full === null) return null;
