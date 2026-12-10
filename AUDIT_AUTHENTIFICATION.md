@@ -366,7 +366,7 @@ Détails du client BFF :
 
 - `redirectUris` : `http://localhost:3000/auth/callback` et `http://localhost:3000/auth/registration/complete` ;
 - `webOrigins` : `http://localhost:5173` ;
-- `post.logout.redirect.uris` : `http://localhost:5173/*` ;
+- `post.logout.redirect.uris` : `http://localhost:5173` (URL exacte, sans joker) ;
 - PKCE `S256` ;
 - mapper d'audience `frais-medicaux-cem-api` ;
 - scopes par défaut : `web-origins`, `acr`, `profile`, `roles`, `basic`, `email`.

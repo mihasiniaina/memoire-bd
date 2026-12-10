@@ -88,7 +88,7 @@ $KC update "clients/$BFF_ID" -r "$REALM" \
   -s serviceAccountsEnabled=false \
   -s redirectUris="[\"$APP_BASE_URL/auth/callback\",\"$APP_BASE_URL/auth/registration/complete\"]" \
   -s webOrigins="[\"$FRONTEND_BASE_URL\"]" \
-  -s "attributes={\"pkce.code.challenge.method\":\"S256\",\"post.logout.redirect.uris\":\"$FRONTEND_BASE_URL/*\"}" >/dev/null
+  -s "attributes={\"pkce.code.challenge.method\":\"S256\",\"post.logout.redirect.uris\":\"$FRONTEND_BASE_URL\"}" >/dev/null
 
 MAPPERS=$($KC get "clients/$BFF_ID/protocol-mappers/models" -r "$REALM")
 if ! printf '%s' "$MAPPERS" | grep -q '"name" : "audience-api"'; then
