@@ -1,16 +1,59 @@
 model Utilisateur {
-  id         Int             @id @default(autoincrement())
-  keycloakId String?         @unique @map("keycloak_id") @db.Uuid
+  id         Int     @id @default(autoincrement())
+  keycloakId String? @unique @map("keycloak_id") @db.Uuid
   nom        String
-  email      String?         @unique
+  email      String? @unique
   profil     String?
-  actif      Boolean         @default(true)
+  actif      Boolean @default(true)
 
-  roles  UtilisateurRole[]
-  groupes GroupeMembre[]
-  sessions Session[]
-  invitationsRecues Invitation[] @relation("InvitationsRecues")
-  invitationsCreees Invitation[] @relation("InvitationsCreees")
+  createdBy     Int?         @default(0) @map("created_by")
+  createdByUser Utilisateur? @relation("Utilisateur_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy     Int?         @default(0) @map("updated_by")
+  updatedByUser Utilisateur? @relation("Utilisateur_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  roles                  UtilisateurRole[]
+  groupes                GroupeMembre[]
+  sessions               Session[]
+  invitationsRecues      Invitation[]      @relation("InvitationsRecues")
+  invitationsCreeesAudit Invitation[]      @relation("Invitation_createdBy")
+  invitationsModifiees   Invitation[]      @relation("Invitation_updatedBy")
+
+  personnesCreees                       Personne[]                   @relation("Personne_createdBy")
+  personnesModifiees                    Personne[]                   @relation("Personne_updatedBy")
+  agentsCrees                           Agent[]                      @relation("Agent_createdBy")
+  agentsModifies                        Agent[]                      @relation("Agent_updatedBy")
+  categoriesAgentsCreees                CategorieAgent[]             @relation("CategorieAgent_createdBy")
+  categoriesAgentsModifiees             CategorieAgent[]             @relation("CategorieAgent_updatedBy")
+  directionsCreees                      Direction[]                  @relation("Direction_createdBy")
+  directionsModifiees                   Direction[]                  @relation("Direction_updatedBy")
+  servicesCrees                         Service[]                    @relation("Service_createdBy")
+  servicesModifies                      Service[]                    @relation("Service_updatedBy")
+  famillesAgentsCreees                  FamilleAgent[]               @relation("FamilleAgent_createdBy")
+  famillesAgentsModifiees               FamilleAgent[]               @relation("FamilleAgent_updatedBy")
+  conjointsCrees                        Conjoint[]                   @relation("Conjoint_createdBy")
+  conjointsModifies                     Conjoint[]                   @relation("Conjoint_updatedBy")
+  enfantsCrees                          Enfant[]                     @relation("Enfant_createdBy")
+  enfantsModifies                       Enfant[]                     @relation("Enfant_updatedBy")
+  structuresOrganisationnellesCreees    StructureOrganisationnelle[] @relation("StructureOrganisationnelle_createdBy")
+  structuresOrganisationnellesModifiees StructureOrganisationnelle[] @relation("StructureOrganisationnelle_updatedBy")
+  agencesCreees                         Agence[]                     @relation("Agence_createdBy")
+  agencesModifiees                      Agence[]                     @relation("Agence_updatedBy")
+  attestationsCreees                    Attestation[]                @relation("Attestation_createdBy")
+  attestationsModifiees                 Attestation[]                @relation("Attestation_updatedBy")
+  beneficiairesCrees                    Beneficiaire[]               @relation("Beneficiaire_createdBy")
+  beneficiairesModifies                 Beneficiaire[]               @relation("Beneficiaire_updatedBy")
+  prestatairesCrees                     Prestataire[]                @relation("Prestataire_createdBy")
+  prestatairesModifies                  Prestataire[]                @relation("Prestataire_updatedBy")
+  lieuxCrees                            Lieu[]                       @relation("Lieu_createdBy")
+  lieuxModifies                         Lieu[]                       @relation("Lieu_updatedBy")
+  categoriesPrestatairesCreees          CategoriePrestataire[]       @relation("CategoriePrestataire_createdBy")
+  categoriesPrestatairesModifiees       CategoriePrestataire[]       @relation("CategoriePrestataire_updatedBy")
+  rolesCrees                            Role[]                       @relation("Role_createdBy")
+  rolesModifies                         Role[]                       @relation("Role_updatedBy")
+  groupesCrees                          Groupe[]                     @relation("Groupe_createdBy")
+  groupesModifies                       Groupe[]                     @relation("Groupe_updatedBy")
+  utilisateursCrees                     Utilisateur[]                @relation("Utilisateur_createdBy")
+  utilisateursModifies                  Utilisateur[]                @relation("Utilisateur_updatedBy")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")

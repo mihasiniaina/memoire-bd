@@ -1,15 +1,21 @@
 model Beneficiaire {
-  id                    Int                   @id
-  idp                   String                @unique @map("idp")
-  observationIDP        String?               @map("observation_idp")
-  suppressionStatut     SuppressionStatut?
-  causeSuppression      String?               @map("cause_suppression")
-  attestations          Attestation[]
-  personne Personne @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  id                Int                @id
+  idp               String             @unique @map("idp")
+  observationIDP    String?            @map("observation_idp")
+  suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
+  createdBy         Int                @default(0) @map("created_by")
+  createdByUser     Utilisateur        @relation("Beneficiaire_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy         Int                @default(0) @map("updated_by")
+  updatedByUser     Utilisateur        @relation("Beneficiaire_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+  attestations      Attestation[]
+  personne          Personne           @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@index([createdBy])
+  @@index([updatedBy])
   @@map("beneficiaires")
   @@schema("pec")
 }

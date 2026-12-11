@@ -17,6 +17,10 @@ model Attestation {
   datePEC            DateTime           @map("dt_pec")
   suppressionStatut  SuppressionStatut?
   causeSuppression   String?            @map("cause_suppression")
+  createdBy          Int                @default(0) @map("created_by")
+  createdByUser      Utilisateur        @relation("Attestation_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy          Int                @default(0) @map("updated_by")
+  updatedByUser      Utilisateur        @relation("Attestation_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   prestataireID   Int    @map("prestataire_id")
   idpBeneficiaire String @map("beneficiaire_id")
@@ -27,6 +31,8 @@ model Attestation {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@index([createdBy])
+  @@index([updatedBy])
   @@map("attestations")
   @@schema("pec")
 }
