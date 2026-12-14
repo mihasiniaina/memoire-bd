@@ -36,10 +36,11 @@ const TOLERANCE_HORLOGE_SECONDES = 30;
 @Injectable()
 export class TokenVerifierService {
   private readonly logger = new Logger(TokenVerifierService.name);
-  private readonly jwks: JWTVerifyGetKey;
+  private readonly jwks: JWTVerifyGetKey = this.creerJwks();
 
-  constructor() {
-    this.jwks = createRemoteJWKSet(
+  /** Source des clés publiques ; surchargeable pour les tests. */
+  protected creerJwks(): JWTVerifyGetKey {
+    return createRemoteJWKSet(
       new URL(`${env.KEYCLOAK_ISSUER}/protocol/openid-connect/certs`),
       {
         timeoutDuration: env.KEYCLOAK_TIMEOUT_MS,

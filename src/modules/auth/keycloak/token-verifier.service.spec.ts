@@ -4,7 +4,9 @@ import {
   exportJWK,
   generateKeyPair,
   SignJWT,
+  errors,
   type JSONWebKeySet,
+  type JWTVerifyGetKey,
 } from 'jose';
 import { env } from '../../../common/settings/env.validator.js';
 import {
@@ -15,19 +17,6 @@ import {
 let jwks: JSONWebKeySet;
 let indisponible = false;
 
-vi.mock('jose', async (original) => {
-  const jose = await original<typeof import('jose')>();
-  return {
-    ...jose,
-    createRemoteJWKSet: () => (protectedHeader: unknown, token: unknown) => {
-      if (indisponible) throw new jose.errors.JWKSTimeout();
-      return jose.createLocalJWKSet(jwks)(
-        protectedHeader as never,
-        token as never,
-      );
-    },
-  };
-});
 
 vi.hoisted(() => {
   process.env.NODE_ENV = 'development';
@@ -36,7 +25,15 @@ vi.hoisted(() => {
 describe('TokenVerifierService', () => {
   let cle: CryptoKey;
   let autreCle: CryptoKey;
-  const service = () => new TokenVerifierService();
+  class VerificateurDeTest extends TokenVerifierService {
+    protected override creerJwks(): JWTVerifyGetKey {
+      return (entete, jeton) => {
+        if (indisponible) throw new errors.JWKSTimeout();
+        return createLocalJWKSet(jwks)(entete, jeton);
+      };
+    }
+  }
+  const service = () => new VerificateurDeTest();
 
   beforeAll(async () => {
     const paire = await generateKeyPair('RS256');
@@ -44,7 +41,6 @@ describe('TokenVerifierService', () => {
     cle = paire.privateKey;
     autreCle = autre.privateKey;
     jwks = { keys: [{ ...(await exportJWK(paire.publicKey)), kid: 'k1', alg: 'RS256' }] };
-    expect(createLocalJWKSet(jwks)).toBeTypeOf('function');
   });
 
   const signer = (
