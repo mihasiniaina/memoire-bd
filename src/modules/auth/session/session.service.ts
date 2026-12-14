@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   Injectable,
   Logger,
+  UnauthorizedException,
 } from '@nestjs/common';
 import type {
   TokenEndpointResponse,
@@ -14,6 +15,14 @@ import { AuthorizationService } from '../../securite/authorization/authorization
 import type { AuthContext } from '../auth.types.js';
 import { TokenCipherService } from '../crypto/token-cipher.service.js';
 import { KeycloakOidcService } from '../keycloak/keycloak-oidc.service.js';
+import {
+  JetonInvalideException,
+  TokenVerifierService,
+  type JetonAccesVerifie,
+} from '../keycloak/token-verifier.service.js';
+
+/** Marge avant expiration à partir de laquelle on rafraîchit de façon proactive. */
+const MARGE_RAFRAICHISSEMENT_MS = 60_000;
 
 export type ReponseJetons = TokenEndpointResponse &
   TokenEndpointResponseHelpers;
@@ -42,12 +51,22 @@ export interface SessionDeconnexion {
 @Injectable()
 export class SessionService {
   private readonly logger = new Logger(SessionService.name);
+  /**
+   * Rafraîchissements en cours par session. Keycloak fait tourner le refresh
+   * token à chaque usage : deux rafraîchissements concurrents feraient
+   * réutiliser un jeton déjà consommé et révoqueraient la session.
+   */
+  private readonly rafraichissementsEnCours = new Map<
+    string,
+    Promise<SessionModel | null>
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly chiffrement: TokenCipherService,
     private readonly keycloak: KeycloakOidcService,
     private readonly authorization: AuthorizationService,
+    private readonly verificateur: TokenVerifierService,
   ) {}
 
   /** Crée une session serveur et retourne le cookie opaque et le jeton CSRF. */
@@ -61,6 +80,7 @@ export class SessionService {
         'Keycloak n’a pas retourné de jeton de rafraîchissement.',
       );
     }
+    await this.verificateur.verifierJetonAcces(jetons.accessToken, keycloakSub);
 
     const cookie = this.chiffrement.genererJeton();
     const csrfToken = this.chiffrement.genererJeton();
@@ -109,10 +129,16 @@ export class SessionService {
     const sessionValide = await this.validerEtRafraichir(session);
     if (sessionValide === null) return null;
 
-    const contexte = await this.construireContexte(sessionValide);
+    const verifiee = await this.verifierJetonSession(sessionValide);
+    if (verifiee === null) return null;
+
+    const contexte = await this.construireContexte(
+      verifiee.session,
+      verifiee.jeton,
+    );
     if (contexte === null) return null;
 
-    await this.mettreAJourActivite(sessionValide);
+    await this.mettreAJourActivite(verifiee.session);
     return contexte;
   }
 
@@ -127,10 +153,16 @@ export class SessionService {
     const rafraichie = await this.rafraichirSession(sessionValide);
     if (rafraichie === null) return null;
 
-    const contexte = await this.construireContexte(rafraichie);
+    const verifiee = await this.verifierJetonSession(rafraichie, false);
+    if (verifiee === null) return null;
+
+    const contexte = await this.construireContexte(
+      verifiee.session,
+      verifiee.jeton,
+    );
     if (contexte === null) return null;
 
-    await this.mettreAJourActivite(rafraichie);
+    await this.mettreAJourActivite(verifiee.session);
     return contexte;
   }
 
@@ -225,7 +257,10 @@ export class SessionService {
     const valide = await this.validerSession(session);
     if (valide === null) return null;
 
-    if (valide.accessExpireLe.getTime() <= Date.now() + 60_000) {
+    if (
+      valide.accessExpireLe.getTime() <=
+      Date.now() + MARGE_RAFRAICHISSEMENT_MS
+    ) {
       return this.rafraichirSession(valide);
     }
     return valide;
@@ -246,9 +281,75 @@ export class SessionService {
     return session;
   }
 
-  private async rafraichirSession(
+  /**
+   * Vérifie le jeton d'accès de la session (signature, émetteur, client,
+   * sujet, expiration). Un jeton expiré malgré l'horodatage local déclenche
+   * un unique rafraîchissement ; tout autre rejet révoque la session.
+   */
+  private async verifierJetonSession(
+    session: SessionModel,
+    reessayer = true,
+  ): Promise<{ session: SessionModel; jeton: JetonAccesVerifie } | null> {
+    let accessToken: string;
+    try {
+      accessToken = this.chiffrement.dechiffrer(session.accessTokenChiffre);
+    } catch {
+      await this.revoquerSession(session.id);
+      return null;
+    }
+
+    try {
+      const jeton = await this.verificateur.verifierJetonAcces(
+        accessToken,
+        session.keycloakSub,
+      );
+      return { session, jeton };
+    } catch (erreur: unknown) {
+      if (!(erreur instanceof JetonInvalideException)) throw erreur;
+      if (reessayer) {
+        const rafraichie = await this.rafraichirSession(session);
+        return rafraichie === null
+          ? null
+          : this.verifierJetonSession(rafraichie, false);
+      }
+      this.logger.warn(
+        `Jeton d’accès rejeté pour la session ${session.id}: ${erreur.message}`,
+      );
+      await this.revoquerSession(session.id);
+      return null;
+    }
+  }
+
+  /** Mutualise les rafraîchissements concurrents d'une même session. */
+  private rafraichirSession(
     session: SessionModel,
   ): Promise<SessionModel | null> {
+    const enCours = this.rafraichissementsEnCours.get(session.id);
+    if (enCours !== undefined) return enCours;
+
+    const promesse = this.executerRafraichissement(session).finally(() => {
+      this.rafraichissementsEnCours.delete(session.id);
+    });
+    this.rafraichissementsEnCours.set(session.id, promesse);
+    return promesse;
+  }
+
+  private async executerRafraichissement(
+    session: SessionModel,
+  ): Promise<SessionModel | null> {
+    // Une autre requête a pu rafraîchir la session entre-temps.
+    const actuelle = await this.prisma.session.findUnique({
+      where: { id: session.id },
+    });
+    if (actuelle === null || actuelle.revoqueeLe !== null) return null;
+    if (
+      actuelle.refreshTokenChiffre !== session.refreshTokenChiffre &&
+      actuelle.accessExpireLe.getTime() > Date.now() + MARGE_RAFRAICHISSEMENT_MS
+    ) {
+      return actuelle;
+    }
+    session = actuelle;
+
     let refreshToken: string;
     try {
       refreshToken = this.chiffrement.dechiffrer(
@@ -262,6 +363,10 @@ export class SessionService {
     try {
       const reponse = await this.keycloak.rafraichir(refreshToken);
       const jetons = this.depuisReponse(reponse, session);
+      await this.verificateur.verifierJetonAcces(
+        jetons.accessToken,
+        session.keycloakSub,
+      );
       const maintenant = Date.now();
       const refreshExpireLe = new Date(
         maintenant +
@@ -290,8 +395,11 @@ export class SessionService {
         },
       });
     } catch (erreur: unknown) {
+      // invalid_grant ou jeton rejeté : la session est morte. Une panne de
+      // Keycloak (502) remonte sans révoquer, la session reste réessayable.
+      if (!(erreur instanceof UnauthorizedException)) throw erreur;
       this.logger.warn(
-        `Rafraîchissement de session impossible: ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        `Rafraîchissement de session refusé: ${erreur.message}`,
       );
       await this.revoquerSession(session.id);
       return null;
@@ -300,6 +408,7 @@ export class SessionService {
 
   private async construireContexte(
     session: SessionModel,
+    jeton: JetonAccesVerifie,
   ): Promise<AuthContext | null> {
     const utilisateur = await this.authorization.chargerUtilisateurAuthentifie(
       session.utilisateurId,
@@ -317,7 +426,7 @@ export class SessionService {
       return null;
     }
 
-    return { sessionId: session.id, utilisateur, csrfToken };
+    return { sessionId: session.id, utilisateur, csrfToken, jeton };
   }
 
   private async mettreAJourActivite(session: SessionModel): Promise<void> {

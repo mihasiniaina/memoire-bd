@@ -1,5 +1,6 @@
 import type { Request } from 'express';
 import type { TypeGroupe } from '../../generated/prisma/enums.js';
+import type { JetonAccesVerifie } from './keycloak/token-verifier.service.js';
 
 export interface RoleResume {
   id: number;
@@ -30,6 +31,8 @@ export interface AuthContext {
   sessionId: string;
   utilisateur: UtilisateurAuthentifie;
   csrfToken: string;
+  /** Revendications du jeton d'accès Keycloak vérifié pour cette requête. */
+  jeton: JetonAccesVerifie;
 }
 
 export interface RequeteAuthentifiee extends Request {
