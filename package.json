@@ -35,6 +35,7 @@
     "envalid": "^8.2.0",
     "handlebars": "^4.7.10",
     "jose": "^6.2.19",
+    "nestjs-cls": "^7.1.0",
     "openid-client": "^6.9.1",
     "pdf-to-img": "^7.0.1",
     "pg": "^8.23.0",

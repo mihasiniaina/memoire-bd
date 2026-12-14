@@ -58,7 +58,7 @@ export class InvitationsService {
         email: parametres.email,
         keycloakId: parametres.keycloakId,
         utilisateurId: parametres.utilisateurId,
-        creeeParId: parametres.creeeParId,
+        createdBy: parametres.creeeParId,
         expireLe: this.prochaineExpiration(),
         statut: StatutInvitation.EN_ATTENTE,
       },
@@ -218,7 +218,7 @@ export class InvitationsService {
       accepteeLe: invitation.accepteeLe,
       derniereErreur: invitation.derniereErreur,
       utilisateurId: invitation.utilisateurId,
-      creeeParId: invitation.creeeParId,
+      creeeParId: invitation.createdBy,
       createdAt: invitation.createdAt,
       updatedAt: invitation.updatedAt,
     };

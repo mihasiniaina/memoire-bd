@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { AuditContextService } from '../../../infrastructure/audit/audit-context.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
 import { Sexe } from '../../personne/personne.types.js';
@@ -22,7 +23,10 @@ type CreateEnfantRecord = Omit<CreateEnfant, 'personne'> & {
 @Injectable()
 @HandlePrismaErrors()
 export class EnfantRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditContextService,
+  ) {}
 
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
@@ -61,7 +65,12 @@ export class EnfantRepository {
     return this.client(tx).enfant.create({
       data: {
         familleAgent: {
-          create: { id, agentMatricule, carteSocialePath },
+          create: {
+            id,
+            agentMatricule,
+            carteSocialePath,
+            ...this.audit.creation(),
+          },
         },
       },
       include: {
@@ -87,7 +96,10 @@ export class EnfantRepository {
       where: { id },
       data: {
         familleAgent: {
-          update: { carteSocialePath: newCardPath },
+          update: {
+            carteSocialePath: newCardPath,
+            ...this.audit.modification(),
+          },
         },
       },
     });

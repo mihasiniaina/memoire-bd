@@ -3,6 +3,8 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { env } from '../../common/settings/env.validator.js';
+import { AuditContextService } from '../audit/audit-context.service.js';
+import { createAuditExtension } from '../audit/audit.extension.js';
 import {
   createSoftDeleteExtension,
   type SoftDeleteConfig,
@@ -34,12 +36,19 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  /** Creates the Prisma client with the PostgreSQL adapter and soft-delete hooks. */
-  constructor() {
+  /**
+   * Creates the Prisma client with the PostgreSQL adapter, audit stamping and
+   * soft-delete hooks. Audit is applied first so that soft-delete status
+   * changes (requestDeletion, validateDeletion…) are stamped too.
+   */
+  constructor(audit: AuditContextService) {
     const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
     super({ adapter });
 
-    const extended = createSoftDeleteExtension(this, SOFT_DELETE_CONFIG);
+    const audited = createAuditExtension(this as PrismaClient, () =>
+      audit.getActorId(),
+    );
+    const extended = createSoftDeleteExtension(audited, SOFT_DELETE_CONFIG);
     return Object.assign(this, extended) as this;
   }
 

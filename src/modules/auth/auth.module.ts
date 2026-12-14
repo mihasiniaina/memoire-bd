@@ -1,9 +1,5 @@
-import {
-  MiddlewareConsumer,
-  Module,
-  NestModule,
-  RequestMethod,
-} from '@nestjs/common';
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module.js';
 import { PermissionsGuard } from '../securite/authorization/permissions.guard.js';
 import { SecuriteCoreModule } from '../securite/securite-core.module.js';
@@ -11,6 +7,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { TokenCipherService } from './crypto/token-cipher.service.js';
 import { CsrfGuard } from './guards/csrf.guard.js';
+import { MutationAuthGuard } from './guards/mutation-auth.guard.js';
 import { SessionAuthGuard } from './guards/session-auth.guard.js';
 import { KeycloakAdminService } from './keycloak/keycloak-admin.service.js';
 import { KeycloakOidcService } from './keycloak/keycloak-oidc.service.js';
@@ -32,8 +29,10 @@ import { SessionService } from './session/session.service.js';
     CsrfGuard,
     PermissionsGuard,
     TokenAuthMiddleware,
+    { provide: APP_GUARD, useClass: MutationAuthGuard },
   ],
   exports: [
+    TokenAuthMiddleware,
     KeycloakAdminService,
     TokenVerifierService,
     TokenCipherService,
@@ -44,11 +43,4 @@ import { SessionService } from './session/session.service.js';
     PermissionsGuard,
   ],
 })
-export class AuthModule implements NestModule {
-  /** Authentifie chaque requête portant un cookie de session (routes publiques incluses). */
-  configure(consumer: MiddlewareConsumer): void {
-    consumer
-      .apply(TokenAuthMiddleware)
-      .forRoutes({ path: '{*chemin}', method: RequestMethod.ALL });
-  }
-}
+export class AuthModule {}

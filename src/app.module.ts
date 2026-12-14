@@ -1,4 +1,12 @@
-import { Module } from '@nestjs/common';
+import {
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  RequestMethod,
+} from '@nestjs/common';
+import { AuditActorMiddleware } from './infrastructure/audit/audit-actor.middleware.js';
+import { AuditModule } from './infrastructure/audit/audit.module.js';
+import { TokenAuthMiddleware } from './modules/auth/middlewares/token-auth.middleware.js';
 import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
 import { StorageModule } from './infrastructure/storage/storage.module.js';
 import { AgentCategoryModule } from './modules/agent-category/agent-category.module.js';
@@ -17,6 +25,7 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
 @Module({
   imports: [
+    AuditModule,
     PrismaModule,
     StorageModule,
     AgentCategoryModule,
@@ -34,4 +43,16 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     UtilisateurModule,
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /**
+   * Chaîne explicite et ordonnée (le middleware CLS global est monté avant) :
+   * 1. TokenAuthMiddleware vérifie/rafraîchit les jetons et renseigne req.auth ;
+   * 2. AuditActorMiddleware place l'utilisateur dans le contexte CLS.
+   * Déclarée ici pour ne pas dépendre de l'ordre d'enregistrement des modules.
+   */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(TokenAuthMiddleware, AuditActorMiddleware)
+      .forRoutes({ path: '{*chemin}', method: RequestMethod.ALL });
+  }
+}
