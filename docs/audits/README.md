@@ -23,6 +23,12 @@ Chaque fiche décrit :
 | 5 | `feat(utilisateurs): orchestrer les comptes et l'invitation` | [05 — Utilisateurs](05-utilisateurs.md) | Orchestration Keycloak/PostgreSQL, invitation, rôles, désactivation. |
 | 6 | `feat(theme): ajouter le thème Keycloakify CEM` | [06 — Thème Keycloakify](06-theme-keycloakify.md) | Template, CSS, page `Info`, logo, JAR et vérifications visuelles. |
 | 7 | `docs(auth): consolider l'audit de l'authentification` | [07 — Audit global](07-audit-global.md) | Synthèse, couverture des exigences, risques et prochaines étapes. |
+| 8 | `refactor: remove unused business modules` | [08 — Suppression des modules](08-suppression-modules.md) | Retrait des modules acte, plafond, facturation et règles PEC. |
+| 9 | `1fbd735` `feat(auth): verify access tokens against Keycloak JWKS` | [09 — Vérification des jetons](09-verification-jetons.md) | Signature JWKS, émetteur, client, sujet, expiration ; 401 et 502 distingués. |
+| 10 | `fd17d7d` `feat(auth): add token auth middleware with safe refresh handling` | [10 — Middleware et rafraîchissement](10-middleware-rafraichissement.md) | `TokenAuthMiddleware`, refresh partagé entre requêtes, rotation des jetons, révocation ciblée. |
+| 11 | `0d24b29` `test(auth): make JWKS source overridable to stabilize verifier tests` | [11 — Stabilisation des tests](11-stabilisation-tests-jwks.md) | Suppression du mock de module instable. |
+| 12 | `0435b24` `feat(audit): track mutation actors via nestjs-cls` + `3b51713` (tests) | [12 — Acteurs des mutations](12-acteurs-mutations-cls.md) | nestjs-cls, extension Prisma d'audit, `MutationAuthGuard`. |
+| 13 | — (fiche de liaison) | [13 — Impacts frontend](13-impacts-frontend.md) | Exigences imposées au frontend, couverture par `memoire-fd@872d522`, ordre de fusion. |
 
 ## Documents liés
 
