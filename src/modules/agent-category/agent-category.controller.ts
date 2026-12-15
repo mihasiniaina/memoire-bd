@@ -24,6 +24,7 @@ import {
   ApiOkResponse,
 } from '@nestjs/swagger';
 import { AgentCategoryResponseDto } from './dtos/agent-category-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('agent-categories')
 export class AgentCategoryController {
@@ -35,6 +36,7 @@ export class AgentCategoryController {
   ) {}
 
   @Delete(':id')
+  @ActionMetier('Demande de suppression d’une catégorie d’agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -42,6 +44,7 @@ export class AgentCategoryController {
   }
 
   @Post(':id/deletion-validation')
+  @ActionMetier('Validation de la suppression d’une catégorie d’agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -49,6 +52,7 @@ export class AgentCategoryController {
   }
 
   @Post(':id/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’une catégorie d’agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -56,6 +60,7 @@ export class AgentCategoryController {
   }
 
   @Post()
+  @ActionMetier('Création d’une catégorie d’agent')
   @ApiCreatedResponse({ type: AgentCategoryResponseDto })
   async create(
     @Body() body: CreateAgentCategoryDto,
@@ -84,6 +89,7 @@ export class AgentCategoryController {
   }
 
   @Patch(':id')
+  @ActionMetier('Modification d’une catégorie d’agent')
   @ApiOkResponse({ type: AgentCategoryResponseDto })
   async update(
     @Param('id', ParseIntPipe) id: number,

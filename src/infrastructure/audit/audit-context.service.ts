@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
-import { AUDIT_ACTOR_KEY } from './audit.constants.js';
+import { AUDIT_ACTOR_KEY, JOURNAL_ACTION_KEY } from './audit.constants.js';
 
 export interface AuditCreation {
   createdBy: number;
@@ -9,6 +9,12 @@ export interface AuditCreation {
 
 export interface AuditModification {
   updatedBy: number;
+}
+
+/** Contexte transmis à PostgreSQL pour le journal des actions. */
+export interface ContexteJournal {
+  action?: string;
+  acteurId?: number;
 }
 
 /** Accès typé à l'acteur courant stocké dans le contexte CLS de la requête. */
@@ -41,5 +47,23 @@ export class AuditContextService {
   modification(): Partial<AuditModification> {
     const actorId = this.getActorId();
     return actorId === undefined ? {} : { updatedBy: actorId };
+  }
+
+  setAction(libelle: string): void {
+    this.cls.set(JOURNAL_ACTION_KEY, libelle);
+  }
+
+  getAction(): string | undefined {
+    if (!this.cls.isActive()) return undefined;
+    return this.cls.get<string | undefined>(JOURNAL_ACTION_KEY);
+  }
+
+  /** Contexte du journal, ou `undefined` s'il n'y a rien à transmettre. */
+  contexteJournal(): ContexteJournal | undefined {
+    const action = this.getAction();
+    const acteurId = this.getActorId();
+    return action === undefined && acteurId === undefined
+      ? undefined
+      : { action, acteurId };
   }
 }

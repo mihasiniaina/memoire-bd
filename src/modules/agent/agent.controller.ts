@@ -49,6 +49,7 @@ import {
   AgentDeletionRequestResponseDto,
   AgentResponseDto,
 } from './dtos/agent-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('agents')
 export class AgentController {
@@ -63,6 +64,7 @@ export class AgentController {
   ) {}
 
   @Post()
+  @ActionMetier('Création d’un agent')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Agent créé.' })
   @ApiConsumes('multipart/form-data')
@@ -86,6 +88,7 @@ export class AgentController {
   }
 
   @Patch(':matricule')
+  @ActionMetier('Modification d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agent mis à jour.' })
   async update(
@@ -101,6 +104,7 @@ export class AgentController {
   }
 
   @Patch(':matricule/retire')
+  @ActionMetier('Mise à la retraite d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agent retiré.' })
   async retire(
@@ -110,6 +114,7 @@ export class AgentController {
   }
 
   @Patch(':matricule/card')
+  @ActionMetier('Mise à jour de la carte professionnelle d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Carte professionnelle mise à jour.' })
   @ApiConsumes('multipart/form-data')
@@ -137,6 +142,7 @@ export class AgentController {
   }
 
   @Delete(':matricule')
+  @ActionMetier('Demande de suppression d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDeletion(@Param('matricule', ParseIntPipe) matricule: number) {
@@ -144,6 +150,7 @@ export class AgentController {
   }
 
   @Post(':matricule/deletion-validation')
+  @ActionMetier('Validation de la suppression d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDeletion(@Param('matricule', ParseIntPipe) matricule: number) {
@@ -151,6 +158,7 @@ export class AgentController {
   }
 
   @Post(':matricule/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDeletion(@Param('matricule', ParseIntPipe) matricule: number) {

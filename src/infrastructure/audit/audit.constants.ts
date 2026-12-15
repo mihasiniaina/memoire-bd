@@ -7,3 +7,6 @@ export const AUDIT_ACTOR_KEY = Symbol('audit.actorId');
  * sans utilisateur (seed, batch, connexion initiale).
  */
 export const SYSTEM_USER_ID = 0;
+
+/** Clé CLS portant le libellé métier de l'action en cours (`@ActionMetier`). */
+export const JOURNAL_ACTION_KEY = Symbol('journal.action');

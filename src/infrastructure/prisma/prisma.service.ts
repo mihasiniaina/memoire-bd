@@ -6,6 +6,10 @@ import { env } from '../../common/settings/env.validator.js';
 import { AuditContextService } from '../audit/audit-context.service.js';
 import { createAuditExtension } from '../audit/audit.extension.js';
 import {
+  createJournalExtension,
+  envelopperTransactions,
+} from '../journalisation/journal.extension.js';
+import {
   createSoftDeleteExtension,
   type SoftDeleteConfig,
 } from './extension/soft-delete.extension.js';
@@ -31,25 +35,49 @@ export const SOFT_DELETE_CONFIG: SoftDeleteConfig = {
   operations: ['find', 'create', 'update', 'delete'],
 };
 
+/**
+ * Installs the application extensions on a Prisma client, in place:
+ * journal context (set_config read by the PostgreSQL journal trigger), audit
+ * stamping (createdBy/updatedBy), then soft-delete hooks. Audit and journal
+ * are applied first so that soft-delete status changes are covered too.
+ * Exported so tests can apply the same wiring to another driver adapter.
+ */
+export function installerExtensions<T extends PrismaClient>(
+  client: T,
+  audit: Pick<AuditContextService, 'getActorId' | 'contexteJournal'>,
+): T {
+  const contexteJournal = () => audit.contexteJournal();
+  // Référence native, capturée avant l'enveloppe de $transaction ci-dessous.
+  const transactionNative = client.$transaction.bind(client);
+
+  const journalise = createJournalExtension(
+    client,
+    contexteJournal,
+    (requetes) => transactionNative(requetes),
+  );
+  const audited = createAuditExtension(journalise, () => audit.getActorId());
+  const extended = createSoftDeleteExtension(audited, SOFT_DELETE_CONFIG);
+  Object.assign(client, extended);
+
+  // Les transactions applicatives transmettent aussi le contexte du journal.
+  (client as any).$transaction = envelopperTransactions(
+    (client as any).$transaction.bind(client),
+    client,
+    contexteJournal,
+  );
+  return client;
+}
+
 @Injectable()
 export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  /**
-   * Creates the Prisma client with the PostgreSQL adapter, audit stamping and
-   * soft-delete hooks. Audit is applied first so that soft-delete status
-   * changes (requestDeletion, validateDeletion…) are stamped too.
-   */
+  /** Creates the Prisma client with the PostgreSQL adapter and extensions. */
   constructor(audit: AuditContextService) {
     const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
     super({ adapter });
-
-    const audited = createAuditExtension(this as PrismaClient, () =>
-      audit.getActorId(),
-    );
-    const extended = createSoftDeleteExtension(audited, SOFT_DELETE_CONFIG);
-    return Object.assign(this, extended) as this;
+    installerExtensions(this as PrismaClient, audit);
   }
 
   /** Opens the database connection when Nest initializes the module. */

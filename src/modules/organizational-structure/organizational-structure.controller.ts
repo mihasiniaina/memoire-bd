@@ -40,6 +40,7 @@ import {
   DirectionAvecServicesResponseDto,
   ServiceResponseDto,
 } from './dtos/structure-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('organizational-structures')
 export class StructureOrganisationnelleController {
@@ -57,6 +58,7 @@ export class StructureOrganisationnelleController {
   ) {}
 
   @Delete('agencies/:code-agence')
+  @ActionMetier('Demande de suppression d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestAgencyDeletion(@Param('code-agence') id: string): Promise<void> {
@@ -64,6 +66,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('agencies/:code-agence/deletion-validation')
+  @ActionMetier('Validation de la suppression d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateAgencyDeletion(
@@ -73,6 +76,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('agencies/:code-agence/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectAgencyDeletion(@Param('code-agence') id: string): Promise<void> {
@@ -80,6 +84,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Delete('directions/:code-direction')
+  @ActionMetier('Demande de suppression d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDirectionDeletion(
@@ -89,6 +94,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('directions/:code-direction/deletion-validation')
+  @ActionMetier('Validation de la suppression d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDirectionDeletion(
@@ -98,6 +104,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('directions/:code-direction/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDirectionDeletion(
@@ -107,6 +114,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Delete('services/:code-service')
+  @ActionMetier('Demande de suppression d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestServiceDeletion(
@@ -116,6 +124,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('services/:code-service/deletion-validation')
+  @ActionMetier('Validation de la suppression d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateServiceDeletion(
@@ -125,6 +134,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('services/:code-service/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectServiceDeletion(
@@ -134,6 +144,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('agencies')
+  @ActionMetier('Création d’une agence')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Agence créée.' })
   async createAgency(@Body() dto: CreateAgenceDto): Promise<void> {
@@ -162,6 +173,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('agencies/:code-agence')
+  @ActionMetier('Modification d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agence mise à jour.' })
   async updateAgence(
@@ -175,6 +187,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('directions')
+  @ActionMetier('Création d’une direction')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Direction créée.' })
   async createDirection(@Body() dto: CreateDirectionDto): Promise<void> {
@@ -205,6 +218,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('directions/:code-direction')
+  @ActionMetier('Modification d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Direction mise à jour.' })
   async updateDirection(
@@ -226,6 +240,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('services')
+  @ActionMetier('Création d’un service')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Service créé.' })
   async createService(@Body() dto: CreateServiceDto): Promise<void> {
@@ -254,6 +269,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('services/:code-service/name')
+  @ActionMetier('Renommage d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Nom du service mis à jour.' })
   async updateServiceNom(
@@ -267,6 +283,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('services/:code-service/direction')
+  @ActionMetier('Rattachement d’un service à une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Direction du service mise à jour.' })
   async updateServiceCodeDirection(

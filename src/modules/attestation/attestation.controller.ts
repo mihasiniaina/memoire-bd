@@ -26,6 +26,7 @@ import {
   ApiProduces,
 } from '@nestjs/swagger';
 import { AttestationResponseDto } from './dtos/attestation-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('attestations')
 export class AttestationController {
@@ -39,6 +40,7 @@ export class AttestationController {
   ) {}
 
   @Post()
+  @ActionMetier('Création d’une attestation de prise en charge')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Attestation créée.' })
   async create(@Body() dto: CreateAttestationDto): Promise<void> {
@@ -46,6 +48,7 @@ export class AttestationController {
   }
 
   @Patch(':id')
+  @ActionMetier('Modification d’une attestation de prise en charge')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Attestation mise à jour.' })
   async update(
@@ -56,6 +59,7 @@ export class AttestationController {
   }
 
   @Patch(':id/approval')
+  @ActionMetier('Validation d’une attestation de prise en charge')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({
     type: AttestationResponseDto,
@@ -68,6 +72,7 @@ export class AttestationController {
   }
 
   @Patch(':id/rejection')
+  @ActionMetier('Refus d’une attestation de prise en charge')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({
     type: AttestationResponseDto,
@@ -80,6 +85,7 @@ export class AttestationController {
   }
 
   @Delete(':id')
+  @ActionMetier('Suppression d’une attestation de prise en charge')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Attestation supprimée.' })
   async delete(@Param('id', ParseIntPipe) id: number) {
