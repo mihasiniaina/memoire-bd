@@ -73,3 +73,6 @@ data/
 # Utils 
 correction/
 /private-data/actes-et-plafonds.sql
+
+# Swagger exports (npm run openapi:export)
+openapi*.json

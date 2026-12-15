@@ -18,14 +18,14 @@ export class PeriodeJournalQueryDto {
 }
 
 export class JournalQueryDto extends PeriodeJournalQueryDto {
-  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @ApiPropertyOptional({ type: Number, default: 1, minimum: 1 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   page = 1;
 
-  @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 200 })
+  @ApiPropertyOptional({ type: Number, default: 50, minimum: 1, maximum: 200 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -38,10 +38,10 @@ export class ModificationLisibleDto {
   @ApiProperty({ example: 'Téléphone' })
   champ!: string;
 
-  @ApiPropertyOptional({ type: String, nullable: true, example: '034 11 222 33' })
+  @ApiProperty({ type: String, nullable: true, example: '034 11 222 33' })
   avant!: string | null;
 
-  @ApiPropertyOptional({ type: String, nullable: true, example: '034 44 555 66' })
+  @ApiProperty({ type: String, nullable: true, example: '034 44 555 66' })
   apres!: string | null;
 }
 
