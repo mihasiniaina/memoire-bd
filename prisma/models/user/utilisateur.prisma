@@ -54,6 +54,7 @@ model Utilisateur {
   groupesModifies                       Groupe[]                     @relation("Groupe_updatedBy")
   utilisateursCrees                     Utilisateur[]                @relation("Utilisateur_createdBy")
   utilisateursModifies                  Utilisateur[]                @relation("Utilisateur_updatedBy")
+  journalActions                        JournalAction[]              @relation("JournalAction_utilisateur")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")

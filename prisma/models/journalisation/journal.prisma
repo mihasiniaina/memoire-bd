@@ -1,0 +1,43 @@
+/// Nature métier d'une écriture journalisée. Les opérations de suppression
+/// logique sont déduites par le trigger à partir de la colonne `suppressionStatut`.
+enum OperationJournal {
+  CREATION
+  MODIFICATION
+  DEMANDE_SUPPRESSION
+  SUPPRESSION_APPROUVEE
+  SUPPRESSION_REFUSEE
+  SUPPRESSION_PHYSIQUE
+
+  @@map("operation_journal")
+  @@schema("journalisation")
+}
+
+/// Journal des écritures sur les tables métier, alimenté exclusivement par le
+/// trigger PostgreSQL `journalisation.tracer()` (voir la migration
+/// `create_journalisation`). Table en ajout seul : UPDATE, DELETE et TRUNCATE
+/// sont refusés par la base.
+model JournalAction {
+  id               BigInt           @id @default(autoincrement())
+  dateAction       DateTime         @default(now()) @map("date_action") @db.Timestamptz(6)
+  schemaCible      String           @map("schema_cible") @db.VarChar(63)
+  tableCible       String           @map("table_cible") @db.VarChar(63)
+  /// Clé primaire de la ligne en texte ; clé composite jointe par « : ».
+  identifiantLigne String           @map("identifiant_ligne") @db.VarChar(255)
+  operation        OperationJournal
+  /// Libellé métier transmis par l'application (`@ActionMetier`), sinon nul.
+  actionMetier     String?          @map("action_metier") @db.VarChar(255)
+  anciennesValeurs Json?            @map("anciennes_valeurs")
+  nouvellesValeurs Json?            @map("nouvelles_valeurs")
+  champsModifies   String[]         @default([]) @map("champs_modifies")
+  /// `txid_current()` : regroupe les écritures d'une même action métier.
+  transactionId    BigInt           @map("transaction_id")
+  utilisateurId    Int              @map("utilisateur_id")
+  utilisateur      Utilisateur      @relation("JournalAction_utilisateur", fields: [utilisateurId], references: [id], onDelete: Restrict)
+
+  @@index([dateAction])
+  @@index([schemaCible, tableCible, identifiantLigne])
+  @@index([utilisateurId, dateAction])
+  @@index([transactionId])
+  @@map("journal_actions")
+  @@schema("journalisation")
+}
