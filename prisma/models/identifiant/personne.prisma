@@ -15,6 +15,11 @@ model Personne {
   suppressionStatut SuppressionStatut?
   causeSuppression  String?            @map("cause_suppression")
 
+  createdBy     Int         @default(0) @map("created_by")
+  createdByUser Utilisateur @relation("Personne_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy     Int         @default(0) @map("updated_by")
+  updatedByUser Utilisateur @relation("Personne_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
   beneficiaire Beneficiaire?
   familleAgent FamilleAgent?
   agent        Agent?
@@ -22,6 +27,8 @@ model Personne {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@index([createdBy])
+  @@index([updatedBy])
   @@map("personnes")
   @@schema("identifiant")
 }

@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "seed:securite": "tsc -p tsconfig.seed-securite.json && node dist-seed-securite/scripts/seed-securite.js"
+    "seed:securite": "tsc -p tsconfig.seed-securite.json && node dist-seed-securite/scripts/seed-securite.js",
+    "openapi:export": "nest build && node scripts/export-openapi.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -35,6 +36,7 @@
     "envalid": "^8.2.0",
     "handlebars": "^4.7.10",
     "jose": "^6.2.19",
+    "nestjs-cls": "^7.1.0",
     "openid-client": "^6.9.1",
     "pdf-to-img": "^7.0.1",
     "pg": "^8.23.0",
@@ -43,6 +45,7 @@
     "rxjs": "^7.8.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.4.3",
     "@nestjs/cli": "^12.0.0",
     "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.0.0",
@@ -57,6 +60,7 @@
     "@vitest/coverage-v8": "^4.1.2",
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
+    "pglite-prisma-adapter": "^0.7.2",
     "prettier": "^3.4.2",
     "prisma": "^7.10.0",
     "source-map-support": "^0.5.21",

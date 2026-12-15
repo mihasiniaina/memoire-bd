@@ -24,6 +24,7 @@ import {
   ApiOkResponse,
 } from '@nestjs/swagger';
 import { ProviderCategoryResponseDto } from './dtos/provider-category-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('provider-categories')
 export class ProviderCategoryController {
@@ -35,6 +36,7 @@ export class ProviderCategoryController {
   ) {}
 
   @Delete(':id')
+  @ActionMetier('Demande de suppression d’une catégorie de prestataire')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -42,6 +44,7 @@ export class ProviderCategoryController {
   }
 
   @Post(':id/deletion-validation')
+  @ActionMetier('Validation de la suppression d’une catégorie de prestataire')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -49,6 +52,7 @@ export class ProviderCategoryController {
   }
 
   @Post(':id/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’une catégorie de prestataire')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -56,6 +60,7 @@ export class ProviderCategoryController {
   }
 
   @Post()
+  @ActionMetier('Création d’une catégorie de prestataire')
   @ApiCreatedResponse({ type: ProviderCategoryResponseDto })
   async create(
     @Body() body: CreateProviderCategoryDto,
@@ -76,6 +81,7 @@ export class ProviderCategoryController {
   }
 
   @Patch(':id')
+  @ActionMetier('Modification d’une catégorie de prestataire')
   @ApiOkResponse({ type: ProviderCategoryResponseDto })
   async update(
     @Param('id', ParseIntPipe) id: number,

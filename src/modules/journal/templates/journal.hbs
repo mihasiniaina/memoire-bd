@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Journal des actions {{periode.libelle}}</title>
+  <style>
+    @page { size: A4; margin: 18mm 14mm 18mm 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #1e293b; margin: 0; }
+    header { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #b91c1c; padding-bottom: 10px; margin-bottom: 14px; }
+    header img { height: 42px; }
+    h1 { font-size: 15pt; margin: 0; }
+    .sous-titre { color: #64748b; font-size: 9pt; margin-top: 2px; }
+    .resume { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; margin-bottom: 14px; font-size: 9pt; }
+    .action { border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 10px; page-break-inside: avoid; }
+    .entete { display: flex; justify-content: space-between; background: #f1f5f9; padding: 6px 10px; border-radius: 6px 6px 0 0; }
+    .libelle { font-weight: 700; }
+    .meta { color: #475569; font-size: 9pt; }
+    .detail { padding: 6px 10px; border-top: 1px solid #f1f5f9; }
+    .detail .titre { font-weight: 600; }
+    .operation { display: inline-block; font-size: 8pt; font-weight: 700; color: #b91c1c; text-transform: uppercase; margin-right: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 9pt; }
+    th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+    th { color: #64748b; font-weight: 600; }
+    td.champ { width: 30%; color: #475569; }
+    .vide { color: #64748b; font-style: italic; text-align: center; padding: 30px; }
+  </style>
+</head>
+<body>
+  <header>
+    {{#if logo}}<img src="{{logo}}" alt="CEM" />{{/if}}
+    <div>
+      <h1>Journal des actions</h1>
+      <div class="sous-titre">Période {{periode.libelle}} · édité le {{editeLe}}</div>
+    </div>
+  </header>
+
+  <div class="resume">{{nombreActions}} action(s) enregistrée(s) sur la période, de la plus récente à la plus ancienne.</div>
+
+  {{#each actions}}
+  <section class="action">
+    <div class="entete">
+      <span class="libelle">{{action}}</span>
+      <span class="meta">{{date}} · {{utilisateur}}</span>
+    </div>
+    {{#each details}}
+    <div class="detail">
+      <div class="titre"><span class="operation">{{operation}}</span>{{element}} : {{designation}}</div>
+      {{#if modifications.length}}
+      <table>
+        <thead><tr><th>Champ</th><th>Avant</th><th>Après</th></tr></thead>
+        <tbody>
+          {{#each modifications}}
+          <tr><td class="champ">{{champ}}</td><td>{{#if avant}}{{avant}}{{else}}—{{/if}}</td><td>{{#if apres}}{{apres}}{{else}}—{{/if}}</td></tr>
+          {{/each}}
+        </tbody>
+      </table>
+      {{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{else}}
+  <div class="vide">Aucune action enregistrée sur cette période.</div>
+  {{/each}}
+</body>
+</html>

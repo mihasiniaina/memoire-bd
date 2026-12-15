@@ -21,6 +21,7 @@ import {
   ApiOkResponse,
 } from '@nestjs/swagger';
 import { LocationResponseDto } from './dtos/location-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('locations')
 export class LieuController {
@@ -32,6 +33,7 @@ export class LieuController {
   ) {}
 
   @Delete(':id')
+  @ActionMetier('Demande de suppression d’un lieu')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -39,6 +41,7 @@ export class LieuController {
   }
 
   @Post(':id/deletion-validation')
+  @ActionMetier('Validation de la suppression d’un lieu')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -46,6 +49,7 @@ export class LieuController {
   }
 
   @Post(':id/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’un lieu')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -53,6 +57,7 @@ export class LieuController {
   }
 
   @Post()
+  @ActionMetier('Création d’un lieu')
   @ApiCreatedResponse({ type: LocationResponseDto })
   async create(@Body() body: CreateLieuDto): Promise<LocationResponseDto> {
     return this.saveLieuUseCase.execute(body);
@@ -71,6 +76,7 @@ export class LieuController {
   }
 
   @Patch(':id')
+  @ActionMetier('Modification d’un lieu')
   @ApiOkResponse({ type: LocationResponseDto })
   async update(
     @Param('id', ParseIntPipe) id: number,

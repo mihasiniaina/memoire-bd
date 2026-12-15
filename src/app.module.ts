@@ -1,4 +1,12 @@
-import { Module } from '@nestjs/common';
+import {
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  RequestMethod,
+} from '@nestjs/common';
+import { AuditActorMiddleware } from './infrastructure/audit/audit-actor.middleware.js';
+import { AuditModule } from './infrastructure/audit/audit.module.js';
+import { TokenAuthMiddleware } from './modules/auth/middlewares/token-auth.middleware.js';
 import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
 import { StorageModule } from './infrastructure/storage/storage.module.js';
 import { AgentCategoryModule } from './modules/agent-category/agent-category.module.js';
@@ -12,11 +20,13 @@ import { PersonneModule } from './modules/personne/personne.module.js';
 import { ProviderCategoryModule } from './modules/provider-category/provider-category.module.js';
 import { ProviderModule } from './modules/provider/provider.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { JournalModule } from './modules/journal/journal.module.js';
 import { SecuriteModule } from './modules/securite/securite.module.js';
 import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
 @Module({
   imports: [
+    AuditModule,
     PrismaModule,
     StorageModule,
     AgentCategoryModule,
@@ -30,8 +40,21 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     ProviderCategoryModule,
     ProviderModule,
     AuthModule,
+    JournalModule,
     SecuriteModule,
     UtilisateurModule,
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /**
+   * Chaîne explicite et ordonnée (le middleware CLS global est monté avant) :
+   * 1. TokenAuthMiddleware vérifie/rafraîchit les jetons et renseigne req.auth ;
+   * 2. AuditActorMiddleware place l'utilisateur dans le contexte CLS.
+   * Déclarée ici pour ne pas dépendre de l'ordre d'enregistrement des modules.
+   */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(TokenAuthMiddleware, AuditActorMiddleware)
+      .forRoutes({ path: '{*chemin}', method: RequestMethod.ALL });
+  }
+}

@@ -21,9 +21,13 @@ model Prestataire {
   observation            String?
   suppressionStatut      SuppressionStatut?
   causeSuppression       String?            @map("cause_suppression")
+  createdBy              Int                @default(0) @map("created_by")
+  createdByUser          Utilisateur        @relation("Prestataire_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy              Int                @default(0) @map("updated_by")
+  updatedByUser          Utilisateur        @relation("Prestataire_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   attestations   Attestation[]
-  conventionPath String           @map("convention_path")
+  conventionPath String        @map("convention_path")
 
   lieuID      Int @map("lieu_id")
   categorieID Int @map("categorie_id")
@@ -43,6 +47,10 @@ model Lieu {
   nom               String             @map("nom")
   suppressionStatut SuppressionStatut?
   causeSuppression  String?            @map("cause_suppression")
+  createdBy         Int                @default(0) @map("created_by")
+  createdByUser     Utilisateur        @relation("Lieu_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy         Int                @default(0) @map("updated_by")
+  updatedByUser     Utilisateur        @relation("Lieu_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   prestataires Prestataire[]
 
@@ -58,6 +66,10 @@ model CategoriePrestataire {
   nom               String             @map("nom")
   suppressionStatut SuppressionStatut?
   causeSuppression  String?            @map("cause_suppression")
+  createdBy         Int                @default(0) @map("created_by")
+  createdByUser     Utilisateur        @relation("CategoriePrestataire_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy         Int                @default(0) @map("updated_by")
+  updatedByUser     Utilisateur        @relation("CategoriePrestataire_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   prestataires Prestataire[]
 

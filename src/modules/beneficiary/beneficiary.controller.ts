@@ -11,6 +11,7 @@ import { UpdateBeneficiaryUseCase } from './use-cases/beneficiary.update.js';
 import { UpdateObservationBeneficiaryDto } from './dtos/update-observation-beneficiary.dto.js';
 import { ApiOkResponse } from '@nestjs/swagger';
 import { BeneficiaryResponseDto } from './dtos/beneficiary-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('beneficiaries')
 export class BeneficiaryController {
@@ -40,6 +41,7 @@ export class BeneficiaryController {
   }
 
   @Patch(':idp/observation')
+  @ActionMetier('Mise à jour de l’observation d’un bénéficiaire')
   @ApiOkResponse({ type: BeneficiaryResponseDto })
   async updateObservation(
     @Param('idp') idp: string,

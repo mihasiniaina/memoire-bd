@@ -100,6 +100,13 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
   ...crud('lieux', 'les lieux'),
   ...crud('structures', 'les structures organisationnelles'),
   ...crud('categories', 'les catégories'),
+  {
+    code: 'journal.lire',
+    nom: 'Consulter le journal des actions',
+    description:
+      'Consulter et exporter en PDF l’historique des actions effectuées sur les données métier.',
+    module: 'journal',
+  },
 ] as const;
 
 export const ROLE_ADMIN = {

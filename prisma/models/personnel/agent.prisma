@@ -15,7 +15,12 @@ model Agent {
   statutPEC                StatutPEC          @map("statut_pec")
   agentType                AgentType          @default(AGENT_ACTIF) @map("agent_type")
   suppressionStatut        SuppressionStatut?
-  causeSuppression         String?             @map("cause_suppression")
+  causeSuppression         String?            @map("cause_suppression")
+
+  createdBy     Int         @default(0) @map("created_by")
+  createdByUser Utilisateur @relation("Agent_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy     Int         @default(0) @map("updated_by")
+  updatedByUser Utilisateur @relation("Agent_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   familleAgent FamilleAgent[]
 
@@ -33,6 +38,8 @@ model Agent {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
+  @@index([createdBy])
+  @@index([updatedBy])
   @@map("agents")
   @@schema("personnel")
 }
@@ -43,6 +50,11 @@ model CategorieAgent {
   suppressionStatut SuppressionStatut?
   causeSuppression  String?            @map("cause_suppression")
   agents            Agent[]
+
+  createdBy     Int         @default(0) @map("created_by")
+  createdByUser Utilisateur @relation("CategorieAgent_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy     Int         @default(0) @map("updated_by")
+  updatedByUser Utilisateur @relation("CategorieAgent_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")

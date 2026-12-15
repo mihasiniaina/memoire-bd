@@ -45,6 +45,7 @@ import {
   ConjointResponseDto,
   EnfantResponseDto,
 } from './dtos/agent-family-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('agent-families')
 export class AgentFamilyController {
@@ -66,6 +67,7 @@ export class AgentFamilyController {
   }
 
   @Delete(':type/:id')
+  @ActionMetier('Demande de suppression d’un membre de la famille')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDeletion(
@@ -76,6 +78,7 @@ export class AgentFamilyController {
   }
 
   @Post(':type/:id/deletion-validation')
+  @ActionMetier('Validation de la suppression d’un membre de la famille')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDeletion(
@@ -86,6 +89,7 @@ export class AgentFamilyController {
   }
 
   @Post(':type/:id/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’un membre de la famille')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDeletion(
@@ -108,6 +112,7 @@ export class AgentFamilyController {
   }
 
   @Post('spouses')
+  @ActionMetier('Ajout d’un conjoint')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Conjoint créé.' })
   @ApiConsumes('multipart/form-data')
@@ -136,6 +141,7 @@ export class AgentFamilyController {
   }
 
   @Patch('spouses/:id')
+  @ActionMetier('Modification d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Conjoint mis à jour.' })
   async updateSpouse(
@@ -149,6 +155,7 @@ export class AgentFamilyController {
   }
 
   @Patch('spouses/:id/card')
+  @ActionMetier('Mise à jour de la carte sociale d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Carte sociale mise à jour.' })
   @ApiConsumes('multipart/form-data')
@@ -169,6 +176,7 @@ export class AgentFamilyController {
   }
 
   @Post('children')
+  @ActionMetier('Ajout d’un enfant')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Enfant créé.' })
   @ApiConsumes('multipart/form-data')
@@ -197,6 +205,7 @@ export class AgentFamilyController {
   }
 
   @Patch('children/:id')
+  @ActionMetier('Modification d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Enfant mis à jour.' })
   async updateChild(
@@ -210,6 +219,7 @@ export class AgentFamilyController {
   }
 
   @Patch('children/:id/card')
+  @ActionMetier('Mise à jour de la carte sociale d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Carte sociale mise à jour.' })
   @ApiConsumes('multipart/form-data')

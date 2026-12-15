@@ -211,7 +211,10 @@ export function createSoftDeleteExtension(
           });
         },
 
-        /** Clears a pending or rejected request without deleting the record. */
+        /**
+         * Refuses a pending deletion request. Only EN_ATTENTE records are
+         * reverted: a validated deletion (REJETE) cannot be restored here.
+         */
         async rejectDeletion(this: any, where: Record<string, any>) {
           const ctx = Prisma.getExtensionContext(this) as any;
           const model: string = ctx.$name;
@@ -227,7 +230,7 @@ export function createSoftDeleteExtension(
 
           return ctx.updateMany({
             where: {
-              AND: [where, { suppressionStatut: { not: null } }],
+              AND: [where, { suppressionStatut: SuppressionStatut.EN_ATTENTE }],
             },
             data: { suppressionStatut: null },
           });

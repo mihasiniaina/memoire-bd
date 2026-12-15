@@ -39,6 +39,7 @@ import { CreateProviderDto, UpdateProviderDto } from './dtos/provider.dto.js';
 import { UpdateProviderConventionUseCase } from './use-cases/provider-convention.update.js';
 import { ProviderTreeDeletionUseCase } from './use-cases/provider-tree.delete.js';
 import { ProviderResponseDto } from './dtos/provider-response.dto.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('providers')
 @ApiExtraModels(CreateProviderDto)
@@ -53,6 +54,7 @@ export class ProviderController {
   ) {}
 
   @Delete(':id')
+  @ActionMetier('Demande de suppression d’un prestataire')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
   async requestDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -60,6 +62,7 @@ export class ProviderController {
   }
 
   @Post(':id/deletion-validation')
+  @ActionMetier('Validation de la suppression d’un prestataire')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Suppression validée.' })
   async validateDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -67,6 +70,7 @@ export class ProviderController {
   }
 
   @Post(':id/deletion-rejection')
+  @ActionMetier('Refus de la suppression d’un prestataire')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
   async rejectDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -74,6 +78,7 @@ export class ProviderController {
   }
 
   @Post()
+  @ActionMetier('Création d’un prestataire')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ type: ProviderResponseDto })
   @ApiConsumes('multipart/form-data')
@@ -161,6 +166,7 @@ export class ProviderController {
   }
 
   @Patch(':id')
+  @ActionMetier('Modification d’un prestataire')
   @ApiOkResponse({ type: ProviderResponseDto })
   async update(
     @Param('id', ParseIntPipe) idProvider: number,
@@ -170,6 +176,7 @@ export class ProviderController {
   }
 
   @Patch(':id/convention')
+  @ActionMetier('Mise à jour de la convention d’un prestataire')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: ProviderResponseDto })
   @ApiConsumes('multipart/form-data')
