@@ -57,6 +57,8 @@ beforeAll(async () => {
     .sort()) {
     await db.exec(readFileSync(join(DOSSIER, migration, 'migration.sql'), 'utf8'));
   }
+  // L'adaptateur de test lit les timestamptz comme de l'UTC : session en UTC.
+  await db.exec(`SET TIME ZONE 'UTC'`);
   await db.exec(`INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'Andrews R.')`);
   prisma = installerExtensions(
     new PrismaClient({ adapter: new PrismaPGlite(db) }),

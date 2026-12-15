@@ -20,6 +20,7 @@ import { PersonneModule } from './modules/personne/personne.module.js';
 import { ProviderCategoryModule } from './modules/provider-category/provider-category.module.js';
 import { ProviderModule } from './modules/provider/provider.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { JournalModule } from './modules/journal/journal.module.js';
 import { SecuriteModule } from './modules/securite/securite.module.js';
 import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
@@ -39,6 +40,7 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     ProviderCategoryModule,
     ProviderModule,
     AuthModule,
+    JournalModule,
     SecuriteModule,
     UtilisateurModule,
   ],
