@@ -15,7 +15,7 @@ La fonctionnalité repose sur trois niveaux :
 | `0435b24` | feat/audite | Acteurs des mutations via nestjs-cls |
 | `3b51713` | feat/audite | Tests de l'extension d'audit et du contexte CLS |
 | `db3a33c` | feat/audite | Documentation (docs/audits 09 à 13) |
-| `07e9c72` | feat/audite | Documentation du BFF (docs/BFF.md) |
+| `07e9c72` | feat/audite | Documentation du BFF (reprise dans `docs/feat/authentification`) |
 | `db84e10` | feat/journalisation | Correction du refus de suppression |
 | `0831873` | feat/journalisation | Schéma `journalisation` et triggers PostgreSQL |
 | `5e081b1` | feat/journalisation | Libellés d'action métier et acteurs |
@@ -47,7 +47,7 @@ Les commits d'authentification précédents (`1fbd735`, `fd17d7d`, `0d24b29`) so
 ### `db3a33c` et `07e9c72`, documentation
 
 - `docs/audits/09` à `13` : vérification des jetons, middleware de rafraîchissement, stabilisation des tests JWKS, acteurs des mutations et impacts côté frontend.
-- `docs/BFF.md` : le rôle du BFF et le trajet d'une requête.
+- `docs/feat/authentification/README.md` : le rôle du BFF et le trajet d'une requête (§ 4).
 
 ### `db84e10` fix(soft-delete): only reject pending deletion requests
 
