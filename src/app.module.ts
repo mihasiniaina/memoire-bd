@@ -23,6 +23,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { JournalModule } from './modules/journal/journal.module.js';
 import { SuppressionModule } from './modules/suppression/suppression.module.js';
 import { SecuriteModule } from './modules/securite/securite.module.js';
+import { NotificationModule } from './modules/notification/notification.module.js';
 import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
 @Module({
@@ -45,6 +46,7 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     SuppressionModule,
     SecuriteModule,
     UtilisateurModule,
+    NotificationModule,
   ],
 })
 export class AppModule implements NestModule {
