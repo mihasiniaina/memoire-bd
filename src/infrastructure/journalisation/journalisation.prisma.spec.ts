@@ -8,6 +8,9 @@ import { PrismaClient } from '../../generated/prisma/client.js';
 import { SuppressionStatut } from '../../generated/prisma/enums.js';
 import { AuditContextService } from '../audit/audit-context.service.js';
 import { installerExtensions } from '../prisma/prisma.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import { DemandeSuppressionService } from '../../modules/suppression/demande-suppression.service.js';
+import { DemandeDejaTraiteeError } from '../../modules/suppression/domain/suppression.errors.js';
 
 vi.hoisted(() => {
   process.env.NODE_ENV = 'development';
@@ -23,6 +26,7 @@ const audit = new AuditContextService(cls);
 
 let db: PGlite;
 let prisma: PrismaClient & Record<string, any>;
+let suppression: DemandeSuppressionService;
 
 type Ligne = {
   table_cible: string;
@@ -59,11 +63,12 @@ beforeAll(async () => {
   }
   // L'adaptateur de test lit les timestamptz comme de l'UTC : session en UTC.
   await db.exec(`SET TIME ZONE 'UTC'`);
-  await db.exec(`INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'Andrews R.')`);
+  await db.exec(`INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'Andrews R.'), (8, 'Approbateur')`);
   prisma = installerExtensions(
     new PrismaClient({ adapter: new PrismaPGlite(db) }),
     audit,
   ) as PrismaClient & Record<string, any>;
+  suppression = new DemandeSuppressionService(prisma as unknown as PrismaService);
 }, 60_000);
 
 afterAll(async () => {
@@ -101,32 +106,42 @@ describe('journalisation — chaîne Prisma → trigger', () => {
 
   it('suppression logique avec approbation', async () => {
     const lieu = await prisma.lieu.create({ data: { nom: 'Mahajanga' } });
-    await enRequete(7, 'Demande de suppression d’un lieu', () =>
-      prisma.lieu.requestDeletion({ id: lieu.id }),
+    const demande = await enRequete(7, 'Demande de suppression d’un lieu', () =>
+      suppression.demander({
+        modele: 'lieu',
+        identifiant: String(lieu.id),
+        motif: 'Doublon',
+        demandeurId: 7,
+      }),
     );
-    await enRequete(7, 'Validation de la suppression d’un lieu', () =>
-      prisma.$transaction((tx: any) =>
-        tx.lieu.validateDeletion({ id: lieu.id }),
-      ),
+    await enRequete(8, 'Approbation d’une demande de suppression', () =>
+      suppression.approuver(demande.id, 8),
     );
-    const [demande, validation] = (await journal()).slice(-2);
-    expect(demande).toMatchObject({
+    const [demandee, approuvee] = (await journal()).slice(-2);
+    expect(demandee).toMatchObject({
       operation: 'DEMANDE_SUPPRESSION',
       action_metier: 'Demande de suppression d’un lieu',
-    });
-    expect(validation).toMatchObject({
-      operation: 'SUPPRESSION_APPROUVEE',
-      action_metier: 'Validation de la suppression d’un lieu',
       utilisateur_id: 7,
+    });
+    expect(approuvee).toMatchObject({
+      operation: 'SUPPRESSION_APPROUVEE',
+      action_metier: 'Approbation d’une demande de suppression',
+      utilisateur_id: 8,
     });
   });
 
   it('un refus ne restaure pas une suppression déjà validée', async () => {
     const lieu = await prisma.lieu.create({ data: { nom: 'Toliara' } });
-    await prisma.lieu.requestDeletion({ id: lieu.id });
-    await prisma.lieu.validateDeletion({ id: lieu.id });
-    const resultat = await prisma.lieu.rejectDeletion({ id: lieu.id });
-    expect(resultat.count).toBe(0);
+    const demande = await suppression.demander({
+      modele: 'lieu',
+      identifiant: String(lieu.id),
+      motif: 'Doublon',
+      demandeurId: 7,
+    });
+    await suppression.approuver(demande.id, 8);
+    await expect(suppression.rejeter(demande.id, 8)).rejects.toBeInstanceOf(
+      DemandeDejaTraiteeError,
+    );
     const { rows } = await db.query<{ statut: string }>(
       `SELECT "suppressionStatut"::text AS statut FROM pec.lieux WHERE id = $1`,
       [lieu.id],

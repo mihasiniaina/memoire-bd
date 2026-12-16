@@ -10,40 +10,10 @@ import {
 } from '../types/agent.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
-import { executeSoftDeletion } from '../../../infrastructure/prisma/soft-deletion.repository.js';
-import type {
-  DeletionAction,
-  DeletionNode,
-} from '../../../common/types/soft-deletion.types.js';
-import { SuppressionStatut } from '../../../generated/prisma/enums.js';
 import {
   mapAgentToRead,
   mapAgentWithPersonneToRead,
 } from '../mappers/agent.mapper.js';
-
-type AgentPersonDeletionData = {
-  id: number;
-  beneficiaire: {
-    id: number;
-    attestations: { id: number }[];
-  } | null;
-};
-
-type AgentFamilyDeletionData = {
-  id: number;
-  carteSocialePath: string;
-  conjoint: { id: number } | null;
-  enfant: { id: number } | null;
-  personne: AgentPersonDeletionData;
-};
-
-type AgentDeletionData = {
-  id: number;
-  matricule: number;
-  carteProfessionnellePath: string;
-  personne: AgentPersonDeletionData;
-  familleAgent: AgentFamilyDeletionData[];
-};
 
 @Injectable()
 @HandlePrismaErrors()
@@ -133,103 +103,8 @@ export class AgentRepository {
     return mapAgentWithPersonneToRead(agent);
   }
 
-  /**
-   * Applies a deletion request to the agent and its dependencies, then returns
-   * the card paths to remove from storage.
-   */
-  async applyDeletionTree(
-    matricule: number,
-    action: DeletionAction,
-    tx?: DbClient,
-  ): Promise<string[]> {
-    const client = this.client(tx) as any;
-    const agent = (await client.agent.findFirstOrThrow({
-      where: { matricule },
-      select: {
-        id: true,
-        matricule: true,
-        carteProfessionnellePath: true,
-        personne: {
-          select: {
-            id: true,
-            beneficiaire: {
-              select: { id: true, attestations: { select: { id: true } } },
-            },
-          },
-        },
-        familleAgent: {
-          select: {
-            id: true,
-            carteSocialePath: true,
-            conjoint: { select: { id: true } },
-            enfant: { select: { id: true } },
-            personne: {
-              select: {
-                id: true,
-                beneficiaire: {
-                  select: { id: true, attestations: { select: { id: true } } },
-                },
-              },
-            },
-          },
-        },
-      },
-    })) as AgentDeletionData;
-
-    await executeSoftDeletion(client, this.deletionNodes(agent), action);
-    return [
-      agent.carteProfessionnellePath,
-      ...agent.familleAgent.map(({ carteSocialePath }) => carteSocialePath),
-    ];
-  }
-
-  /** Builds deletion targets for the agent and their family members. */
-  private deletionNodes(agent: AgentDeletionData): DeletionNode[] {
-    const nodes: DeletionNode[] = [
-      { model: 'agent', where: { matricule: agent.matricule } },
-      ...this.personDeletionNodes(agent.personne),
-    ];
-    for (const family of agent.familleAgent) {
-      nodes.push({ model: 'familleAgent', where: { id: family.id } });
-      if (family.conjoint)
-        nodes.push({ model: 'conjoint', where: { id: family.conjoint.id } });
-      if (family.enfant)
-        nodes.push({ model: 'enfant', where: { id: family.enfant.id } });
-      nodes.push(...this.personDeletionNodes(family.personne));
-    }
-    return nodes;
-  }
-
-  /** Adds the person, optional beneficiary, and attestations to the deletion tree. */
-  private personDeletionNodes(
-    person: AgentDeletionData['personne'],
-  ): DeletionNode[] {
-    const nodes: DeletionNode[] = [
-      { model: 'personne', where: { id: person.id } },
-    ];
-    if (!person.beneficiaire) return nodes;
-    nodes.push({
-      model: 'beneficiaire',
-      where: { id: person.beneficiaire.id },
-    });
-    nodes.push(
-      ...person.beneficiaire.attestations.map(({ id }) => ({
-        model: 'attestation',
-        where: { id },
-      })),
-    );
-    return nodes;
-  }
-
   async findAllAgents(tx?: DbClient): Promise<ReadPersonneAgent[]> {
     return this.findManyWithPersonne({}, tx);
-  }
-
-  async findDeletionRequests(tx?: DbClient): Promise<ReadPersonneAgent[]> {
-    return this.findManyWithPersonne(
-      { suppressionStatut: SuppressionStatut.EN_ATTENTE },
-      tx,
-    );
   }
 
   async findAllRetiredAgents(tx?: DbClient): Promise<ReadPersonneAgent[]> {
@@ -332,7 +207,12 @@ export class AgentRepository {
   async retireAgent(id: number, tx?: DbClient): Promise<ReadAgent> {
     const updated = await this.client(tx).agent.update({
       where: { id },
-      data: { agentType: 'AGENT_RETRAITE', structureID: null, serviceID: null, fonction: null },
+      data: {
+        agentType: 'AGENT_RETRAITE',
+        structureID: null,
+        serviceID: null,
+        fonction: null,
+      },
     });
     return mapAgentToRead(updated);
   }

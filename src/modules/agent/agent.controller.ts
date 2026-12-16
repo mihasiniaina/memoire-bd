@@ -5,7 +5,6 @@ import {
   HttpStatus,
   Post,
   Patch,
-  Delete,
   UploadedFile,
   UseInterceptors,
   Param,
@@ -28,12 +27,11 @@ import {
 import { SaveAgentUseCase } from './use-cases/agent.save.js';
 import { UpdateAgentUseCase } from './use-cases/agent.update.js';
 import { GetAgentCardUseCase } from './use-cases/agent.get-card.js';
-import {RetireAgentUseCase} from './use-cases/agent.retire.js'
+import { RetireAgentUseCase } from './use-cases/agent.retire.js';
 import type {
   AgentUpdatePartial,
   AgentUpdateProfCard,
 } from './types/use-case.agent.types.js';
-import { DeleteAgentUseCase } from './use-cases/agent.delete.js';
 import { ReadAgentUseCase } from './use-cases/agent.read.js';
 import {
   ApiBody,
@@ -45,10 +43,7 @@ import {
 } from '@nestjs/swagger';
 import { ApiProduces } from '@nestjs/swagger';
 import { BackOfficeFrontOffice } from './types/agent.enum.types.js';
-import {
-  AgentDeletionRequestResponseDto,
-  AgentResponseDto,
-} from './dtos/agent-response.dto.js';
+import { AgentResponseDto } from './dtos/agent-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('agents')
@@ -57,7 +52,6 @@ export class AgentController {
     private readonly saveAgentUseCase: SaveAgentUseCase,
     private readonly fileStorage: FileStorageService,
     private readonly updateAgentUseCase: UpdateAgentUseCase,
-    private readonly deleteAgentUseCase: DeleteAgentUseCase,
     private readonly readAgentUseCase: ReadAgentUseCase,
     private readonly getAgentCardUseCase: GetAgentCardUseCase,
     private readonly retireAgentUseCase: RetireAgentUseCase,
@@ -108,7 +102,7 @@ export class AgentController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agent retiré.' })
   async retire(
-    @Param('matricule', ParseIntPipe) matricule: number
+    @Param('matricule', ParseIntPipe) matricule: number,
   ): Promise<void> {
     await this.retireAgentUseCase.retireAgent(matricule);
   }
@@ -141,42 +135,11 @@ export class AgentController {
     }
   }
 
-  @Delete(':matricule')
-  @ActionMetier('Demande de suppression d’un agent')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestDeletion(@Param('matricule', ParseIntPipe) matricule: number) {
-    await this.deleteAgentUseCase.request(matricule);
-  }
-
-  @Post(':matricule/deletion-validation')
-  @ActionMetier('Validation de la suppression d’un agent')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateDeletion(@Param('matricule', ParseIntPipe) matricule: number) {
-    await this.deleteAgentUseCase.validate(matricule);
-  }
-
-  @Post(':matricule/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’un agent')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectDeletion(@Param('matricule', ParseIntPipe) matricule: number) {
-    await this.deleteAgentUseCase.reject(matricule);
-  }
-
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentResponseDto, isArray: true })
   async findAll(): Promise<AgentResponseDto[]> {
     return await this.readAgentUseCase.findAll();
-  }
-
-  @Get('deletion-requests')
-  @HttpCode(HttpStatus.OK)
-  @ApiOkResponse({ type: AgentDeletionRequestResponseDto, isArray: true })
-  async findDeletionRequests(): Promise<AgentDeletionRequestResponseDto[]> {
-    return this.readAgentUseCase.findDeletionRequests();
   }
 
   @Get('search')

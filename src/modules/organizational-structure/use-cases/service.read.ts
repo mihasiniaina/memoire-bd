@@ -18,10 +18,6 @@ export class ReadServiceUseCase {
     return service;
   }
 
-  async findDeletionRequests(): Promise<ReadService[]> {
-    return this.serviceRepository.findDeletionRequests();
-  }
-
   async findByDirection(
     input: ReadServicesByDirectionUseCaseInput,
   ): Promise<ReadService[]> {

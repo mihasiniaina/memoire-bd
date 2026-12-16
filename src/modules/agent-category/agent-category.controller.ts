@@ -2,9 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Delete,
-  HttpCode,
-  HttpStatus,
   Param,
   ParseIntPipe,
   Patch,
@@ -17,12 +14,7 @@ import {
   CreateAgentCategoryDto,
   UpdateAgentCategoryDto,
 } from './dtos/agent-category.dto.js';
-import { DeleteAgentCategoryUseCase } from './use-cases/agent-category.delete.js';
-import {
-  ApiCreatedResponse,
-  ApiNoContentResponse,
-  ApiOkResponse,
-} from '@nestjs/swagger';
+import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { AgentCategoryResponseDto } from './dtos/agent-category-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
@@ -32,32 +24,7 @@ export class AgentCategoryController {
     private readonly saveAgentCategoryUseCase: SaveAgentCategoryUseCase,
     private readonly updateAgentCategoryUseCase: UpdateAgentCategoryUseCase,
     private readonly readAgentCategoryUseCase: ReadAgentCategoryUseCase,
-    private readonly deleteAgentCategoryUseCase: DeleteAgentCategoryUseCase,
   ) {}
-
-  @Delete(':id')
-  @ActionMetier('Demande de suppression d’une catégorie d’agent')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.deleteAgentCategoryUseCase.request(id);
-  }
-
-  @Post(':id/deletion-validation')
-  @ActionMetier('Validation de la suppression d’une catégorie d’agent')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.deleteAgentCategoryUseCase.validate(id);
-  }
-
-  @Post(':id/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’une catégorie d’agent')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.deleteAgentCategoryUseCase.reject(id);
-  }
 
   @Post()
   @ActionMetier('Création d’une catégorie d’agent')
@@ -72,12 +39,6 @@ export class AgentCategoryController {
   @ApiOkResponse({ type: AgentCategoryResponseDto, isArray: true })
   async findAll(): Promise<AgentCategoryResponseDto[]> {
     return this.readAgentCategoryUseCase.findAll();
-  }
-
-  @Get('deletion-requests')
-  @ApiOkResponse({ type: AgentCategoryResponseDto, isArray: true })
-  async findDeletionRequests(): Promise<AgentCategoryResponseDto[]> {
-    return this.readAgentCategoryUseCase.findDeletionRequests();
   }
 
   @Get(':id')

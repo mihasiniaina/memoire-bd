@@ -13,7 +13,6 @@ import {
   HttpStatus,
   BadRequestException,
   StreamableFile,
-  Delete,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -22,7 +21,6 @@ import {
   ApiConsumes,
   ApiCreatedResponse,
   ApiExtraModels,
-  ApiNoContentResponse,
   ApiOkResponse,
   ApiProduces,
   getSchemaPath,
@@ -37,7 +35,6 @@ import { UpdateProviderUseCase } from './use-cases/provider.update.js';
 import { ReadProviderUseCase } from './use-cases/provider.read.js';
 import { CreateProviderDto, UpdateProviderDto } from './dtos/provider.dto.js';
 import { UpdateProviderConventionUseCase } from './use-cases/provider-convention.update.js';
-import { ProviderTreeDeletionUseCase } from './use-cases/provider-tree.delete.js';
 import { ProviderResponseDto } from './dtos/provider-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
@@ -50,32 +47,7 @@ export class ProviderController {
     private readonly readProviderUseCase: ReadProviderUseCase,
     private readonly fileStorage: FileStorageService,
     private readonly updateProviderConventionUseCase: UpdateProviderConventionUseCase,
-    private readonly deletionUseCase: ProviderTreeDeletionUseCase,
   ) {}
-
-  @Delete(':id')
-  @ActionMetier('Demande de suppression d’un prestataire')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.deletionUseCase.request('prestataire', id);
-  }
-
-  @Post(':id/deletion-validation')
-  @ActionMetier('Validation de la suppression d’un prestataire')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.deletionUseCase.validate('prestataire', id);
-  }
-
-  @Post(':id/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’un prestataire')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectDeletion(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.deletionUseCase.reject('prestataire', id);
-  }
 
   @Post()
   @ActionMetier('Création d’un prestataire')
@@ -130,12 +102,6 @@ export class ProviderController {
   @ApiOkResponse({ type: ProviderResponseDto, isArray: true })
   async findAll(): Promise<ProviderResponseDto[]> {
     return this.readProviderUseCase.findAll();
-  }
-
-  @Get('deletion-requests')
-  @ApiOkResponse({ type: ProviderResponseDto, isArray: true })
-  async findDeletionRequests(): Promise<ProviderResponseDto[]> {
-    return this.readProviderUseCase.findDeletionRequests();
   }
 
   @Get('search')

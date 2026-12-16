@@ -89,23 +89,3 @@ class AgentDetailResponseDto {
   @ApiPropertyOptional({ type: String, nullable: true })
   categorieID?: string | null;
 }
-
-export class AgentDeletionRequestResponseDto implements ReadPersonneAgent {
-  @ApiProperty()
-  id!: number;
-
-  @ApiProperty()
-  nom!: string;
-
-  @ApiProperty()
-  prenom!: string;
-
-  @ApiProperty({ type: String, format: 'date-time' })
-  dateNaissance!: Date;
-
-  @ApiProperty({ enum: Sexe })
-  sexe!: Sexe;
-
-  @ApiProperty({ type: AgentDetailResponseDto })
-  agent!: AgentDetailResponseDto;
-}

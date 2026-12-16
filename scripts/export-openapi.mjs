@@ -28,7 +28,7 @@ const { NestFactory } = await import('@nestjs/core');
 const { DocumentBuilder, SwaggerModule } = await import('@nestjs/swagger');
 const { AppModule } = await import('../dist/app.module.js');
 
-const app = await NestFactory.create(AppModule, { preview: true, logger: false });
+const app = await NestFactory.create(AppModule, { preview: true, logger: ['error'] });
 const config = new DocumentBuilder()
   .setTitle('CEM Medical Expenses API')
   .setDescription('API documentation for CEM medical expense management.')

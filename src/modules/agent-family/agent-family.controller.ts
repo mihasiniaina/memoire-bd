@@ -1,9 +1,7 @@
 import {
   Body,
-  BadRequestException,
   Controller,
   Get,
-  Delete,
   HttpCode,
   HttpStatus,
   Param,
@@ -38,13 +36,7 @@ import {
 import { StreamableFile } from '@nestjs/common';
 import { ApiProduces } from '@nestjs/swagger';
 import { GetFamilleCardUseCase } from './use-cases/agent-family.get-card.js';
-import { AgentFamilyDeletionUseCase } from './use-cases/agent-family.delete.js';
-import type { AgentFamilyMemberType } from './types/agent-family-deletion.types.js';
-import {
-  AgentFamilyResponseDto,
-  ConjointResponseDto,
-  EnfantResponseDto,
-} from './dtos/agent-family-response.dto.js';
+import { AgentFamilyResponseDto } from './dtos/agent-family-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 
 @Controller('agent-families')
@@ -57,59 +49,7 @@ export class AgentFamilyController {
     private readonly readFamilleUseCase: ReadFamilleUseCase,
     private readonly fileStorage: FileStorageService,
     private readonly getFamilleCardUseCase: GetFamilleCardUseCase,
-    private readonly deletionUseCase: AgentFamilyDeletionUseCase,
   ) {}
-
-  private familyType(type: string): AgentFamilyMemberType {
-    if (type === 'spouses') return 'conjoint';
-    if (type === 'children') return 'enfant';
-    throw new BadRequestException('Type must be spouses or children');
-  }
-
-  @Delete(':type/:id')
-  @ActionMetier('Demande de suppression d’un membre de la famille')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestDeletion(
-    @Param('type') type: string,
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<void> {
-    await this.deletionUseCase.request(this.familyType(type), id);
-  }
-
-  @Post(':type/:id/deletion-validation')
-  @ActionMetier('Validation de la suppression d’un membre de la famille')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateDeletion(
-    @Param('type') type: string,
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<void> {
-    await this.deletionUseCase.validate(this.familyType(type), id);
-  }
-
-  @Post(':type/:id/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’un membre de la famille')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectDeletion(
-    @Param('type') type: string,
-    @Param('id', ParseIntPipe) id: number,
-  ): Promise<void> {
-    await this.deletionUseCase.reject(this.familyType(type), id);
-  }
-
-  @Get('spouses/deletion-requests')
-  @ApiOkResponse({ type: ConjointResponseDto, isArray: true })
-  async findSpouseDeletionRequests(): Promise<ConjointResponseDto[]> {
-    return this.deletionUseCase.readConjointRequests();
-  }
-
-  @Get('children/deletion-requests')
-  @ApiOkResponse({ type: EnfantResponseDto, isArray: true })
-  async findChildDeletionRequests(): Promise<EnfantResponseDto[]> {
-    return this.deletionUseCase.readEnfantRequests();
-  }
 
   @Post('spouses')
   @ActionMetier('Ajout d’un conjoint')

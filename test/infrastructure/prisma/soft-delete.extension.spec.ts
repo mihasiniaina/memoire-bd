@@ -1,31 +1,35 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
-import { HardDeleteForbiddenError } from '../../../src/common/errors/soft-delete.errors.js';
+import {
+  DeletionValidationRequiredError,
+  HardDeleteForbiddenError,
+} from '../../../src/common/errors/soft-delete.errors.js';
 import { createSoftDeleteExtension } from '../../../src/infrastructure/prisma/extension/soft-delete.extension.js';
 
 describe('createSoftDeleteExtension', () => {
-  it('only installs hard-delete guards on managed models', async () => {
+  it('refuses any write of the deletion status outside the engine', async () => {
     const base = {
       $extends: vi.fn((extension) => extension),
     } as unknown as PrismaClient;
 
     const extension = createSoftDeleteExtension(base, {
       models: ['Agent'],
-      operations: [],
+      operations: ['create', 'update'],
+      parents: {},
     }) as any;
+    const query = vi.fn().mockResolvedValue({ count: 0 });
 
-    expect(extension.model.$allModels).not.toHaveProperty('delete');
-    expect(extension.model.$allModels).not.toHaveProperty('deleteMany');
-    expect(extension.model.Agent.delete).toEqual(expect.any(Function));
-    expect(extension.model.Agent.deleteMany).toEqual(expect.any(Function));
-    expect(extension.model.Prestataire).toBeUndefined();
-
-    await expect(
-      extension.model.Agent.delete.call({ $name: 'Agent' }),
-    ).rejects.toBeInstanceOf(HardDeleteForbiddenError);
-    await expect(
-      extension.model.Agent.deleteMany.call({ $name: 'Agent' }),
-    ).rejects.toBeInstanceOf(HardDeleteForbiddenError);
+    for (const suppressionStatut of ['EN_ATTENTE', null, { set: 'REJETE' }]) {
+      await expect(
+        extension.query.$allModels.$allOperations({
+          model: 'Agent',
+          operation: 'updateMany',
+          args: { where: { matricule: 1 }, data: { suppressionStatut } },
+          query,
+        }),
+      ).rejects.toBeInstanceOf(DeletionValidationRequiredError);
+    }
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('blocks hard deletes through $allOperations (runtime path)', async () => {

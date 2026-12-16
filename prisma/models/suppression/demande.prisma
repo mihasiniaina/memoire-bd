@@ -1,0 +1,69 @@
+enum StatutDemandeSuppression {
+  EN_ATTENTE @map("en_attente")
+  APPROUVEE  @map("approuvee")
+  REJETEE    @map("rejetee")
+  ANNULEE    @map("annulee")
+
+  @@map("statut_demande_suppression")
+  @@schema("suppression")
+}
+
+/// Place d'une ligne dans l'arbre d'une demande.
+enum RoleElementSuppression {
+  /// Ligne visée par la demande.
+  RACINE       @map("racine")
+  /// Table d'héritage (personne, structure organisationnelle) : toujours entraînée.
+  REGROUPEMENT @map("regroupement")
+  /// Ligne métier dépendante : entraînée seulement si `avecFilles`.
+  FILLE        @map("fille")
+
+  @@map("role_element_suppression")
+  @@schema("suppression")
+}
+
+/// Une demande de suppression logique et sa décision, prise en une seule fois
+/// pour toutes les lignes qu'elle entraîne.
+model DemandeSuppression {
+  id                  Int                      @id @default(autoincrement())
+  racineModele        String                   @map("racine_modele") @db.VarChar(63)
+  racineIdentifiant   String                   @map("racine_identifiant") @db.VarChar(255)
+  racineLibelle       String                   @map("racine_libelle") @db.VarChar(255)
+  avecFilles          Boolean                  @map("avec_filles")
+  motif               String
+  statut              StatutDemandeSuppression @default(EN_ATTENTE)
+  demandeeParId       Int                      @map("demandee_par")
+  demandeePar         Utilisateur              @relation("DemandeSuppression_demandeePar", fields: [demandeeParId], references: [id], onDelete: Restrict)
+  demandeeLe          DateTime                 @default(now()) @map("demandee_le") @db.Timestamptz(6)
+  decideeParId        Int?                     @map("decidee_par")
+  decideePar          Utilisateur?             @relation("DemandeSuppression_decideePar", fields: [decideeParId], references: [id], onDelete: Restrict)
+  decideeLe           DateTime?                @map("decidee_le") @db.Timestamptz(6)
+  commentaireDecision String?                  @map("commentaire_decision")
+
+  elements ElementDemandeSuppression[]
+
+  @@index([statut, demandeeLe])
+  @@index([racineModele, racineIdentifiant])
+  @@map("demandes_suppression")
+  @@schema("suppression")
+}
+
+/// Ligne entraînée par une demande. Un index unique partiel (migration
+/// `demandes_suppression`) interdit qu'une ligne figure dans deux demandes
+/// actives à la fois.
+model ElementDemandeSuppression {
+  id          Int                    @id @default(autoincrement())
+  demandeId   Int                    @map("demande_id")
+  demande     DemandeSuppression     @relation(fields: [demandeId], references: [id], onDelete: Restrict)
+  modele      String                 @db.VarChar(63)
+  identifiant String                 @db.VarChar(255)
+  role        RoleElementSuppression
+  /// Élément parent dans l'arbre (modèle:identifiant), nul pour la racine.
+  parent      String?                @db.VarChar(320)
+  libelle     String                 @db.VarChar(255)
+  /// Vrai tant que la demande est en attente.
+  active      Boolean                @default(true)
+
+  @@index([demandeId])
+  @@map("elements_demande_suppression")
+  @@schema("suppression")
+}

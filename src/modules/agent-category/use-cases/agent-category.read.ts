@@ -12,10 +12,6 @@ export class ReadAgentCategoryUseCase {
     return this.agentCategoryRepository.findAll();
   }
 
-  async findDeletionRequests(): Promise<ReadAgentCategory[]> {
-    return this.agentCategoryRepository.findDeletionRequests();
-  }
-
   async findById(id: number): Promise<ReadAgentCategory> {
     return this.agentCategoryRepository.findById(id);
   }

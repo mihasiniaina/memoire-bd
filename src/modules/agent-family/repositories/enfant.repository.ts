@@ -6,7 +6,6 @@ import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js'
 import { Sexe } from '../../personne/personne.types.js';
 import type { ReadEnfant, CreateEnfant } from '../types/enfant.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
-import { SuppressionStatut } from '../../../generated/prisma/enums.js';
 
 type EnfantWithFamilyPerson = Prisma.EnfantGetPayload<{
   include: { familleAgent: { include: { personne: true } } };
@@ -45,15 +44,6 @@ export class EnfantRepository {
       agentMatricule: familleAgent.agentMatricule,
       carteSocialePath: familleAgent.carteSocialePath,
     };
-  }
-
-  async findDeletionRequests(tx?: DbClient): Promise<ReadEnfant[]> {
-    const enfants = await this.client(tx).enfant.findMany({
-      where: { suppressionStatut: SuppressionStatut.EN_ATTENTE },
-      include: { familleAgent: { include: { personne: true } } },
-      orderBy: { numEnfant: 'asc' },
-    });
-    return enfants.map((enfant) => this.toReadEnfant(enfant));
   }
 
   async create(

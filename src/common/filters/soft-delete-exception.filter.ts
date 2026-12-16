@@ -34,11 +34,17 @@ export class SoftDeleteExceptionFilter implements ExceptionFilter {
       code: exception.code,
       model: exception.model,
       message: exception.message,
+      ...('details' in exception && exception.details
+        ? { details: exception.details }
+        : {}),
     });
   }
 
   /** Assigns HTTP status codes according to the soft-delete failure category. */
   private getStatus(exception: SoftDeleteError): number {
+    if ('status' in exception && typeof exception.status === 'number') {
+      return exception.status;
+    }
     switch (exception.constructor) {
       case EntityDeletedError:
         return HttpStatus.GONE;
@@ -60,6 +66,10 @@ export class SoftDeleteExceptionFilter implements ExceptionFilter {
         return 'Conflict';
       case HttpStatus.GONE:
         return 'Gone';
+      case HttpStatus.NOT_FOUND:
+        return 'Not Found';
+      case HttpStatus.FORBIDDEN:
+        return 'Forbidden';
       default:
         return 'Conflict';
     }

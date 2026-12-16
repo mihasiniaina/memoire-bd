@@ -6,13 +6,16 @@ enum StatutPrestataire {
   @@schema("pec")
 }
 
+/// `nif` et `stat` sont uniques parmi les prestataires non supprimés : index
+/// uniques partiels (migration `20261216130000_unicite_hors_supprimes`), que
+/// Prisma ne sait pas déclarer. Un prestataire supprimé libère ses numéros.
 model Prestataire {
   id                     Int                @id @default(autoincrement())
   nom                    String
   adresse                String
   statut                 StatutPrestataire  @map("status_prestataire")
-  nif                    String             @unique
-  stat                   String             @unique
+  nif                    String
+  stat                   String
   dateDebutConvention    DateTime           @map("dt_debut_convention")
   dateFinConvention      DateTime           @map("dt_fin_convention")
   listePrestation        String             @map("liste_prestation")

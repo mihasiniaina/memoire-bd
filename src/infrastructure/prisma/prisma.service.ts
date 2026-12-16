@@ -13,6 +13,10 @@ import {
   createSoftDeleteExtension,
   type SoftDeleteConfig,
 } from './extension/soft-delete.extension.js';
+import {
+  GRAPHE_SUPPRESSION,
+  REFERENCES_PARENTES,
+} from '../../modules/suppression/domain/graphe-suppression.js';
 
 export const SOFT_DELETE_CONFIG: SoftDeleteConfig = {
   models: [
@@ -33,6 +37,10 @@ export const SOFT_DELETE_CONFIG: SoftDeleteConfig = {
     'CategoriePrestataire',
   ],
   operations: ['find', 'create', 'update', 'delete'],
+  cles: Object.fromEntries(
+    Object.entries(GRAPHE_SUPPRESSION).map(([modele, def]) => [modele, def.cle]),
+  ),
+  parents: REFERENCES_PARENTES,
 };
 
 /**

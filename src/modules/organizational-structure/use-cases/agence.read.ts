@@ -16,8 +16,4 @@ export class ReadAllAgencesUseCase {
     if (!agence) throw new RecordNotFoundError('Agence');
     return agence;
   }
-
-  async findDeletionRequests(): Promise<ReadAgence[]> {
-    return this.agenceRepository.findDeletionRequests();
-  }
 }
