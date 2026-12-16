@@ -1,0 +1,240 @@
+/**
+ * Graphe de la suppression logique : pour chaque modèle, sa clé, son libellé
+ * et ses liens.
+ *
+ * - `regroupements` : tables d'héritage (personne, structure organisationnelle,
+ *   famille d'un conjoint ou d'un enfant), toujours entraînées avec la ligne.
+ * - `filles` : lignes métier dépendantes, entraînées seulement si la demande
+ *   est faite « avec filles ». Sans cela, une fille non supprimée bloque la
+ *   demande.
+ * - `detachements` : références facultatives remises à NULL à l'approbation
+ *   (ex. les agents d'un service supprimé restent, sans service).
+ *
+ * C'est l'unique description de la cascade : les modules n'ont plus à
+ * construire leurs arbres eux-mêmes.
+ */
+export type ModeleSuppression =
+  | 'personne'
+  | 'agent'
+  | 'familleAgent'
+  | 'conjoint'
+  | 'enfant'
+  | 'beneficiaire'
+  | 'attestation'
+  | 'categorieAgent'
+  | 'structureOrganisationnelle'
+  | 'agence'
+  | 'direction'
+  | 'service'
+  | 'prestataire'
+  | 'lieu'
+  | 'categoriePrestataire';
+
+export type Ligne = Record<string, any>;
+
+export interface Lien {
+  modele: ModeleSuppression;
+  /** Filtre Prisma des lignes liées à `ligne`. */
+  ou: (ligne: Ligne) => Record<string, unknown>;
+}
+
+export interface Detachement {
+  modele: ModeleSuppression;
+  champ: string;
+  valeur: (ligne: Ligne) => unknown;
+}
+
+export interface DefinitionModele {
+  /** Nom lisible du type, pour l'affichage des demandes. */
+  type: string;
+  cle: string;
+  cleNumerique: boolean;
+  /** Relations à charger pour construire le libellé. */
+  include?: Record<string, unknown>;
+  libelle: (ligne: Ligne) => string;
+  regroupements?: Lien[];
+  filles?: Lien[];
+  detachements?: Detachement[];
+}
+
+const nomComplet = (personne?: Ligne | null): string =>
+  personne ? `${personne.nom ?? ''} ${personne.prenom ?? ''}`.trim() : '';
+
+const avecPersonne = { personne: true };
+const membre = { familleAgent: { include: { personne: true } } };
+const beneficiaireDe = (ligne: Ligne): Lien => ({
+  modele: 'beneficiaire',
+  ou: () => ({ id: ligne.id }),
+});
+
+export const GRAPHE_SUPPRESSION: Readonly<
+  Record<ModeleSuppression, DefinitionModele>
+> = {
+  personne: {
+    type: 'Personne',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => nomComplet(l) || `Personne ${l.id}`,
+  },
+  agent: {
+    type: 'Agent',
+    cle: 'id',
+    cleNumerique: true,
+    include: avecPersonne,
+    libelle: (l) => `${nomComplet(l.personne)} (matricule ${l.matricule})`,
+    regroupements: [{ modele: 'personne', ou: (l) => ({ id: l.id }) }],
+    filles: [
+      {
+        modele: 'conjoint',
+        ou: (l) => ({ familleAgent: { agentMatricule: l.matricule } }),
+      },
+      {
+        modele: 'enfant',
+        ou: (l) => ({ familleAgent: { agentMatricule: l.matricule } }),
+      },
+      { modele: 'beneficiaire', ou: (l) => beneficiaireDe(l).ou(l) },
+    ],
+  },
+  familleAgent: {
+    type: 'Membre de la famille',
+    cle: 'id',
+    cleNumerique: true,
+    include: avecPersonne,
+    libelle: (l) => nomComplet(l.personne) || `Membre ${l.id}`,
+  },
+  conjoint: {
+    type: 'Conjoint',
+    cle: 'id',
+    cleNumerique: true,
+    include: membre,
+    libelle: (l) => nomComplet(l.familleAgent?.personne) || `Conjoint ${l.id}`,
+    regroupements: [
+      { modele: 'familleAgent', ou: (l) => ({ id: l.id }) },
+      { modele: 'personne', ou: (l) => ({ id: l.id }) },
+    ],
+    filles: [{ modele: 'beneficiaire', ou: (l) => ({ id: l.id }) }],
+  },
+  enfant: {
+    type: 'Enfant',
+    cle: 'id',
+    cleNumerique: true,
+    include: membre,
+    libelle: (l) => nomComplet(l.familleAgent?.personne) || `Enfant ${l.id}`,
+    regroupements: [
+      { modele: 'familleAgent', ou: (l) => ({ id: l.id }) },
+      { modele: 'personne', ou: (l) => ({ id: l.id }) },
+    ],
+    filles: [{ modele: 'beneficiaire', ou: (l) => ({ id: l.id }) }],
+  },
+  beneficiaire: {
+    type: 'Bénéficiaire',
+    cle: 'id',
+    cleNumerique: true,
+    include: avecPersonne,
+    libelle: (l) => `${nomComplet(l.personne)} (IDP ${l.idp})`.trim(),
+    filles: [
+      { modele: 'attestation', ou: (l) => ({ idpBeneficiaire: l.idp }) },
+    ],
+  },
+  attestation: {
+    type: 'Attestation',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => `Attestation n° ${l.id} — ${l.naturePrestation}`,
+  },
+  categorieAgent: {
+    type: 'Catégorie d’agent',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => String(l.codeCategory),
+    detachements: [
+      { modele: 'agent', champ: 'categorieID', valeur: (l) => l.codeCategory },
+    ],
+  },
+  structureOrganisationnelle: {
+    type: 'Structure organisationnelle',
+    cle: 'id',
+    cleNumerique: false,
+    libelle: (l) => String(l.id),
+  },
+  agence: {
+    type: 'Agence',
+    cle: 'codeAgence',
+    cleNumerique: false,
+    libelle: (l) => `${l.nomAgence} (${l.codeAgence})`,
+    regroupements: [
+      {
+        modele: 'structureOrganisationnelle',
+        ou: (l) => ({ id: l.codeAgence }),
+      },
+    ],
+    detachements: [
+      { modele: 'agent', champ: 'structureID', valeur: (l) => l.codeAgence },
+    ],
+  },
+  direction: {
+    type: 'Direction',
+    cle: 'codeDirection',
+    cleNumerique: false,
+    libelle: (l) => `${l.nom} (${l.codeDirection})`,
+    regroupements: [
+      {
+        modele: 'structureOrganisationnelle',
+        ou: (l) => ({ id: l.codeDirection }),
+      },
+    ],
+    filles: [
+      { modele: 'service', ou: (l) => ({ codeDirection: l.codeDirection }) },
+    ],
+    detachements: [
+      { modele: 'agent', champ: 'structureID', valeur: (l) => l.codeDirection },
+    ],
+  },
+  service: {
+    type: 'Service',
+    cle: 'codeService',
+    cleNumerique: false,
+    libelle: (l) => `${l.nom} (${l.codeService})`,
+    detachements: [
+      { modele: 'agent', champ: 'serviceID', valeur: (l) => l.codeService },
+    ],
+  },
+  prestataire: {
+    type: 'Prestataire',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => String(l.nom),
+    filles: [{ modele: 'attestation', ou: (l) => ({ prestataireID: l.id }) }],
+  },
+  lieu: {
+    type: 'Lieu',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => String(l.nom),
+    filles: [{ modele: 'prestataire', ou: (l) => ({ lieuID: l.id }) }],
+  },
+  categoriePrestataire: {
+    type: 'Catégorie de prestataire',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => String(l.nom),
+    filles: [{ modele: 'prestataire', ou: (l) => ({ categorieID: l.id }) }],
+  },
+};
+
+/** Clé Prisma d'une ligne à partir de l'identifiant texte stocké. */
+export function cleDe(
+  modele: ModeleSuppression,
+  identifiant: string,
+): Record<string, string | number> {
+  const definition = GRAPHE_SUPPRESSION[modele];
+  return {
+    [definition.cle]: definition.cleNumerique
+      ? Number(identifiant)
+      : identifiant,
+  };
+}
+
+export const estModeleSuppression = (
+  valeur: string,
+): valeur is ModeleSuppression => valeur in GRAPHE_SUPPRESSION;

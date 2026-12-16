@@ -1,0 +1,454 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client.js';
+import {
+  RoleElementSuppression,
+  StatutDemandeSuppression,
+  SuppressionStatut,
+} from '../../generated/prisma/enums.js';
+import { env } from '../../common/settings/env.validator.js';
+import { sansFiltreSuppression } from '../../infrastructure/prisma/extension/soft-delete.extension.js';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
+import {
+  cleDe,
+  GRAPHE_SUPPRESSION,
+  type Lien,
+  type Ligne,
+  type ModeleSuppression,
+} from './domain/graphe-suppression.js';
+import {
+  DecisionInterditeError,
+  DejaEnDemandeError,
+  DemandeDejaTraiteeError,
+  DemandeIntrouvableError,
+  DemandePerimeeError,
+  FillesActivesError,
+  LigneIntrouvableError,
+  MotifObligatoireError,
+} from './domain/suppression.errors.js';
+
+/** Une ligne de l'arbre d'une demande. */
+export interface ElementArbre {
+  modele: ModeleSuppression;
+  identifiant: string;
+  role: RoleElementSuppression;
+  /** `modele:identifiant` du parent, nul pour la racine. */
+  parent: string | null;
+  type: string;
+  libelle: string;
+}
+
+export interface NouvelleDemande {
+  modele: ModeleSuppression;
+  identifiant: string;
+  avecFilles: boolean;
+  motif: string;
+  demandeurId: number;
+}
+
+type Client = Prisma.TransactionClient;
+
+/** Les opérations communes aux 15 modèles, pour un accès par nom de modèle. */
+interface DelegueSuppression {
+  findFirst(args: object): Promise<Ligne | null>;
+  findMany(args: object): Promise<Ligne[]>;
+  updateMany(args: object): Promise<{ count: number }>;
+}
+
+const delegue = (client: Client, modele: string): DelegueSuppression =>
+  (client as unknown as Record<string, DelegueSuppression>)[modele];
+
+const cleElement = (modele: string, identifiant: string) =>
+  `${modele}:${identifiant}`;
+
+const OPTIONS_TRANSACTION = {
+  maxWait: env.TRANSACTION_MAX_WAIT,
+  timeout: env.TRANSACTION_TIMEOUT,
+};
+
+/**
+ * Cycle de vie des demandes de suppression : une demande couvre une racine,
+ * ses tables de regroupement et, sur choix, ses filles ; elle est approuvée,
+ * rejetée ou annulée en une seule fois pour toutes ses lignes.
+ */
+@Injectable()
+export class DemandeSuppressionService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Lignes qu'entraînerait une demande, sans rien écrire. */
+  apercu(
+    modele: ModeleSuppression,
+    identifiant: string,
+    avecFilles: boolean,
+  ): Promise<ElementArbre[]> {
+    return sansFiltreSuppression(() =>
+      this.construireArbre(this.prisma as unknown as Client, modele, identifiant, avecFilles),
+    );
+  }
+
+  /** Crée la demande et passe toutes ses lignes en attente de suppression. */
+  async demander(entree: NouvelleDemande) {
+    const motif = entree.motif?.trim();
+    if (!motif) throw new MotifObligatoireError();
+
+    try {
+      return await this.prisma.$transaction(
+        (tx) =>
+          sansFiltreSuppression(async () => {
+            const client = tx as Client;
+            const arbre = await this.construireArbre(
+              client,
+              entree.modele,
+              entree.identifiant,
+              entree.avecFilles,
+            );
+            const racine = arbre[0];
+            const demande = await client.demandeSuppression.create({
+              data: {
+                racineModele: racine.modele,
+                racineIdentifiant: racine.identifiant,
+                racineLibelle: racine.libelle,
+                avecFilles: entree.avecFilles,
+                motif,
+                demandeeParId: entree.demandeurId,
+                elements: {
+                  create: arbre.map(({ modele, identifiant, role, parent, libelle }) => ({
+                    modele,
+                    identifiant,
+                    role,
+                    parent,
+                    libelle,
+                  })),
+                },
+              },
+              include: { elements: true },
+            });
+            for (const element of arbre) {
+              await this.changerStatut(client, element, null, SuppressionStatut.EN_ATTENTE, () =>
+                new DejaEnDemandeError(element.type, element.libelle, null),
+              );
+            }
+            return demande;
+          }),
+        OPTIONS_TRANSACTION,
+      );
+    } catch (erreur) {
+      // Course entre deux demandes : l'index unique partiel tranche.
+      if (
+        erreur instanceof Prisma.PrismaClientKnownRequestError &&
+        erreur.code === 'P2002'
+      ) {
+        throw new DejaEnDemandeError(entree.modele, `${entree.modele} ${entree.identifiant}`, null);
+      }
+      throw erreur;
+    }
+  }
+
+  /** Supprime toutes les lignes de la demande. Le demandeur ne peut pas approuver. */
+  approuver(demandeId: number, acteurId: number, commentaire?: string) {
+    return this.decider(demandeId, acteurId, async (client, demande) => {
+      if (demande.demandeeParId === acteurId) {
+        throw new DecisionInterditeError(
+          'Vous ne pouvez pas approuver votre propre demande de suppression.',
+        );
+      }
+      const nouvelles = await this.nouvellesDependances(client, demande);
+      if (nouvelles.length > 0) {
+        throw new DemandePerimeeError(demandeId, nouvelles);
+      }
+      for (const element of demande.elements) {
+        await this.detacher(client, element.modele, element.identifiant);
+        await this.changerStatut(
+          client,
+          element,
+          SuppressionStatut.EN_ATTENTE,
+          SuppressionStatut.REJETE,
+          () => new DemandePerimeeError(demandeId, [element.libelle]),
+        );
+      }
+      return { statut: StatutDemandeSuppression.APPROUVEE, commentaire };
+    });
+  }
+
+  /** Refuse la demande : toutes ses lignes redeviennent actives. */
+  rejeter(demandeId: number, acteurId: number, commentaire?: string) {
+    return this.decider(demandeId, acteurId, async (client, demande) => {
+      if (demande.demandeeParId === acteurId) {
+        throw new DecisionInterditeError(
+          'Annulez votre propre demande au lieu de la rejeter.',
+        );
+      }
+      await this.reactiver(client, demande);
+      return { statut: StatutDemandeSuppression.REJETEE, commentaire };
+    });
+  }
+
+  /** Retire la demande : réservé à son auteur. */
+  annuler(demandeId: number, acteurId: number) {
+    return this.decider(demandeId, acteurId, async (client, demande) => {
+      if (demande.demandeeParId !== acteurId) {
+        throw new DecisionInterditeError(
+          'Seul l’auteur de la demande peut l’annuler.',
+        );
+      }
+      await this.reactiver(client, demande);
+      return { statut: StatutDemandeSuppression.ANNULEE };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+
+  /** Charge la demande en attente, applique `regle`, puis clôt la demande. */
+  private async decider(
+    demandeId: number,
+    acteurId: number,
+    regle: (
+      client: Client,
+      demande: DemandeChargee,
+    ) => Promise<{ statut: StatutDemandeSuppression; commentaire?: string }>,
+  ) {
+    return this.prisma.$transaction(
+      (tx) =>
+        sansFiltreSuppression(async () => {
+          const client = tx as Client;
+          const demande = (await client.demandeSuppression.findUnique({
+            where: { id: demandeId },
+            include: { elements: { where: { active: true } } },
+          })) as DemandeChargee | null;
+          if (!demande) throw new DemandeIntrouvableError(demandeId);
+          if (demande.statut !== StatutDemandeSuppression.EN_ATTENTE) {
+            throw new DemandeDejaTraiteeError(demandeId, demande.statut);
+          }
+
+          const { statut, commentaire } = await regle(client, demande);
+
+          await client.elementDemandeSuppression.updateMany({
+            where: { demandeId },
+            data: { active: false },
+          });
+          const { count } = await client.demandeSuppression.updateMany({
+            where: { id: demandeId, statut: StatutDemandeSuppression.EN_ATTENTE },
+            data: {
+              statut,
+              decideeParId: acteurId,
+              decideeLe: new Date(),
+              commentaireDecision: commentaire?.trim() || null,
+            },
+          });
+          if (count !== 1) throw new DemandeDejaTraiteeError(demandeId, statut);
+          return client.demandeSuppression.findUniqueOrThrow({
+            where: { id: demandeId },
+            include: { elements: true },
+          });
+        }),
+      OPTIONS_TRANSACTION,
+    );
+  }
+
+  private async reactiver(client: Client, demande: DemandeChargee) {
+    for (const element of demande.elements) {
+      await this.changerStatut(
+        client,
+        element,
+        SuppressionStatut.EN_ATTENTE,
+        null,
+        () => new DemandePerimeeError(demande.id, [element.libelle]),
+      );
+    }
+  }
+
+  /**
+   * Parcourt la racine, ses regroupements et (si demandé) ses filles. Les
+   * lignes déjà supprimées sont ignorées ; une ligne déjà en demande bloque.
+   */
+  private async construireArbre(
+    client: Client,
+    modele: ModeleSuppression,
+    identifiant: string,
+    avecFilles: boolean,
+  ): Promise<ElementArbre[]> {
+    const racine = await this.charger(client, modele, cleDe(modele, identifiant));
+    if (!racine || racine.suppressionStatut === SuppressionStatut.REJETE) {
+      throw new LigneIntrouvableError(GRAPHE_SUPPRESSION[modele].type, identifiant);
+    }
+
+    const elements = new Map<string, ElementArbre>();
+    const bloquantes: { modele: string; type: string; libelle: string }[] = [];
+
+    const ajouter = async (
+      ligne: Ligne,
+      modeleLigne: ModeleSuppression,
+      role: RoleElementSuppression,
+      parent: string | null,
+    ): Promise<void> => {
+      const definition = GRAPHE_SUPPRESSION[modeleLigne];
+      const id = String(ligne[definition.cle]);
+      const cle = cleElement(modeleLigne, id);
+      if (elements.has(cle)) return;
+
+      const element: ElementArbre = {
+        modele: modeleLigne,
+        identifiant: id,
+        role,
+        parent,
+        type: definition.type,
+        libelle: definition.libelle(ligne).slice(0, 255),
+      };
+      if (ligne.suppressionStatut === SuppressionStatut.EN_ATTENTE) {
+        throw new DejaEnDemandeError(
+          definition.type,
+          `${definition.type} « ${element.libelle} »`,
+          await this.demandeActiveDe(client, modeleLigne, id),
+        );
+      }
+      elements.set(cle, element);
+
+      for (const lien of definition.regroupements ?? []) {
+        for (const lie of await this.lies(client, lien, ligne)) {
+          await ajouter(lie, lien.modele, RoleElementSuppression.REGROUPEMENT, cle);
+        }
+      }
+      for (const lien of definition.filles ?? []) {
+        for (const lie of await this.lies(client, lien, ligne)) {
+          if (avecFilles) {
+            await ajouter(lie, lien.modele, RoleElementSuppression.FILLE, cle);
+          } else {
+            const fille = GRAPHE_SUPPRESSION[lien.modele];
+            bloquantes.push({
+              modele: lien.modele,
+              type: fille.type,
+              libelle: fille.libelle(lie),
+            });
+          }
+        }
+      }
+    };
+
+    await ajouter(racine, modele, RoleElementSuppression.RACINE, null);
+    if (bloquantes.length > 0) {
+      throw new FillesActivesError(GRAPHE_SUPPRESSION[modele].type, bloquantes);
+    }
+    return [...elements.values()];
+  }
+
+  /** Lignes liées non supprimées (actives ou en attente). */
+  private lies(client: Client, lien: Lien, ligne: Ligne): Promise<Ligne[]> {
+    return delegue(client, lien.modele).findMany({
+      where: {
+        AND: [
+          lien.ou(ligne),
+          // `<> 'rejete'` exclurait aussi les NULL (lignes actives).
+          {
+            OR: [
+              { suppressionStatut: null },
+              { suppressionStatut: SuppressionStatut.EN_ATTENTE },
+            ],
+          },
+        ],
+      },
+      include: GRAPHE_SUPPRESSION[lien.modele].include,
+    });
+  }
+
+  private charger(
+    client: Client,
+    modele: ModeleSuppression,
+    ou: Record<string, unknown>,
+  ): Promise<Ligne | null> {
+    return delegue(client, modele).findFirst({
+      where: ou,
+      include: GRAPHE_SUPPRESSION[modele].include,
+    });
+  }
+
+  private async demandeActiveDe(
+    client: Client,
+    modele: string,
+    identifiant: string,
+  ): Promise<number | null> {
+    const element = await client.elementDemandeSuppression.findFirst({
+      where: { modele, identifiant, active: true },
+      select: { demandeId: true },
+    });
+    return element?.demandeId ?? null;
+  }
+
+  /** Passe une ligne d'un statut à l'autre ; échoue si elle a changé entre-temps. */
+  private async changerStatut(
+    client: Client,
+    element: { modele: string; identifiant: string },
+    avant: SuppressionStatut | null,
+    apres: SuppressionStatut | null,
+    erreur: () => Error,
+  ): Promise<void> {
+    const modele = element.modele as ModeleSuppression;
+    const { count } = await delegue(client, modele).updateMany({
+      where: { ...cleDe(modele, element.identifiant), suppressionStatut: avant },
+      data: { suppressionStatut: apres },
+    });
+    if (count !== 1) throw erreur();
+  }
+
+  /** Remet à NULL les références facultatives vers la ligne supprimée. */
+  private async detacher(client: Client, modele: string, identifiant: string) {
+    const definition = GRAPHE_SUPPRESSION[modele as ModeleSuppression];
+    if (!definition.detachements?.length) return;
+    const ligne = await this.charger(
+      client,
+      modele as ModeleSuppression,
+      cleDe(modele as ModeleSuppression, identifiant),
+    );
+    if (!ligne) return;
+    for (const detachement of definition.detachements) {
+      await delegue(client, detachement.modele).updateMany({
+        where: { [detachement.champ]: detachement.valeur(ligne) },
+        data: { [detachement.champ]: null },
+      });
+    }
+  }
+
+  /**
+   * Lignes dépendantes actives apparues depuis la demande : l'approbation les
+   * laisserait orphelines.
+   */
+  private async nouvellesDependances(
+    client: Client,
+    demande: DemandeChargee,
+  ): Promise<string[]> {
+    const connues = new Set(
+      demande.elements.map((e) => cleElement(e.modele, e.identifiant)),
+    );
+    const nouvelles: string[] = [];
+    for (const element of demande.elements) {
+      const modele = element.modele as ModeleSuppression;
+      const definition = GRAPHE_SUPPRESSION[modele];
+      const ligne = await this.charger(client, modele, cleDe(modele, element.identifiant));
+      if (!ligne) continue;
+      for (const lien of [...(definition.regroupements ?? []), ...(definition.filles ?? [])]) {
+        const actives = await delegue(client, lien.modele).findMany({
+          where: { AND: [lien.ou(ligne), { suppressionStatut: null }] },
+          include: GRAPHE_SUPPRESSION[lien.modele].include,
+        });
+        for (const active of actives) {
+          const fille = GRAPHE_SUPPRESSION[lien.modele];
+          const id = String(active[fille.cle]);
+          if (!connues.has(cleElement(lien.modele, id))) {
+            nouvelles.push(`${fille.type} « ${fille.libelle(active)} »`);
+          }
+        }
+      }
+    }
+    return nouvelles;
+  }
+}
+
+type DemandeChargee = {
+  id: number;
+  statut: StatutDemandeSuppression;
+  demandeeParId: number;
+  avecFilles: boolean;
+  elements: {
+    modele: string;
+    identifiant: string;
+    libelle: string;
+  }[];
+};

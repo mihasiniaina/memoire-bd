@@ -18,6 +18,16 @@ export interface SoftDeleteConfig {
 export const deletionValidationContext = new AsyncLocalStorage<boolean>();
 const internalQueryContext = new AsyncLocalStorage<boolean>();
 
+/**
+ * Runs `fn` with the soft-delete filters and guards switched off, so the
+ * deletion-request engine can read and move rows whatever their status.
+ * `fn` must await its queries itself: Prisma promises are lazy and would
+ * otherwise start outside this context.
+ */
+export function sansFiltreSuppression<T>(fn: () => Promise<T>): Promise<T> {
+  return internalQueryContext.run(true, fn);
+}
+
 const SOFT_DELETE_FIELD = 'suppressionStatut';
 
 const modelsWithSoftDelete = Object.values(Prisma.ModelName).filter((name) => {
