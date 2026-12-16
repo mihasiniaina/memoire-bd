@@ -1,0 +1,90 @@
+/// Mode de résolution des destinataires d'une notification.
+enum CategorieNotification {
+  /// Destinataires nommés par le service (demandeur d'une suppression, d'une attestation…).
+  CIBLEE     @map("ciblee")
+  /// Tous les utilisateurs actifs qui détiennent `permissionCible`, par rôle direct ou par groupe.
+  PERMISSION @map("permission")
+
+  @@map("categorie_notification")
+  @@schema("notification")
+}
+
+/// Nature de l'action notifiée : pilote l'icône et le style côté frontend.
+enum ActionNotification {
+  CREATION              @map("creation")
+  MODIFICATION          @map("modification")
+  DEMANDE_SUPPRESSION   @map("demande_suppression")
+  SUPPRESSION_APPROUVEE @map("suppression_approuvee")
+  SUPPRESSION_REJETEE   @map("suppression_rejetee")
+  SUPPRESSION_ANNULEE   @map("suppression_annulee")
+  DEMANDE_ATTESTATION   @map("demande_attestation")
+  DECISION_ATTESTATION  @map("decision_attestation")
+
+  @@map("action_notification")
+  @@schema("notification")
+}
+
+enum StatutNotification {
+  NON_LUE @map("non_lue")
+  LUE     @map("lue")
+
+  @@map("statut_notification")
+  @@schema("notification")
+}
+
+/// Un événement métier notifié, écrit dans la transaction de l'action HTTP.
+/// Sert aussi d'outbox : le relais publie vers RabbitMQ les lignes dont
+/// `publieeLe` est nul, puis la renseigne.
+model Notification {
+  id              BigInt                @id @default(autoincrement())
+  /// Clé du registre des notifications (gabarit, ciblage, règle cliquable).
+  type            String                @db.VarChar(100)
+  action          ActionNotification
+  categorie       CategorieNotification
+  /// Code de permission ciblé quand `categorie` vaut PERMISSION, nul sinon.
+  permissionCible String?               @map("permission_cible") @db.VarChar(150)
+  /// Entité concernée : le frontend en déduit la page à ouvrir et le cache à invalider.
+  ressourceType   String                @map("ressource_type") @db.VarChar(63)
+  /// Identifiant de la ligne concernée, mise en avant à l'ouverture (`?focus=`).
+  ressourceId     String?               @map("ressource_id") @db.VarChar(255)
+  /// Faux quand la ressource n'existe plus (suppression approuvée).
+  cliquable       Boolean
+  /// Texte rendu à la création depuis le gabarit du registre : reste lisible
+  /// même si la ressource est supprimée ensuite.
+  titre           String                @db.VarChar(255)
+  message         String
+  /// Contexte figé au moment de l'action (libellé, champs modifiés, motif…).
+  payload         Json                  @default("{}")
+  acteurId        Int?                  @map("acteur_id")
+  acteur          Utilisateur?          @relation("Notification_acteur", fields: [acteurId], references: [id], onDelete: SetNull)
+  creeeLe         DateTime              @default(now()) @map("creee_le") @db.Timestamptz(6)
+  /// Date de publication sur le broker ; nulle tant que le relais ne l'a pas envoyée.
+  publieeLe       DateTime?             @map("publiee_le") @db.Timestamptz(6)
+  tentatives      Int                   @default(0)
+
+  destinataires NotificationDestinataire[]
+
+  @@index([publieeLe, id])
+  @@index([creeeLe])
+  @@map("notifications")
+  @@schema("notification")
+}
+
+/// Statut de lecture d'une notification pour un utilisateur.
+model NotificationDestinataire {
+  id             BigInt             @id @default(autoincrement())
+  notificationId BigInt             @map("notification_id")
+  notification   Notification       @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  utilisateurId  Int                @map("utilisateur_id")
+  utilisateur    Utilisateur        @relation("NotificationDestinataire_utilisateur", fields: [utilisateurId], references: [id], onDelete: Cascade)
+  statut         StatutNotification @default(NON_LUE)
+  lueLe          DateTime?          @map("lue_le") @db.Timestamptz(6)
+  /// Copie de `Notification.creeeLe` : tri, pagination et purge sans jointure.
+  creeeLe        DateTime           @default(now()) @map("creee_le") @db.Timestamptz(6)
+
+  @@unique([notificationId, utilisateurId])
+  @@index([utilisateurId, statut, creeeLe])
+  @@index([statut, creeeLe])
+  @@map("notification_destinataires")
+  @@schema("notification")
+}
