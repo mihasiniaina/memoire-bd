@@ -8,7 +8,6 @@ import type {
   UpdateService,
 } from '../types/service.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
-import { SuppressionStatut } from '../../../generated/prisma/enums.js';
 
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadService'] })
@@ -29,14 +28,6 @@ export class ServiceRepository {
 
   async findAll(tx?: DbClient): Promise<ReadService[]> {
     const services = await this.client(tx).service.findMany({
-      orderBy: [{ codeDirection: 'asc' }, { nom: 'asc' }],
-    });
-    return services.map((service) => this.toReadService(service));
-  }
-
-  async findDeletionRequests(tx?: DbClient): Promise<ReadService[]> {
-    const services = await this.client(tx).service.findMany({
-      where: { suppressionStatut: SuppressionStatut.EN_ATTENTE },
       orderBy: [{ codeDirection: 'asc' }, { nom: 'asc' }],
     });
     return services.map((service) => this.toReadService(service));

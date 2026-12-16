@@ -38,7 +38,7 @@ export class DeletionValidationRequiredError extends SoftDeleteError {
   constructor(model: string) {
     super(
       model,
-      `The deletion status of "${model}" can only be set through explicit validation.`,
+      `The deletion status of "${model}" is managed by deletion requests only (/deletion-requests).`,
     );
   }
 }

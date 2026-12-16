@@ -15,10 +15,6 @@ export class ReadProviderUseCase {
     return this.providerRepository.findAll();
   }
 
-  async findDeletionRequests(): Promise<ReadProvider[]> {
-    return this.providerRepository.findDeletionRequests();
-  }
-
   async findByFilter(filter: FilterProvider): Promise<ReadProvider[]> {
     return this.providerRepository.findByFilter(filter);
   }

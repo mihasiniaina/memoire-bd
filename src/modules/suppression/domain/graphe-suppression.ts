@@ -55,6 +55,8 @@ export interface DefinitionModele {
   regroupements?: Lien[];
   filles?: Lien[];
   detachements?: Detachement[];
+  /** Fichiers stockés à effacer une fois la suppression approuvée. */
+  fichiers?: (ligne: Ligne) => (string | null | undefined)[];
 }
 
 const nomComplet = (personne?: Ligne | null): string =>
@@ -82,6 +84,7 @@ export const GRAPHE_SUPPRESSION: Readonly<
     cleNumerique: true,
     include: avecPersonne,
     libelle: (l) => `${nomComplet(l.personne)} (matricule ${l.matricule})`,
+    fichiers: (l) => [l.carteProfessionnellePath],
     regroupements: [{ modele: 'personne', ou: (l) => ({ id: l.id }) }],
     filles: [
       {
@@ -101,6 +104,7 @@ export const GRAPHE_SUPPRESSION: Readonly<
     cleNumerique: true,
     include: avecPersonne,
     libelle: (l) => nomComplet(l.personne) || `Membre ${l.id}`,
+    fichiers: (l) => [l.carteSocialePath],
   },
   conjoint: {
     type: 'Conjoint',
@@ -141,6 +145,7 @@ export const GRAPHE_SUPPRESSION: Readonly<
     cle: 'id',
     cleNumerique: true,
     libelle: (l) => `Attestation n° ${l.id} — ${l.naturePrestation}`,
+    fichiers: (l) => [l.attestationPath],
   },
   categorieAgent: {
     type: 'Catégorie d’agent',
@@ -204,6 +209,7 @@ export const GRAPHE_SUPPRESSION: Readonly<
     cle: 'id',
     cleNumerique: true,
     libelle: (l) => String(l.nom),
+    fichiers: (l) => [l.conventionPath],
     filles: [{ modele: 'attestation', ou: (l) => ({ prestataireID: l.id }) }],
   },
   lieu: {
@@ -255,9 +261,17 @@ export const REFERENCES_PARENTES: Readonly<
 > = {
   agent: [
     { champ: 'id', parent: 'personne', cleParent: 'id' },
-    { champ: 'structureID', parent: 'structureOrganisationnelle', cleParent: 'id' },
+    {
+      champ: 'structureID',
+      parent: 'structureOrganisationnelle',
+      cleParent: 'id',
+    },
     { champ: 'serviceID', parent: 'service', cleParent: 'codeService' },
-    { champ: 'categorieID', parent: 'categorieAgent', cleParent: 'codeCategory' },
+    {
+      champ: 'categorieID',
+      parent: 'categorieAgent',
+      cleParent: 'codeCategory',
+    },
   ],
   familleAgent: [
     { champ: 'id', parent: 'personne', cleParent: 'id' },
@@ -270,13 +284,57 @@ export const REFERENCES_PARENTES: Readonly<
     { champ: 'prestataireID', parent: 'prestataire', cleParent: 'id' },
     { champ: 'idpBeneficiaire', parent: 'beneficiaire', cleParent: 'idp' },
   ],
-  agence: [{ champ: 'codeAgence', parent: 'structureOrganisationnelle', cleParent: 'id' }],
-  direction: [
-    { champ: 'codeDirection', parent: 'structureOrganisationnelle', cleParent: 'id' },
+  agence: [
+    {
+      champ: 'codeAgence',
+      parent: 'structureOrganisationnelle',
+      cleParent: 'id',
+    },
   ],
-  service: [{ champ: 'codeDirection', parent: 'direction', cleParent: 'codeDirection' }],
+  direction: [
+    {
+      champ: 'codeDirection',
+      parent: 'structureOrganisationnelle',
+      cleParent: 'id',
+    },
+  ],
+  service: [
+    { champ: 'codeDirection', parent: 'direction', cleParent: 'codeDirection' },
+  ],
   prestataire: [
     { champ: 'lieuID', parent: 'lieu', cleParent: 'id' },
     { champ: 'categorieID', parent: 'categoriePrestataire', cleParent: 'id' },
   ],
 };
+
+/**
+ * Éléments qu'une demande peut viser, avec l'identifiant qu'en connaît
+ * l'interface (ex. le matricule d'un agent). Les tables de regroupement et le
+ * bénéficiaire ne sont jamais des racines.
+ */
+export const RACINES_SUPPRESSION = {
+  agent: { modele: 'agent', champ: 'matricule', numerique: true },
+  conjoint: { modele: 'conjoint', champ: 'id', numerique: true },
+  enfant: { modele: 'enfant', champ: 'id', numerique: true },
+  attestation: { modele: 'attestation', champ: 'id', numerique: true },
+  prestataire: { modele: 'prestataire', champ: 'id', numerique: true },
+  lieu: { modele: 'lieu', champ: 'id', numerique: true },
+  categoriePrestataire: {
+    modele: 'categoriePrestataire',
+    champ: 'id',
+    numerique: true,
+  },
+  categorieAgent: { modele: 'categorieAgent', champ: 'id', numerique: true },
+  agence: { modele: 'agence', champ: 'codeAgence', numerique: false },
+  direction: { modele: 'direction', champ: 'codeDirection', numerique: false },
+  service: { modele: 'service', champ: 'codeService', numerique: false },
+} as const satisfies Record<
+  string,
+  { modele: ModeleSuppression; champ: string; numerique: boolean }
+>;
+
+export type RacineSuppression = keyof typeof RACINES_SUPPRESSION;
+
+export const RESSOURCES_RACINES = Object.keys(
+  RACINES_SUPPRESSION,
+) as RacineSuppression[];

@@ -10,10 +10,6 @@ export class ReadLieuUseCase {
     return this.lieuRepository.findAll();
   }
 
-  async findDeletionRequests(): Promise<ReadLieu[]> {
-    return this.lieuRepository.findDeletionRequests();
-  }
-
   async findById(id: number): Promise<ReadLieu> {
     return this.lieuRepository.findById(id);
   }

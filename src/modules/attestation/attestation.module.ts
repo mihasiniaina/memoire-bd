@@ -9,7 +9,6 @@ import { ProviderModule } from '../provider/provider.module.js';
 import { AttestationController } from './attestation.controller.js';
 import { AttestationRepository } from './repositories/attestation.repository.js';
 import { AttestationPdfService } from './services/attesatation-pdf.service.js';
-import { DeleteAttestationUseCase } from './use-cases/attestation.delete.js';
 import { ReadAttestationUseCase } from './use-cases/attestation.read.js';
 import { ReviewAttestationUseCase } from './use-cases/attestation.review.js';
 import { SaveAttestationUseCase } from './use-cases/attestation.save.js';
@@ -32,7 +31,6 @@ import { PreviewAttestation } from './use-cases/attestation.preview.js';
     AttestationPdfService,
     SaveAttestationUseCase,
     ReadAttestationUseCase,
-    DeleteAttestationUseCase,
     ReviewAttestationUseCase,
     UpdateAttestationUseCase,
     PreviewAttestation,

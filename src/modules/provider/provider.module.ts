@@ -7,8 +7,6 @@ import { UpdateProviderUseCase } from './use-cases/provider.update.js';
 import { ReadProviderUseCase } from './use-cases/provider.read.js';
 import { StorageModule } from '../../infrastructure/storage/storage.module.js';
 import { UpdateProviderConventionUseCase } from './use-cases/provider-convention.update.js';
-import { ProviderTreeDeletionUseCase } from './use-cases/provider-tree.delete.js';
-import { ProviderDeletionRepository } from './repositories/provider-deletion.repository.js';
 
 @Module({
   imports: [PrismaModule, StorageModule],
@@ -19,9 +17,7 @@ import { ProviderDeletionRepository } from './repositories/provider-deletion.rep
     UpdateProviderUseCase,
     ReadProviderUseCase,
     UpdateProviderConventionUseCase,
-    ProviderTreeDeletionUseCase,
-    ProviderDeletionRepository,
   ],
-  exports: [ProviderRepository, ProviderTreeDeletionUseCase],
+  exports: [ProviderRepository],
 })
 export class ProviderModule {}

@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -11,7 +10,6 @@ import {
   Post,
   StreamableFile,
 } from '@nestjs/common';
-import { DeleteAttestationUseCase } from './use-cases/attestation.delete.js';
 import { ReadAttestationUseCase } from './use-cases/attestation.read.js';
 import { ReviewAttestationUseCase } from './use-cases/attestation.review.js';
 import { SaveAttestationUseCase } from './use-cases/attestation.save.js';
@@ -31,7 +29,6 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 @Controller('attestations')
 export class AttestationController {
   constructor(
-    private readonly attestationDeleteUseCase: DeleteAttestationUseCase,
     private readonly attestationReadUseCase: ReadAttestationUseCase,
     private readonly attestationReviewUseCase: ReviewAttestationUseCase,
     private readonly attestationSaveUseCase: SaveAttestationUseCase,
@@ -82,14 +79,6 @@ export class AttestationController {
     @Param('id', ParseIntPipe) id: number,
   ): Promise<AttestationResponseDto> {
     return this.attestationReviewUseCase.reject(id);
-  }
-
-  @Delete(':id')
-  @ActionMetier('Suppression d’une attestation de prise en charge')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Attestation supprimée.' })
-  async delete(@Param('id', ParseIntPipe) id: number) {
-    await this.attestationDeleteUseCase.execute(id);
   }
 
   @Get('/')

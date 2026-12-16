@@ -7,7 +7,6 @@ import {
   Param,
   Patch,
   Post,
-  Delete,
 } from '@nestjs/common';
 import { CreateAgenceUseCase } from './use-cases/agence.save.js';
 import { UpdateAgenceUseCase } from './use-cases/agence.update.js';
@@ -28,7 +27,6 @@ import {
   UpdateServiceCodeDirectionDto,
   UpdateServiceNomDto,
 } from './dtos/service.dto.js';
-import { DeleteOrganizationalStructureUseCase } from './use-cases/structure.delete.js';
 import {
   ApiCreatedResponse,
   ApiNoContentResponse,
@@ -54,94 +52,7 @@ export class StructureOrganisationnelleController {
     private readonly createServiceUseCase: CreateServiceUseCase,
     private readonly updateServiceUseCase: UpdateServiceUseCase,
     private readonly readServiceUseCase: ReadServiceUseCase,
-    private readonly deleteStructureUseCase: DeleteOrganizationalStructureUseCase,
   ) {}
-
-  @Delete('agencies/:code-agence')
-  @ActionMetier('Demande de suppression d’une agence')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestAgencyDeletion(@Param('code-agence') id: string): Promise<void> {
-    await this.deleteStructureUseCase.request('agence', id);
-  }
-
-  @Post('agencies/:code-agence/deletion-validation')
-  @ActionMetier('Validation de la suppression d’une agence')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateAgencyDeletion(
-    @Param('code-agence') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.validate('agence', id);
-  }
-
-  @Post('agencies/:code-agence/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’une agence')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectAgencyDeletion(@Param('code-agence') id: string): Promise<void> {
-    await this.deleteStructureUseCase.reject('agence', id);
-  }
-
-  @Delete('directions/:code-direction')
-  @ActionMetier('Demande de suppression d’une direction')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestDirectionDeletion(
-    @Param('code-direction') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.request('direction', id);
-  }
-
-  @Post('directions/:code-direction/deletion-validation')
-  @ActionMetier('Validation de la suppression d’une direction')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateDirectionDeletion(
-    @Param('code-direction') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.validate('direction', id);
-  }
-
-  @Post('directions/:code-direction/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’une direction')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectDirectionDeletion(
-    @Param('code-direction') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.reject('direction', id);
-  }
-
-  @Delete('services/:code-service')
-  @ActionMetier('Demande de suppression d’un service')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression enregistrée.' })
-  async requestServiceDeletion(
-    @Param('code-service') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.request('service', id);
-  }
-
-  @Post('services/:code-service/deletion-validation')
-  @ActionMetier('Validation de la suppression d’un service')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Suppression validée.' })
-  async validateServiceDeletion(
-    @Param('code-service') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.validate('service', id);
-  }
-
-  @Post('services/:code-service/deletion-rejection')
-  @ActionMetier('Refus de la suppression d’un service')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiNoContentResponse({ description: 'Demande de suppression rejetée.' })
-  async rejectServiceDeletion(
-    @Param('code-service') id: string,
-  ): Promise<void> {
-    await this.deleteStructureUseCase.reject('service', id);
-  }
 
   @Post('agencies')
   @ActionMetier('Création d’une agence')
@@ -155,12 +66,6 @@ export class StructureOrganisationnelleController {
   @ApiOkResponse({ type: AgenceResponseDto, isArray: true })
   async findAllAgencies(): Promise<AgenceResponseDto[]> {
     return this.readAllAgencesUseCase.findAll();
-  }
-
-  @Get('agencies/deletion-requests')
-  @ApiOkResponse({ type: AgenceResponseDto, isArray: true })
-  async findAgencyDeletionRequests(): Promise<AgenceResponseDto[]> {
-    return this.readAllAgencesUseCase.findDeletionRequests();
   }
 
   @Get('agencies/:code-agence')
@@ -198,14 +103,6 @@ export class StructureOrganisationnelleController {
   @ApiOkResponse({ type: DirectionAvecServicesResponseDto, isArray: true })
   async findAllDirections(): Promise<DirectionAvecServicesResponseDto[]> {
     return this.readAllDirectionsUseCase.findAll();
-  }
-
-  @Get('directions/deletion-requests')
-  @ApiOkResponse({ type: DirectionAvecServicesResponseDto, isArray: true })
-  async findDirectionDeletionRequests(): Promise<
-    DirectionAvecServicesResponseDto[]
-  > {
-    return this.readAllDirectionsUseCase.findDeletionRequests();
   }
 
   @Get('directions/:code-direction')
@@ -251,12 +148,6 @@ export class StructureOrganisationnelleController {
   @ApiOkResponse({ type: ServiceResponseDto, isArray: true })
   async findAllServices(): Promise<ServiceResponseDto[]> {
     return this.readServiceUseCase.findAll();
-  }
-
-  @Get('services/deletion-requests')
-  @ApiOkResponse({ type: ServiceResponseDto, isArray: true })
-  async findServiceDeletionRequests(): Promise<ServiceResponseDto[]> {
-    return this.readServiceUseCase.findDeletionRequests();
   }
 
   @Get('services/:code-service')

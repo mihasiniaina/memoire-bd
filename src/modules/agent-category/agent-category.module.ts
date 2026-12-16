@@ -6,7 +6,6 @@ import { AgentModule } from '../agent/agent.module.js';
 import { SaveAgentCategoryUseCase } from './use-cases/agent-category.save.js';
 import { UpdateAgentCategoryUseCase } from './use-cases/agent-category.update.js';
 import { ReadAgentCategoryUseCase } from './use-cases/agent-category.read.js';
-import { DeleteAgentCategoryUseCase } from './use-cases/agent-category.delete.js';
 import { StorageModule } from '../../infrastructure/storage/storage.module.js';
 
 @Module({
@@ -17,7 +16,6 @@ import { StorageModule } from '../../infrastructure/storage/storage.module.js';
     SaveAgentCategoryUseCase,
     UpdateAgentCategoryUseCase,
     ReadAgentCategoryUseCase,
-    DeleteAgentCategoryUseCase,
   ],
   exports: [AgentCategoryRepository],
 })

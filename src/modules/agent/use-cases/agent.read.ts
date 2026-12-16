@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AgentRepository } from '../repositories/agent.repository.js';
-import { AgentType, type ReadPersonneAgent } from '../types/agent.types.js';
+import { AgentType } from '../types/agent.types.js';
 import type {
   AgentUseCaseTypes,
   FilterOptions,
@@ -64,14 +64,9 @@ export class ReadAgentUseCase {
   }
 
   async findByMatricule(matricule: number): Promise<AgentUseCaseTypes> {
-    const agent = await this.agentRepository.findByMatriculeWithPersonne(
-      matricule,
-    );
+    const agent =
+      await this.agentRepository.findByMatriculeWithPersonne(matricule);
     return this.toUseCaseType(agent);
-  }
-
-  findDeletionRequests(): Promise<ReadPersonneAgent[]> {
-    return this.agentRepository.findDeletionRequests();
   }
 
   findByFilter(params: FilterOptions): Promise<AgentUseCaseTypes[]> {

@@ -7,7 +7,6 @@ import { AgentController } from './agent.controller.js';
 import { AgentRepository } from './repositories/agent.repository.js';
 import { SaveAgentUseCase } from './use-cases/agent.save.js';
 import { UpdateAgentUseCase } from './use-cases/agent.update.js';
-import { DeleteAgentUseCase } from './use-cases/agent.delete.js';
 import { ReadAgentUseCase } from './use-cases/agent.read.js';
 import { GetAgentCardUseCase } from './use-cases/agent.get-card.js';
 import { RetireAgentUseCase } from './use-cases/agent.retire.js';
@@ -26,7 +25,6 @@ import { OrganizationalStructureModule } from '../organizational-structure/organ
     AgentRepository,
     SaveAgentUseCase,
     UpdateAgentUseCase,
-    DeleteAgentUseCase,
     ReadAgentUseCase,
     GetAgentCardUseCase,
     RetireAgentUseCase,

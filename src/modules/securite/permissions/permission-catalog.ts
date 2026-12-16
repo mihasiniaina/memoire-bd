@@ -41,7 +41,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     code: 'utilisateurs.inviter',
     nom: 'Inviter un utilisateur',
     description:
-      "Créer un compte Keycloak et envoyer une invitation à un utilisateur.",
+      'Créer un compte Keycloak et envoyer une invitation à un utilisateur.',
     module: 'utilisateurs',
   },
   {
@@ -106,6 +106,20 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     description:
       'Consulter et exporter en PDF l’historique des actions effectuées sur les données métier.',
     module: 'journal',
+  },
+  {
+    code: 'suppression.demander',
+    nom: 'Demander une suppression',
+    description:
+      'Demander la suppression logique d’un élément et de ses éléments dépendants, et annuler ses propres demandes.',
+    module: 'suppression',
+  },
+  {
+    code: 'suppression.approuver',
+    nom: 'Approuver ou rejeter une suppression',
+    description:
+      'Approuver ou rejeter les demandes de suppression des autres utilisateurs.',
+    module: 'suppression',
   },
 ] as const;
 

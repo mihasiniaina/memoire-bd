@@ -13,7 +13,6 @@ import { SaveEnfantUseCase } from './use-cases/enfant.save.js';
 import { UpdateEnfantUseCase } from './use-cases/enfant.update.js';
 import { GetFamilleCardUseCase } from './use-cases/agent-family.get-card.js';
 import { ReadFamilleUseCase } from './use-cases/famille.read.js';
-import { AgentFamilyDeletionUseCase } from './use-cases/agent-family.delete.js';
 
 @Module({
   imports: [PersonneModule, BeneficiaryModule, PrismaModule, StorageModule],
@@ -28,7 +27,6 @@ import { AgentFamilyDeletionUseCase } from './use-cases/agent-family.delete.js';
     UpdateEnfantUseCase,
     ReadFamilleUseCase,
     GetFamilleCardUseCase,
-    AgentFamilyDeletionUseCase,
   ],
   exports: [ConjointRepository, EnfantRepository, FamilleAgentRepository],
 })

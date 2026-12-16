@@ -1,8 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
-import {SuppressionStatut } from '../../../generated/prisma/enums.js';
+import { SuppressionStatut } from '../../../generated/prisma/enums.js';
 import {
-  DeletionNotPendingError,
   DeletionValidationRequiredError,
   EntityPendingDeletionError,
   HardDeleteForbiddenError,
@@ -28,7 +27,6 @@ export interface SoftDeleteConfig {
   parents?: Readonly<Partial<Record<string, readonly SoftDeleteParentRef[]>>>;
 }
 
-export const deletionValidationContext = new AsyncLocalStorage<boolean>();
 const internalQueryContext = new AsyncLocalStorage<boolean>();
 
 /**
@@ -110,26 +108,6 @@ export function createSoftDeleteExtension(
 
   const raw = (model: string): any => (base as any)[delegateName(model)];
 
-  // A wildcard delete action that forwards unmanaged models through $parent
-  // re-enters this extension; install the hard-delete guard only where needed.
-  //
-  // These model-level guards only apply when the extended client is used
-  // directly. PrismaService flattens it with `Object.assign`, which drops them,
-  // so the effective guard lives in `$allOperations` below.
-  const forbidHardDelete = async function (this: any) {
-    const ctx = Prisma.getExtensionContext(this) as any;
-    throwHardDeleteForbidden(ctx.$name);
-  };
-  const hardDeleteModelExtensions: Record<string, any> = Object.fromEntries(
-    [...models].map((model) => [
-      model,
-      {
-        delete: forbidHardDelete,
-        deleteMany: forbidHardDelete,
-      },
-    ]),
-  );
-
   /** Active deletion request holding the given row, if any. */
   async function pendingRequestOf(
     model: string,
@@ -162,7 +140,9 @@ export function createSoftDeleteExtension(
     if (!where) return;
     await internalQueryContext.run(true, async () => {
       const pending = await raw(model).findFirst({
-        where: { AND: [where, { suppressionStatut: SuppressionStatut.EN_ATTENTE }] },
+        where: {
+          AND: [where, { suppressionStatut: SuppressionStatut.EN_ATTENTE }],
+        },
       });
       if (pending) {
         throw new EntityPendingDeletionError(
@@ -209,110 +189,15 @@ export function createSoftDeleteExtension(
     });
   }
 
+  /** The deletion status is written only by the deletion request engine. */
   function guardStatus(model: string, data: any) {
-    if (!data) return;
-    const value = data.suppressionStatut;
-    const next = value && typeof value === 'object' ? value.set : value;
-    if (
-      next === SuppressionStatut.REJETE &&
-      !deletionValidationContext.getStore()
-    ) {
+    if (data && SOFT_DELETE_FIELD in data) {
       throw new DeletionValidationRequiredError(model);
     }
   }
 
   return base.$extends({
     name: 'soft-delete',
-
-    model: {
-      $allModels: {
-        /** Marks only currently active records as pending deletion. */
-        async requestDeletion(this: any, where: Record<string, any>) {
-          const ctx = Prisma.getExtensionContext(this) as any;
-          const model: string = ctx.$name;
-
-          if (!models.has(model)) {
-            throw new Error(
-              `requestDeletion is unavailable: ${model} has no ${SOFT_DELETE_FIELD} field`,
-            );
-          }
-          if (!where || Object.keys(where).length === 0) {
-            throw new Error('requestDeletion requires a where condition');
-          }
-
-          return ctx.updateMany({
-            where: {
-              AND: [where, { suppressionStatut: null }],
-            },
-            data: { suppressionStatut: SuppressionStatut.EN_ATTENTE },
-          });
-        },
-
-        /** Confirms a pending request and marks it rejected inside a validation context. */
-        async validateDeletion(this: any, where: Record<string, any>) {
-          const ctx = Prisma.getExtensionContext(this) as any;
-          const model: string = ctx.$name;
-
-          if (!models.has(model)) {
-            throw new Error(
-              `validateDeletion is unavailable: ${model} has no ${SOFT_DELETE_FIELD} field`,
-            );
-          }
-          if (!where || Object.keys(where).length === 0) {
-            throw new Error('validateDeletion requires a where condition');
-          }
-
-          const pending = await ctx.findFirst({
-            where: {
-              AND: [where, { suppressionStatut: SuppressionStatut.EN_ATTENTE }],
-            },
-            select: { suppressionStatut: true },
-          });
-
-          if (!pending) {
-            throw new DeletionNotPendingError(model);
-          }
-
-          return deletionValidationContext.run(true, async () => {
-            return await ctx.updateMany({
-              where: {
-                AND: [
-                  where,
-                  { suppressionStatut: SuppressionStatut.EN_ATTENTE },
-                ],
-              },
-              data: { suppressionStatut: SuppressionStatut.REJETE },
-            });
-          });
-        },
-
-        /**
-         * Refuses a pending deletion request. Only EN_ATTENTE records are
-         * reverted: a validated deletion (REJETE) cannot be restored here.
-         */
-        async rejectDeletion(this: any, where: Record<string, any>) {
-          const ctx = Prisma.getExtensionContext(this) as any;
-          const model: string = ctx.$name;
-
-          if (!models.has(model)) {
-            throw new Error(
-              `rejectDeletion is unavailable: ${model} has no ${SOFT_DELETE_FIELD} field`,
-            );
-          }
-          if (!where || Object.keys(where).length === 0) {
-            throw new Error('rejectDeletion requires a where condition');
-          }
-
-          return ctx.updateMany({
-            where: {
-              AND: [where, { suppressionStatut: SuppressionStatut.EN_ATTENTE }],
-            },
-            data: { suppressionStatut: null },
-          });
-        },
-      },
-      ...hardDeleteModelExtensions,
-    },
 
     // ---------- filters and guards for other operations ----------
     query: {
@@ -371,7 +256,9 @@ export function createSoftDeleteExtension(
             await assertParentsAvailable(
               model,
               r,
-              BULK_WRITES.has(operation) || r === a.create ? undefined : a.where,
+              BULK_WRITES.has(operation) || r === a.create
+                ? undefined
+                : a.where,
             );
           }
 

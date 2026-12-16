@@ -8,9 +8,6 @@ import type {
   UpdatePartialAgentCategory,
 } from '../types/agent-category.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
-import { executeSoftDeletion } from '../../../infrastructure/prisma/soft-deletion.repository.js';
-import type { DeletionAction } from '../../../common/types/soft-deletion.types.js';
-import { SuppressionStatut } from '../../../generated/prisma/enums.js';
 
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadAgentCategory'] })
@@ -30,14 +27,6 @@ export class AgentCategoryRepository {
       orderBy: { codeCategory: 'asc' },
     });
     return categories.map((c) => this.toReadAgentCategory(c));
-  }
-
-  async findDeletionRequests(tx?: DbClient): Promise<ReadAgentCategory[]> {
-    const categories = await this.client(tx).categorieAgent.findMany({
-      where: { suppressionStatut: SuppressionStatut.EN_ATTENTE },
-      orderBy: { codeCategory: 'asc' },
-    });
-    return categories.map((category) => this.toReadAgentCategory(category));
   }
 
   async findById(id: number, tx?: DbClient): Promise<ReadAgentCategory> {
@@ -67,18 +56,6 @@ export class AgentCategoryRepository {
       data: { codeCategory: category.codeCategory ?? undefined },
     });
     return this.toReadAgentCategory(updated);
-  }
-
-  async updateDeletionStatus(
-    id: number,
-    action: DeletionAction,
-    tx?: DbClient,
-  ): Promise<void> {
-    await executeSoftDeletion(
-      tx ?? this.prisma,
-      [{ model: 'categorieAgent', where: { id } }],
-      action,
-    );
   }
 
   async findAgentMatricules(id: number, tx?: DbClient): Promise<number[]> {

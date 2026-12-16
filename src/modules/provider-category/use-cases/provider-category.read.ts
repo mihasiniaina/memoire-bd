@@ -12,10 +12,6 @@ export class ReadProviderCategoryUseCase {
     return this.providerCategoryRepository.findAll();
   }
 
-  async findDeletionRequests(): Promise<ReadProviderCategory[]> {
-    return this.providerCategoryRepository.findDeletionRequests();
-  }
-
   async findById(id: number): Promise<ReadProviderCategory> {
     return this.providerCategoryRepository.findById(id);
   }
