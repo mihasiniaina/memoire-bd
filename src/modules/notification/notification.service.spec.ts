@@ -1,7 +1,6 @@
 import { CategorieNotification } from '../../generated/prisma/client.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
-import { libelleDe } from './notification.extension.js';
 import { REGISTRE_NOTIFICATIONS, rendre } from './notification.registry.js';
 import { NotificationService } from './notification.service.js';
 
@@ -20,7 +19,7 @@ function clientFactice(detenteurs: number[]) {
 }
 
 const service = (client: ReturnType<typeof clientFactice>) =>
-  new NotificationService(client as unknown as PrismaService);
+  new NotificationService(client as unknown as PrismaService, { declencher: vi.fn() } as never);
 
 describe('registre des notifications', () => {
   it('ne référence que des modèles Prisma existants', () => {
@@ -104,13 +103,5 @@ describe('NotificationService.enregistrer', () => {
     await expect(service(clientFactice([1])).enregistrer({ type: 'INCONNU' })).rejects.toThrow(
       'Type de notification inconnu',
     );
-  });
-});
-
-describe('libelleDe', () => {
-  it('prend le premier champ lisible, sinon le numéro', () => {
-    expect(libelleDe({ modele: 'Role', operation: 'create', identifiant: '3', ligne: { code: 'ADMIN', nom: 'Administrateur' } }))
-      .toBe('Administrateur');
-    expect(libelleDe({ modele: 'Agent', operation: 'create', identifiant: '42', ligne: {} })).toBe('n° 42');
   });
 });

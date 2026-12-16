@@ -88,6 +88,12 @@ const validators = {
 
   TRANSACTION_MAX_WAIT: num({ default: 10000 }),
   TRANSACTION_TIMEOUT: num({ default: 10000 }),
+
+  RABBITMQ_URL: str({ default: 'amqp://fmcem:fmcem@localhost:5672' }),
+  /** Période du relais de secours de l'outbox des notifications. */
+  NOTIFICATION_RELAIS_INTERVALLE_MS: num({ default: 3000 }),
+  NOTIFICATION_RETENTION_LUES_JOURS: num({ default: 15 }),
+  NOTIFICATION_RETENTION_NON_LUES_JOURS: num({ default: 45 }),
 };
 
 /** Converts envalid failures to application-specific startup errors. */
