@@ -40,7 +40,8 @@ export interface ElementArbre {
 export interface NouvelleDemande {
   modele: ModeleSuppression;
   identifiant: string;
-  avecFilles: boolean;
+  /** Entraîner aussi les lignes filles ; vrai par défaut. */
+  avecFilles?: boolean;
   motif: string;
   demandeurId: number;
 }
@@ -78,7 +79,7 @@ export class DemandeSuppressionService {
   apercu(
     modele: ModeleSuppression,
     identifiant: string,
-    avecFilles: boolean,
+    avecFilles = true,
   ): Promise<ElementArbre[]> {
     return sansFiltreSuppression(() =>
       this.construireArbre(this.prisma as unknown as Client, modele, identifiant, avecFilles),
@@ -88,6 +89,7 @@ export class DemandeSuppressionService {
   /** Crée la demande et passe toutes ses lignes en attente de suppression. */
   async demander(entree: NouvelleDemande) {
     const motif = entree.motif?.trim();
+    const avecFilles = entree.avecFilles ?? true;
     if (!motif) throw new MotifObligatoireError();
 
     try {
@@ -99,7 +101,7 @@ export class DemandeSuppressionService {
               client,
               entree.modele,
               entree.identifiant,
-              entree.avecFilles,
+              avecFilles,
             );
             const racine = arbre[0];
             const demande = await client.demandeSuppression.create({
@@ -107,7 +109,7 @@ export class DemandeSuppressionService {
                 racineModele: racine.modele,
                 racineIdentifiant: racine.identifiant,
                 racineLibelle: racine.libelle,
-                avecFilles: entree.avecFilles,
+                avecFilles,
                 motif,
                 demandeeParId: entree.demandeurId,
                 elements: {

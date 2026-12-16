@@ -269,6 +269,18 @@ describe('demande', () => {
     ).rejects.toThrow(/elements_demande_suppression_ligne_active_key/);
   });
 
+  it('avec filles par défaut', async () => {
+    const { lieu } = await creerLieuAvecPrestataires(1);
+    const demande = await service.demander({
+      modele: 'lieu',
+      identifiant: String(lieu.id),
+      motif: 'Fermeture',
+      demandeurId: DEMANDEUR,
+    });
+    expect(demande.avecFilles).toBe(true);
+    expect(demande.elements.map((e) => e.role).sort()).toEqual(['FILLE', 'RACINE']);
+  });
+
   it('exige un motif', async () => {
     const lieu = await prisma.lieu.create({ data: { nom: 'Sans motif' } });
     await expect(
