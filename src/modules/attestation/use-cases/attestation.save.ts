@@ -19,6 +19,7 @@ import type { CreateAttestationUseCaseType } from '../types/attestation.use-case
 import { AttestationPdfService } from '../services/attesatation-pdf.service.js';
 import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { AttestationRepository } from '../repositories/attestation.repository.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 @Injectable()
 export class SaveAttestationUseCase {
@@ -31,6 +32,7 @@ export class SaveAttestationUseCase {
     private readonly lieuRepository: LocationRepository,
     private readonly attestationService: AttestationPdfService,
     private readonly attestationRepository: AttestationRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   async execute(input: CreateAttestationUseCaseType): Promise<void> {
@@ -107,6 +109,14 @@ export class SaveAttestationUseCase {
               tx,
             );
             const attestatonRef = `${actualYear} - ${newAttestation.id}`;
+            await this.notifications.enregistrer(
+              {
+                type: 'ATTESTATION_DEMANDEE',
+                ressourceId: String(newAttestation.id),
+                libelle: `${attestatonRef} · ${beneficiary.nom} ${beneficiary.prenom}`,
+              },
+              tx,
+            );
             const attestionData: AttestationData = {
               reference: attestatonRef,
               image:
@@ -153,6 +163,14 @@ export class SaveAttestationUseCase {
               tx,
             );
             const attestatonRef = `${actualYear} - ${newAttestation.id}`;
+            await this.notifications.enregistrer(
+              {
+                type: 'ATTESTATION_DEMANDEE',
+                ressourceId: String(newAttestation.id),
+                libelle: `${attestatonRef} · ${beneficiary.nom} ${beneficiary.prenom}`,
+              },
+              tx,
+            );
             const attestionData: AttestationData = {
               reference: attestatonRef,
               image:
@@ -183,5 +201,6 @@ export class SaveAttestationUseCase {
         }
         throw error;
       });
+    this.notifications.publier();
   }
 }

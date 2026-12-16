@@ -6,6 +6,7 @@ import { StructureOrganisationnelleType } from '../types/structure-orga.types.js
 import type { CreateStructureOrganisationnelle } from '../types/structure-orga.types.js';
 import type { CreateAgence } from '../types/agence.types.js';
 import type { CreateAgenceUseCaseInput } from '../types/use-case.structure-orga.types.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 @Injectable()
 export class CreateAgenceUseCase {
@@ -13,6 +14,7 @@ export class CreateAgenceUseCase {
     private readonly prisma: PrismaService,
     private readonly structureRepository: StructureOrganisationnelleRepository,
     private readonly agenceRepository: AgenceRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   private splitInput(input: CreateAgenceUseCaseInput): {
@@ -38,6 +40,16 @@ export class CreateAgenceUseCase {
     await this.prisma.$transaction(async (tx) => {
       await this.structureRepository.create(structure, tx);
       await this.agenceRepository.create(agence, tx);
+      await this.notifications.enregistrer(
+        {
+          type: 'STRUCTURE_CREE',
+          ressourceId: input.codeAgence,
+          libelle: `Agence ${input.nomAgence}`,
+          payload: { niveau: 'agence' },
+        },
+        tx,
+      );
     });
+    this.notifications.publier();
   }
 }

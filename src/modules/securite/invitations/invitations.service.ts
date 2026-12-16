@@ -12,6 +12,7 @@ import { env } from '../../../common/settings/env.validator.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService } from '../../auth/keycloak/keycloak-admin.service.js';
 import type { InvitationResponseDto } from './dtos/invitation.dto.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 const ACTIONS_INVITATION = [
   'VERIFY_EMAIL',
@@ -43,6 +44,7 @@ export class InvitationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly keycloak: KeycloakAdminService,
+    private readonly notifications: NotificationService,
   ) {}
 
   /**
@@ -97,14 +99,18 @@ export class InvitationsService {
       );
     }
 
-    const reactualisee = await this.prisma.invitation.update({
-      where: { id },
-      data: {
-        statut: StatutInvitation.EN_ATTENTE,
-        expireLe: this.prochaineExpiration(),
-        derniereErreur: null,
-      },
-    });
+    const reactualisee = await this.notifications.executerEtNotifier(
+      (tx) =>
+        tx.invitation.update({
+          where: { id },
+          data: {
+            statut: StatutInvitation.EN_ATTENTE,
+            expireLe: this.prochaineExpiration(),
+            derniereErreur: null,
+          },
+        }),
+      (i) => ({ type: 'INVITATION_RENVOYEE', ressourceId: String(i.id), libelle: i.email }),
+    );
     const resultat = await this.tenterEnvoi(reactualisee);
     if (resultat.statut === StatutInvitation.ECHEC) {
       throw new BadGatewayException(
@@ -126,10 +132,14 @@ export class InvitationsService {
         'Une invitation acceptée ne peut pas être annulée.',
       );
     }
-    const annulee = await this.prisma.invitation.update({
-      where: { id },
-      data: { statut: StatutInvitation.ANNULEE },
-    });
+    const annulee = await this.notifications.executerEtNotifier(
+      (tx) =>
+        tx.invitation.update({
+          where: { id },
+          data: { statut: StatutInvitation.ANNULEE },
+        }),
+      (i) => ({ type: 'INVITATION_ANNULEE', ressourceId: String(i.id), libelle: i.email }),
+    );
     return this.versReponse(annulee);
   }
 

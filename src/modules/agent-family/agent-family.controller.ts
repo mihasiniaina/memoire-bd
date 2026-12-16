@@ -38,6 +38,7 @@ import { ApiProduces } from '@nestjs/swagger';
 import { GetFamilleCardUseCase } from './use-cases/agent-family.get-card.js';
 import { AgentFamilyResponseDto } from './dtos/agent-family-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('agent-families')
 export class AgentFamilyController {
@@ -52,6 +53,7 @@ export class AgentFamilyController {
   ) {}
 
   @Post('spouses')
+  @Notifier('FAMILLE_AGENT_CREE')
   @ActionMetier('Ajout d’un conjoint')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Conjoint créé.' })
@@ -81,6 +83,7 @@ export class AgentFamilyController {
   }
 
   @Patch('spouses/:id')
+  @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Modification d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Conjoint mis à jour.' })
@@ -95,6 +98,7 @@ export class AgentFamilyController {
   }
 
   @Patch('spouses/:id/card')
+  @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Mise à jour de la carte sociale d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Carte sociale mise à jour.' })
@@ -116,6 +120,7 @@ export class AgentFamilyController {
   }
 
   @Post('children')
+  @Notifier('FAMILLE_AGENT_CREE')
   @ActionMetier('Ajout d’un enfant')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Enfant créé.' })
@@ -145,6 +150,7 @@ export class AgentFamilyController {
   }
 
   @Patch('children/:id')
+  @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Modification d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Enfant mis à jour.' })
@@ -159,6 +165,7 @@ export class AgentFamilyController {
   }
 
   @Patch('children/:id/card')
+  @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Mise à jour de la carte sociale d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Carte sociale mise à jour.' })

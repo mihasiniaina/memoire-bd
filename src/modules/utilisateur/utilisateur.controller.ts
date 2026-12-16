@@ -47,6 +47,7 @@ import {
   UtilisateurResponseDto,
 } from './dtos/utilisateur.dto.js';
 import { UtilisateurService } from './utilisateur.service.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 const VALIDATION_PAYLOAD = new ValidationPipe({
   transform: true,
@@ -97,6 +98,7 @@ export class UtilisateurController {
   }
 
   @Post()
+  @Notifier('UTILISATEUR_CREE')
   @RequiertPermissions('utilisateurs.inviter')
   @ApiCreatedResponse({ type: UtilisateurReponseAvecMessageDto })
   @ApiOperation({
@@ -148,6 +150,7 @@ export class UtilisateurController {
   }
 
   @Patch(':id')
+  @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.modifier')
   @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
   @ApiOperation({
@@ -204,6 +207,7 @@ export class UtilisateurController {
   }
 
   @Put(':id/roles')
+  @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.roles.gerer')
   @ApiOkResponse({ type: UtilisateurResponseDto })
   @ApiOperation({ summary: 'Définir les rôles directs d’un utilisateur' })
@@ -215,6 +219,7 @@ export class UtilisateurController {
   }
 
   @Put(':id/groupes')
+  @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.groupes.gerer')
   @ApiOkResponse({ type: UtilisateurResponseDto })
   @ApiOperation({ summary: 'Définir les groupes d’un utilisateur' })
@@ -226,6 +231,7 @@ export class UtilisateurController {
   }
 
   @Post(':id/desactiver')
+  @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.supprimer')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
@@ -245,6 +251,7 @@ export class UtilisateurController {
   }
 
   @Post(':id/reactiver')
+  @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.modifier')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })

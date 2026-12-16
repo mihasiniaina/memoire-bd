@@ -121,6 +121,41 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
       'Approuver ou rejeter les demandes de suppression des autres utilisateurs.',
     module: 'suppression',
   },
+  {
+    code: 'notifications.personnel',
+    nom: 'Notifications : personnel',
+    description:
+      'Être notifié des ajouts et modifications d’agents et de familles d’agents.',
+    module: 'notification',
+  },
+  {
+    code: 'notifications.prise_en_charge',
+    nom: 'Notifications : prise en charge',
+    description:
+      'Être notifié des bénéficiaires et des demandes et modifications d’attestations.',
+    module: 'notification',
+  },
+  {
+    code: 'notifications.prestataires',
+    nom: 'Notifications : prestataires',
+    description:
+      'Être notifié des ajouts et modifications de prestataires.',
+    module: 'notification',
+  },
+  {
+    code: 'notifications.referentiels',
+    nom: 'Notifications : référentiels',
+    description:
+      'Être notifié des changements de catégories, structures et lieux.',
+    module: 'notification',
+  },
+  {
+    code: 'notifications.securite',
+    nom: 'Notifications : sécurité',
+    description:
+      'Être notifié des changements d’utilisateurs, de rôles et de groupes.',
+    module: 'notification',
+  },
 ] as const;
 
 export const ROLE_ADMIN = {

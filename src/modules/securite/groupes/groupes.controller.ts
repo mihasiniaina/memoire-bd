@@ -32,6 +32,7 @@ import {
   ModifierGroupeDto,
 } from './dtos/groupe.dto.js';
 import { GroupesService } from './groupes.service.js';
+import { Notifier } from '../../notification/notifier.decorator.js';
 
 @ApiTags('Sécurité - Groupes')
 @Controller('groupes')
@@ -58,6 +59,7 @@ export class GroupesController {
   }
 
   @Post()
+  @Notifier('GROUPE_CREE')
   @RequiertPermissions('groupes.creer')
   @ApiOperation({ summary: 'Créer un groupe métier' })
   @ApiCreatedResponse({ type: GroupeDetailResponseDto })
@@ -66,6 +68,7 @@ export class GroupesController {
   }
 
   @Patch(':id')
+  @Notifier('GROUPE_MODIFIE')
   @RequiertPermissions('groupes.modifier')
   @ApiOperation({ summary: 'Modifier un groupe métier' })
   @ApiOkResponse({ type: GroupeDetailResponseDto })
@@ -77,6 +80,7 @@ export class GroupesController {
   }
 
   @Put(':id/roles')
+  @Notifier('GROUPE_MODIFIE')
   @RequiertPermissions('groupes.roles.gerer')
   @ApiOperation({ summary: 'Définir les rôles portés par un groupe' })
   @ApiOkResponse({ type: GroupeDetailResponseDto })
@@ -88,6 +92,7 @@ export class GroupesController {
   }
 
   @Put(':id/membres')
+  @Notifier('GROUPE_MODIFIE')
   @RequiertPermissions('groupes.membres.gerer')
   @ApiOperation({ summary: 'Définir les membres d’un groupe' })
   @ApiOkResponse({ type: GroupeDetailResponseDto })
@@ -99,6 +104,7 @@ export class GroupesController {
   }
 
   @Delete(':id')
+  @Notifier('GROUPE_SUPPRIME')
   @RequiertPermissions('groupes.supprimer')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Supprimer un groupe vide' })

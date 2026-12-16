@@ -9,6 +9,8 @@ import { env } from '../../common/settings/env.validator.js';
 import { sansFiltreSuppression } from '../../infrastructure/prisma/extension/soft-delete.extension.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { FileStorageService } from '../../infrastructure/storage/file-storage.service.js';
+import { NotificationService } from '../notification/notification.service.js';
+import type { TypeNotification } from '../notification/notification.registry.js';
 import {
   cleDe,
   GRAPHE_SUPPRESSION,
@@ -85,6 +87,14 @@ export interface FiltreDemandes {
   taille: number;
 }
 
+const NOTIFICATION_DE_DECISION: Record<StatutDemandeSuppression, TypeNotification> = {
+  [StatutDemandeSuppression.APPROUVEE]: 'SUPPRESSION_APPROUVEE',
+  [StatutDemandeSuppression.REJETEE]: 'SUPPRESSION_REJETEE',
+  [StatutDemandeSuppression.ANNULEE]: 'SUPPRESSION_ANNULEE',
+  // Jamais produit par une décision.
+  [StatutDemandeSuppression.EN_ATTENTE]: 'SUPPRESSION_DEMANDEE',
+};
+
 @Injectable()
 export class DemandeSuppressionService {
   private readonly logger = new Logger(DemandeSuppressionService.name);
@@ -92,6 +102,7 @@ export class DemandeSuppressionService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly stockage?: FileStorageService,
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   /**
@@ -177,7 +188,7 @@ export class DemandeSuppressionService {
     if (!motif) throw new MotifObligatoireError();
 
     try {
-      return await this.prisma.$transaction(
+      const resultat = await this.prisma.$transaction(
         (tx) =>
           sansFiltreSuppression(async () => {
             const client = tx as Client;
@@ -220,10 +231,22 @@ export class DemandeSuppressionService {
                   new DejaEnDemandeError(element.type, element.libelle, null),
               );
             }
+            await this.notifications?.enregistrer(
+              {
+                type: 'SUPPRESSION_DEMANDEE',
+                acteurId: entree.demandeurId,
+                ressourceId: String(demande.id),
+                libelle: racine.libelle,
+                payload: { motif, avecFilles, elements: arbre.length },
+              },
+              client,
+            );
             return demande;
           }),
         OPTIONS_TRANSACTION,
       );
+      this.notifications?.publier();
+      return resultat;
     } catch (erreur) {
       // Course entre deux demandes : l'index unique partiel tranche.
       if (
@@ -343,7 +366,7 @@ export class DemandeSuppressionService {
       demande: DemandeChargee,
     ) => Promise<{ statut: StatutDemandeSuppression; commentaire?: string }>,
   ) {
-    return this.prisma.$transaction(
+    const resultat = await this.prisma.$transaction(
       (tx) =>
         sansFiltreSuppression(async () => {
           const client = tx as Client;
@@ -375,6 +398,19 @@ export class DemandeSuppressionService {
             },
           });
           if (count !== 1) throw new DemandeDejaTraiteeError(demandeId, statut);
+          await this.notifications?.enregistrer(
+            {
+              type: NOTIFICATION_DE_DECISION[statut],
+              acteurId,
+              ressourceId: String(demandeId),
+              libelle: demande.racineLibelle,
+              // Le demandeur est informé de la décision ; une annulation
+              // prévient les approbateurs (catégorie PERMISSION du registre).
+              cibles: [demande.demandeeParId],
+              payload: commentaire?.trim() ? { commentaire: commentaire.trim() } : {},
+            },
+            client,
+          );
           return client.demandeSuppression.findUniqueOrThrow({
             where: { id: demandeId },
             include: { elements: true },
@@ -382,6 +418,8 @@ export class DemandeSuppressionService {
         }),
       OPTIONS_TRANSACTION,
     );
+    this.notifications?.publier();
+    return resultat;
   }
 
   private async reactiver(client: Client, demande: DemandeChargee) {
@@ -607,6 +645,7 @@ type DemandeChargee = {
   id: number;
   statut: StatutDemandeSuppression;
   demandeeParId: number;
+  racineLibelle: string;
   avecFilles: boolean;
   elements: {
     modele: string;

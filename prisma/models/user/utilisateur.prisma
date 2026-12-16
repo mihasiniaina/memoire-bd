@@ -57,6 +57,8 @@ model Utilisateur {
   journalActions                        JournalAction[]              @relation("JournalAction_utilisateur")
   demandesSuppression                   DemandeSuppression[]         @relation("DemandeSuppression_demandeePar")
   decisionsSuppression                  DemandeSuppression[]         @relation("DemandeSuppression_decideePar")
+  notificationsEmises                   Notification[]               @relation("Notification_acteur")
+  notificationsRecues                   NotificationDestinataire[]   @relation("NotificationDestinataire_utilisateur")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")

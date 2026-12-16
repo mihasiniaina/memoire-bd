@@ -17,6 +17,7 @@ import {
 import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { ProviderCategoryResponseDto } from './dtos/provider-category-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('provider-categories')
 export class ProviderCategoryController {
@@ -27,6 +28,7 @@ export class ProviderCategoryController {
   ) {}
 
   @Post()
+  @Notifier('CATEGORIE_PRESTATAIRE_CREE')
   @ActionMetier('Création d’une catégorie de prestataire')
   @ApiCreatedResponse({ type: ProviderCategoryResponseDto })
   async create(
@@ -42,6 +44,7 @@ export class ProviderCategoryController {
   }
 
   @Patch(':id')
+  @Notifier('CATEGORIE_PRESTATAIRE_MODIFIE')
   @ActionMetier('Modification d’une catégorie de prestataire')
   @ApiOkResponse({ type: ProviderCategoryResponseDto })
   async update(

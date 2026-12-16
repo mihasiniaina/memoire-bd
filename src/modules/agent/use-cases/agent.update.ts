@@ -11,6 +11,7 @@ import type {
 import type { UpdatePartialAgent } from '../types/agent.types.js';
 import type { UpdatePartialPersonne } from '../../personne/personne.types.js';
 import { FileStorageService } from '../../../infrastructure/storage/file-storage.service.js';
+import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 @Injectable()
 export class UpdateAgentUseCase {
@@ -19,6 +20,7 @@ export class UpdateAgentUseCase {
     private readonly personneRepository: PersonneRepository,
     private readonly agentRepository: AgentRepository,
     private readonly fileStorage: FileStorageService,
+    private readonly notifications: NotificationService,
   ) {}
 
   private splitPartialInput(input: AgentUpdatePartial): {
@@ -70,7 +72,17 @@ export class UpdateAgentUseCase {
         tx,
       );
       if (!updatedPersonne) throw new RecordNotFoundError('Person');
+      await this.notifications.enregistrer(
+        {
+          type: 'AGENT_MODIFIE',
+          ressourceId: String(input.matricule),
+          libelle: `${updatedPersonne.nom} ${updatedPersonne.prenom} (${input.matricule})`,
+          payload: { champsModifies: champsFournis({ ...personne, ...agent }) },
+        },
+        tx,
+      );
     });
+    this.notifications.publier();
   }
 
   async updateProfessionalCard(input: AgentUpdateProfCard): Promise<void> {
@@ -87,8 +99,18 @@ export class UpdateAgentUseCase {
         tx,
       );
 
+      await this.notifications.enregistrer(
+        {
+          type: 'AGENT_MODIFIE',
+          ressourceId: String(input.matricule),
+          libelle: `Agent ${input.matricule}`,
+          payload: { champsModifies: ['carteProfessionnelle'] },
+        },
+        tx,
+      );
       return existingAgent.carteProfessionnellePath;
     });
+    this.notifications.publier();
 
     if (oldPath && oldPath !== input.carteProfessionnellePath) {
       await this.fileStorage.deleteImage(oldPath);

@@ -39,6 +39,7 @@ import {
   ServiceResponseDto,
 } from './dtos/structure-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('organizational-structures')
 export class StructureOrganisationnelleController {
@@ -55,6 +56,7 @@ export class StructureOrganisationnelleController {
   ) {}
 
   @Post('agencies')
+  @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’une agence')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Agence créée.' })
@@ -78,6 +80,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('agencies/:code-agence')
+  @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Modification d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agence mise à jour.' })
@@ -92,6 +95,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('directions')
+  @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’une direction')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Direction créée.' })
@@ -115,6 +119,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('directions/:code-direction')
+  @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Modification d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Direction mise à jour.' })
@@ -137,6 +142,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('services')
+  @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’un service')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Service créé.' })
@@ -160,6 +166,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('services/:code-service/name')
+  @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Renommage d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Nom du service mis à jour.' })
@@ -174,6 +181,7 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('services/:code-service/direction')
+  @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Rattachement d’un service à une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Direction du service mise à jour.' })

@@ -14,6 +14,7 @@ import { CreateLieuDto, UpdateLieuDto } from './dtos/location.dto.js';
 import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { LocationResponseDto } from './dtos/location-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('locations')
 export class LieuController {
@@ -24,6 +25,7 @@ export class LieuController {
   ) {}
 
   @Post()
+  @Notifier('LIEU_CREE')
   @ActionMetier('Création d’un lieu')
   @ApiCreatedResponse({ type: LocationResponseDto })
   async create(@Body() body: CreateLieuDto): Promise<LocationResponseDto> {
@@ -37,6 +39,7 @@ export class LieuController {
   }
 
   @Patch(':id')
+  @Notifier('LIEU_MODIFIE')
   @ActionMetier('Modification d’un lieu')
   @ApiOkResponse({ type: LocationResponseDto })
   async update(

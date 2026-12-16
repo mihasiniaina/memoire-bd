@@ -8,6 +8,7 @@ import { env } from './common/settings/env.validator.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
   app.useGlobalFilters(
     new SoftDeleteExceptionFilter(),
     new ApplicationExceptionFilter(),
