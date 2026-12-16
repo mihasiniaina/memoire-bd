@@ -575,6 +575,46 @@ describe('relations chargées (S4)', () => {
   });
 });
 
+describe('unicité hors lignes supprimées (S5)', () => {
+  const recreer = (source: { nif: string; stat: string; lieuID: number; categorieID: number }) =>
+    prisma.prestataire.create({
+      data: {
+        nom: 'Clinique recréée',
+        adresse: 'Antananarivo',
+        statut: 'PRIVE',
+        nif: source.nif,
+        stat: source.stat,
+        dateDebutConvention: new Date('2026-01-01'),
+        dateFinConvention: new Date('2027-01-01'),
+        listePrestation: 'Consultations',
+        conventionPath: 'convention.pdf',
+        lieuID: source.lieuID,
+        categorieID: source.categorieID,
+      },
+    });
+
+  it('un prestataire supprimé libère son NIF et son STAT', async () => {
+    const { prestataires } = await creerLieuAvecPrestataires(1);
+    const demande = await demander('prestataire', prestataires[0].id);
+    await service.approuver(demande.id, APPROBATEUR);
+
+    const recree = await recreer(prestataires[0]);
+    expect(recree.nif).toBe(prestataires[0].nif);
+  });
+
+  it('en attente, le NIF reste pris : la demande peut encore être rejetée', async () => {
+    const { prestataires } = await creerLieuAvecPrestataires(1);
+    await demander('prestataire', prestataires[0].id);
+
+    await expect(recreer(prestataires[0])).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('deux prestataires actifs ne partagent toujours pas un NIF', async () => {
+    const { prestataires } = await creerLieuAvecPrestataires(1);
+    await expect(recreer(prestataires[0])).rejects.toMatchObject({ code: 'P2002' });
+  });
+});
+
 describe('reprise des demandes de l’ancien circuit', () => {
   it('chaque ligne déjà en attente devient une demande du compte système', async () => {
     const base = new PGlite({ extensions: { btree_gist } });

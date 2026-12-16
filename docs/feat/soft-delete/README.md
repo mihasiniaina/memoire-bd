@@ -229,3 +229,16 @@ Un test temporaire, non commité, a appliqué toutes les migrations sur PGlite e
 | I / J / K | Demander sur une ligne supprimée ou absente ; rejeter une ligne non en attente | `{ count: 0 }`, sans erreur (S8) |
 
 Pour rejouer : reprendre la mise en place de [journalisation.prisma.spec.ts](../../../src/infrastructure/journalisation/journalisation.prisma.spec.ts) (migrations, `SET TIME ZONE 'UTC'`, `installerExtensions`), puis enchaîner les scénarios ci-dessus. C'est le point de départ proposé pour les tests du lot 1.
+
+## 6. Suivi après la refonte
+
+**S4 (relations chargées)** : corrigé dans l'extension, sans filtre à poser à la main. Une relation « to-many » reçue avec des arguments de liste (`where`, `take`, `orderBy`…) est filtrée en SQL, ce qui garde la pagination exacte. Toute autre relation est nettoyée après la requête : la ligne cachée sort de la liste, ou la relation simple devient `null`. Restent hors de portée les filtres de relation dans un `where` (`some`, `every`, `none`) et les compteurs `_count`, qui comptent encore les lignes cachées.
+
+**S5 (unicité)** : `prestataires.nif` et `prestataires.stat` sont désormais uniques parmi les lignes non supprimées (index partiels). Une ligne en attente garde ses numéros, puisque la demande peut encore être rejetée.
+
+Les autres identifiants restent uniques sur toutes les lignes, par décision :
+
+- `agents.matricule`, `beneficiaires.idp` et `categories_agents.code_category` sont la cible de clés étrangères, et un index partiel ne peut pas porter une clé étrangère.
+- Un matricule ou un IDP reste attaché à l'historique de la personne et ne doit pas être réattribué.
+
+Les codes d'agence, de direction et de service sont des clés primaires. Permettre de les réutiliser demanderait des clés techniques, ce qui serait une refonte à part.
