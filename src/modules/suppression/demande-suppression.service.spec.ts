@@ -10,6 +10,10 @@ import { installerExtensions } from '../../infrastructure/prisma/prisma.service.
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { DemandeSuppressionService } from './demande-suppression.service.js';
 import {
+  EntityPendingDeletionError,
+  ParentUnavailableError,
+} from '../../common/errors/soft-delete.errors.js';
+import {
   DecisionInterditeError,
   DejaEnDemandeError,
   DemandeDejaTraiteeError,
@@ -360,7 +364,16 @@ describe('décision', () => {
   it('demande périmée : une fille ajoutée depuis bloque l’approbation', async () => {
     const { lieu, categorie } = await creerLieuAvecPrestataires(1);
     const demande = await demander('lieu', lieu.id);
-    await creerPrestataire(lieu.id, categorie.id);
+    // L'application refuse désormais ce rattachement : on simule une écriture
+    // hors application (script, autre client SQL).
+    await db.query(
+      `INSERT INTO pec.prestataires (nom, adresse, status_prestataire, nif, stat,
+         dt_debut_convention, dt_fin_convention, liste_prestation, convention_path,
+         lieu_id, categorie_id)
+       VALUES ('Intrus', 'a', 'privee', 'NIF-INTRUS', 'STAT-INTRUS',
+         '2026-01-01', '2027-01-01', 'x', 'c.pdf', $1, $2)`,
+      [lieu.id, categorie.id],
+    );
 
     await expect(service.approuver(demande.id, APPROBATEUR)).rejects.toBeInstanceOf(
       DemandePerimeeError,
@@ -409,4 +422,113 @@ describe('décision', () => {
       'FILLE:service',
     ]);
   });
+});
+
+describe('lignes en attente et parents indisponibles', () => {
+  it('une ligne en attente disparaît des listes', async () => {
+    const lieu = await prisma.lieu.create({ data: { nom: 'Caché' } });
+    await demander('lieu', lieu.id);
+    const ids = (await prisma.lieu.findMany()).map((l: { id: number }) => l.id);
+    expect(ids).not.toContain(lieu.id);
+    expect(await prisma.lieu.count({ where: { id: lieu.id } })).toBe(0);
+  });
+
+  it('lecture ou écriture directe : 409 avec le numéro de la demande', async () => {
+    const lieu = await prisma.lieu.create({ data: { nom: 'Verrouillé' } });
+    const demande = await demander('lieu', lieu.id);
+
+    const lecture = await prisma.lieu
+      .findUnique({ where: { id: lieu.id } })
+      .catch((e: unknown) => e);
+    expect(lecture).toBeInstanceOf(EntityPendingDeletionError);
+    expect((lecture as EntityPendingDeletionError).details).toEqual({
+      demandeId: demande.id,
+    });
+    await expect(
+      prisma.lieu.update({ where: { id: lieu.id }, data: { nom: 'x' } }),
+    ).rejects.toBeInstanceOf(EntityPendingDeletionError);
+  });
+
+  it('une ligne supprimée est simplement introuvable', async () => {
+    const lieu = await prisma.lieu.create({ data: { nom: 'Parti' } });
+    const demande = await demander('lieu', lieu.id);
+    await service.approuver(demande.id, APPROBATEUR);
+    await expect(prisma.lieu.findUnique({ where: { id: lieu.id } })).resolves.toBeNull();
+  });
+
+  it('refuse de créer une ligne sous un parent en attente ou supprimé', async () => {
+    const enAttente = await creerLieuAvecPrestataires(0);
+    const demande = await demander('lieu', enAttente.lieu.id);
+    const erreur = await creerPrestataire(enAttente.lieu.id, enAttente.categorie.id).catch(
+      (e: unknown) => e,
+    );
+    expect(erreur).toBeInstanceOf(ParentUnavailableError);
+    expect((erreur as ParentUnavailableError).details).toEqual({
+      parent: 'Lieu',
+      demandeId: demande.id,
+    });
+
+    await service.approuver(demande.id, APPROBATEUR);
+    await expect(
+      creerPrestataire(enAttente.lieu.id, enAttente.categorie.id),
+    ).rejects.toBeInstanceOf(ParentUnavailableError);
+  });
+
+  it('modifier une ligne sans changer son parent en attente reste possible', async () => {
+    await prisma.structureOrganisationnelle.create({
+      data: { id: 'DIR-V', structureOrganisationnelleType: 'DIRECTION' },
+    });
+    await prisma.direction.create({ data: { codeDirection: 'DIR-V', nom: 'Direction V' } });
+    await prisma.service.create({
+      data: { codeService: 'SRV-V1', nom: 'V1', codeDirection: 'DIR-V' },
+    });
+    await prisma.service.create({
+      data: { codeService: 'SRV-V2', nom: 'V2', codeDirection: 'DIR-V' },
+    });
+    const agent = await creerAgent({ serviceID: 'SRV-V1' });
+    await demander('service', 'SRV-V1');
+    await demander('service', 'SRV-V2');
+
+    await expect(
+      prisma.agent.update({
+        where: { id: agent.id },
+        data: { fonction: 'Comptable', serviceID: 'SRV-V1' },
+      }),
+    ).resolves.toMatchObject({ fonction: 'Comptable' });
+    await expect(
+      prisma.agent.update({ where: { id: agent.id }, data: { serviceID: 'SRV-V2' } }),
+    ).rejects.toBeInstanceOf(ParentUnavailableError);
+  });
+});
+
+describe('reprise des demandes de l’ancien circuit', () => {
+  it('chaque ligne déjà en attente devient une demande du compte système', async () => {
+    const base = new PGlite({ extensions: { btree_gist } });
+    const migrations = readdirSync(DOSSIER)
+      .filter((nom) => !nom.endsWith('.toml'))
+      .sort();
+    const reprise = migrations.findIndex((nom) => nom.endsWith('reprise_demandes_suppression'));
+    for (const migration of migrations.slice(0, reprise)) {
+      await base.exec(readFileSync(join(DOSSIER, migration, 'migration.sql'), 'utf8'));
+    }
+    await base.exec(`
+      INSERT INTO pec.lieux (nom, "suppressionStatut") VALUES ('Ancien', 'en_attente'), ('Actif', NULL);
+    `);
+    await base.exec(readFileSync(join(DOSSIER, migrations[reprise], 'migration.sql'), 'utf8'));
+
+    const { rows } = await base.query<Record<string, unknown>>(`
+      SELECT d.racine_modele, d.demandee_par, d.statut::text, e.role::text, e.active
+        FROM suppression.demandes_suppression d
+        JOIN suppression.elements_demande_suppression e ON e.demande_id = d.id`);
+    expect(rows).toEqual([
+      {
+        racine_modele: 'lieu',
+        demandee_par: 0,
+        statut: 'en_attente',
+        role: 'racine',
+        active: true,
+      },
+    ]);
+    await base.close();
+  }, 60_000);
 });

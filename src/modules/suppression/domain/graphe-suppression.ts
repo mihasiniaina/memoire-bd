@@ -238,3 +238,45 @@ export function cleDe(
 export const estModeleSuppression = (
   valeur: string,
 ): valeur is ModeleSuppression => valeur in GRAPHE_SUPPRESSION;
+
+/**
+ * Clés étrangères vers un parent soumis à la suppression logique. Une ligne
+ * ne peut pas être créée ou rattachée à un parent en attente ou supprimé :
+ * elle échapperait à la demande et resterait orpheline.
+ */
+export interface ReferenceParente {
+  champ: string;
+  parent: ModeleSuppression;
+  cleParent: string;
+}
+
+export const REFERENCES_PARENTES: Readonly<
+  Partial<Record<ModeleSuppression, ReferenceParente[]>>
+> = {
+  agent: [
+    { champ: 'id', parent: 'personne', cleParent: 'id' },
+    { champ: 'structureID', parent: 'structureOrganisationnelle', cleParent: 'id' },
+    { champ: 'serviceID', parent: 'service', cleParent: 'codeService' },
+    { champ: 'categorieID', parent: 'categorieAgent', cleParent: 'codeCategory' },
+  ],
+  familleAgent: [
+    { champ: 'id', parent: 'personne', cleParent: 'id' },
+    { champ: 'agentMatricule', parent: 'agent', cleParent: 'matricule' },
+  ],
+  conjoint: [{ champ: 'id', parent: 'familleAgent', cleParent: 'id' }],
+  enfant: [{ champ: 'id', parent: 'familleAgent', cleParent: 'id' }],
+  beneficiaire: [{ champ: 'id', parent: 'personne', cleParent: 'id' }],
+  attestation: [
+    { champ: 'prestataireID', parent: 'prestataire', cleParent: 'id' },
+    { champ: 'idpBeneficiaire', parent: 'beneficiaire', cleParent: 'idp' },
+  ],
+  agence: [{ champ: 'codeAgence', parent: 'structureOrganisationnelle', cleParent: 'id' }],
+  direction: [
+    { champ: 'codeDirection', parent: 'structureOrganisationnelle', cleParent: 'id' },
+  ],
+  service: [{ champ: 'codeDirection', parent: 'direction', cleParent: 'codeDirection' }],
+  prestataire: [
+    { champ: 'lieuID', parent: 'lieu', cleParent: 'id' },
+    { champ: 'categorieID', parent: 'categoriePrestataire', cleParent: 'id' },
+  ],
+};

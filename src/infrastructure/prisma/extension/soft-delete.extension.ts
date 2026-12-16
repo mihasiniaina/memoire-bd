@@ -4,15 +4,28 @@ import {SuppressionStatut } from '../../../generated/prisma/enums.js';
 import {
   DeletionNotPendingError,
   DeletionValidationRequiredError,
-  EntityDeletedError,
+  EntityPendingDeletionError,
   HardDeleteForbiddenError,
+  ParentUnavailableError,
 } from '../../../common/errors/soft-delete.errors.js';
 
 export type SoftDeleteOperation = 'find' | 'create' | 'update' | 'delete';
 
+/** Foreign key towards a parent that is itself soft-deletable. */
+export interface SoftDeleteParentRef {
+  champ: string;
+  /** Delegate name of the parent model (camelCase). */
+  parent: string;
+  cleParent: string;
+}
+
 export interface SoftDeleteConfig {
   operations: readonly SoftDeleteOperation[];
   models?: readonly Prisma.ModelName[];
+  /** Primary key per delegate name, to find a row's deletion request. */
+  cles?: Readonly<Record<string, string>>;
+  /** Parent references per delegate name, checked on create and update. */
+  parents?: Readonly<Partial<Record<string, readonly SoftDeleteParentRef[]>>>;
 }
 
 export const deletionValidationContext = new AsyncLocalStorage<boolean>();
@@ -56,21 +69,17 @@ const OPERATION_GROUP: Record<string, SoftDeleteOperation> = {
 const LIST_READS = new Set(['findMany', 'count', 'aggregate', 'groupBy']);
 const BULK_WRITES = new Set(['updateMany', 'updateManyAndReturn']);
 
-const NOT_REJECTED = {
-  OR: [
-    { suppressionStatut: null },
-    { suppressionStatut: SuppressionStatut.EN_ATTENTE },
-  ],
-};
+/** Only active rows are visible: pending and deleted rows are hidden. */
+const ACTIVE = { suppressionStatut: null };
 
 /** Normalizes optional Prisma conditions before composing an AND expression. */
 const asArray = (v: unknown): unknown[] =>
   v == null ? [] : Array.isArray(v) ? v : [v];
 
-/** Adds the active/pending soft-delete predicate without replacing caller filters. */
+/** Adds the active-row predicate without replacing caller filters. */
 const withActive = (where?: Record<string, any>) => ({
   ...where,
-  AND: [...asArray(where?.AND), NOT_REJECTED],
+  AND: [...asArray(where?.AND), ACTIVE],
 });
 
 const delegateName = (model: string) =>
@@ -121,27 +130,83 @@ export function createSoftDeleteExtension(
     ]),
   );
 
+  /** Active deletion request holding the given row, if any. */
+  async function pendingRequestOf(
+    model: string,
+    row: Record<string, any>,
+  ): Promise<number | null> {
+    const cle = config.cles?.[delegateName(model)];
+    if (!cle || row[cle] === undefined) return null;
+    const element = await raw('ElementDemandeSuppression').findFirst({
+      where: {
+        modele: delegateName(model),
+        identifiant: String(row[cle]),
+        active: true,
+      },
+      select: { demandeId: true },
+    });
+    return element?.demandeId ?? null;
+  }
+
   /**
-   * Checks that the entity is not in the REJETE status.
+   * A singular read or write found nothing among active rows: if the target
+   * is pending deletion, say so (409) instead of answering "not found".
+   * Deleted rows are simply missing.
    *
    * IMPORTANT: Prisma promises are lazy (the query starts only when `.then()` is
    * called). The `await` must therefore happen INSIDE `run()`, otherwise the
    * query runs outside the AsyncLocalStorage context and `$allOperations` does
    * not recognize it as an internal call, causing infinite recursion.
    */
-  async function assertNotRejected(
-    model: string,
-    where?: Record<string, any>,
-    delegate: any = raw(model),
-  ) {
+  async function assertNotPending(model: string, where?: Record<string, any>) {
     if (!where) return;
-    const hit = await internalQueryContext.run(true, async () => {
-      return await delegate.findFirst({
-        where: { AND: [where, { suppressionStatut: SuppressionStatut.REJETE }] },
-        select: { suppressionStatut: true },
+    await internalQueryContext.run(true, async () => {
+      const pending = await raw(model).findFirst({
+        where: { AND: [where, { suppressionStatut: SuppressionStatut.EN_ATTENTE }] },
       });
+      if (pending) {
+        throw new EntityPendingDeletionError(
+          model,
+          await pendingRequestOf(model, pending),
+        );
+      }
     });
-    if (hit) throw new EntityDeletedError(model);
+  }
+
+  /**
+   * Refuses to create or attach a row under a pending or deleted parent. On a
+   * single update, an unchanged reference is not re-checked: editing an agent
+   * whose service is pending deletion stays possible.
+   */
+  async function assertParentsAvailable(
+    model: string,
+    data: any,
+    where?: Record<string, any>,
+  ) {
+    const refs = config.parents?.[delegateName(model)];
+    if (!refs || !data || typeof data !== 'object') return;
+    await internalQueryContext.run(true, async () => {
+      const current = where ? await raw(model).findFirst({ where }) : null;
+      for (const ref of refs) {
+        const value = data[ref.champ];
+        const next = value && typeof value === 'object' ? value.set : value;
+        if (next === undefined || next === null) continue;
+        if (current && current[ref.champ] === next) continue;
+        const parentModel =
+          ref.parent.charAt(0).toUpperCase() + ref.parent.slice(1);
+        const parent = await raw(parentModel).findFirst({
+          where: { [ref.cleParent]: next },
+        });
+        if (!parent || parent.suppressionStatut == null) continue;
+        throw new ParentUnavailableError(
+          model,
+          parentModel,
+          parent.suppressionStatut === SuppressionStatut.EN_ATTENTE
+            ? await pendingRequestOf(parentModel, parent)
+            : null,
+        );
+      }
+    });
   }
 
   function guardStatus(model: string, data: any) {
@@ -286,26 +351,34 @@ export function createSoftDeleteExtension(
               if (!isNotFound(e)) throw e;
               notFound = e;
             }
-            await assertNotRejected(model, a.where);
+            await assertNotPending(model, a.where);
             if (notFound) throw notFound;
             return null;
           }
 
           // --- create ---
           if (group === 'create') {
-            asArray(a.data).forEach((r) => guardStatus(model, r));
+            for (const r of asArray(a.data)) {
+              guardStatus(model, r);
+              await assertParentsAvailable(model, r);
+            }
             return query(args);
           }
 
           // --- update ---
-          [a.data, a.create, a.update]
-            .filter(Boolean)
-            .forEach((r) => guardStatus(model, r));
+          for (const r of [a.data, a.create, a.update].filter(Boolean)) {
+            guardStatus(model, r);
+            await assertParentsAvailable(
+              model,
+              r,
+              BULK_WRITES.has(operation) || r === a.create ? undefined : a.where,
+            );
+          }
 
           if (BULK_WRITES.has(operation)) {
             return query({ ...a, where: withActive(a.where) });
           }
-          await assertNotRejected(model, a.where);
+          await assertNotPending(model, a.where);
           return query({ ...a, where: withActive(a.where) });
         },
       },
