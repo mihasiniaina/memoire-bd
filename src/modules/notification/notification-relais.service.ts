@@ -27,7 +27,7 @@ export interface MessageNotification {
   destinataires: number[];
 }
 
-const SELECTION = {
+export const SELECTION_MESSAGE = {
   id: true,
   type: true,
   action: true,
@@ -122,7 +122,7 @@ export class NotificationRelaisService implements OnModuleInit, OnModuleDestroy 
 
       const notifications = await tx.notification.findMany({
         where: { id: { in: reservees.map((r) => r.id) } },
-        select: SELECTION,
+        select: SELECTION_MESSAGE,
         orderBy: { id: 'asc' },
       });
 
@@ -159,7 +159,7 @@ export class NotificationRelaisService implements OnModuleInit, OnModuleDestroy 
   }
 }
 
-type NotificationSelectionnee = Prisma.NotificationGetPayload<{ select: typeof SELECTION }>;
+type NotificationSelectionnee = Prisma.NotificationGetPayload<{ select: typeof SELECTION_MESSAGE }>;
 
 export function versMessage(n: NotificationSelectionnee): MessageNotification {
   return {

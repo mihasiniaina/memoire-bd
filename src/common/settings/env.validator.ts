@@ -92,6 +92,12 @@ const validators = {
   RABBITMQ_URL: str({ default: 'amqp://fmcem:fmcem@localhost:5672' }),
   /** Période du relais de secours de l'outbox des notifications. */
   NOTIFICATION_RELAIS_INTERVALLE_MS: num({ default: 3000 }),
+  /**
+   * Vrai : le flux SSE est servi par l'API elle-même. Faux : il est servi
+   * seulement par le service séparé (`main-notifications.ts`).
+   */
+  NOTIFICATION_TEMPS_REEL_INTEGRE: bool({ default: true }),
+  NOTIFICATION_PORT: port({ default: 3002 }),
   NOTIFICATION_RETENTION_LUES_JOURS: num({ default: 15 }),
   NOTIFICATION_RETENTION_NON_LUES_JOURS: num({ default: 45 }),
 };

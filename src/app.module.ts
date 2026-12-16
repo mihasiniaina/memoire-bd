@@ -24,6 +24,8 @@ import { JournalModule } from './modules/journal/journal.module.js';
 import { SuppressionModule } from './modules/suppression/suppression.module.js';
 import { SecuriteModule } from './modules/securite/securite.module.js';
 import { MessagingModule } from './infrastructure/messaging/messaging.module.js';
+import { NotificationTempsReelModule } from './modules/notification-temps-reel/notification-temps-reel.module.js';
+import { env } from './common/settings/env.validator.js';
 import { NotificationModule } from './modules/notification/notification.module.js';
 import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
@@ -49,6 +51,7 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     UtilisateurModule,
     MessagingModule,
     NotificationModule,
+    ...(env.NOTIFICATION_TEMPS_REEL_INTEGRE ? [NotificationTempsReelModule] : []),
   ],
 })
 export class AppModule implements NestModule {
