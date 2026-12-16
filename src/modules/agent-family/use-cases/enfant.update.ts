@@ -5,6 +5,7 @@ import { PersonneRepository } from '../../personne/repositories/personne.reposit
 import { FileStorageService } from '../../../infrastructure/storage/file-storage.service.js';
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
 import type { UpdatePartialEnfant } from '../types/enfant.types.js';
+import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 @Injectable()
 export class UpdateEnfantUseCase {
@@ -13,6 +14,7 @@ export class UpdateEnfantUseCase {
     private readonly personneRepository: PersonneRepository,
     private readonly enfantRepository: EnfantRepository,
     private readonly fileStorage: FileStorageService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async updatePartial(id: number, input: UpdatePartialEnfant): Promise<void> {
@@ -22,14 +24,33 @@ export class UpdateEnfantUseCase {
     await this.prisma.$transaction(async (tx) => {
       await this.enfantRepository.findById(id, tx);
       await this.personneRepository.update(id, personne, tx);
+      const modifie = await this.enfantRepository.findById(id, tx);
+      await this.notifications.enregistrer(
+        {
+          type: 'FAMILLE_AGENT_MODIFIE',
+          ressourceId: String(modifie.agentMatricule),
+          libelle: `${modifie.nom} ${modifie.prenom} (enfant de l’agent ${modifie.agentMatricule})`,
+          payload: { membre: 'enfant', membreId: id, champsModifies: champsFournis(personne) },
+        },
+        tx,
+      );
     });
+    this.notifications.publier();
   }
 
   async updateCarteSociale(id: number, newCardPath: string): Promise<void> {
     const { carteSocialePath: oldPath, ...reste } =
       await this.enfantRepository.findById(id);
 
-    await this.enfantRepository.updateCarteSociale(id, newCardPath);
+    await this.notifications.executerEtNotifier(
+      (tx) => this.enfantRepository.updateCarteSociale(id, newCardPath, tx),
+      () => ({
+        type: 'FAMILLE_AGENT_MODIFIE',
+        ressourceId: String(reste.agentMatricule),
+        libelle: `${reste.nom} ${reste.prenom} (enfant de l’agent ${reste.agentMatricule})`,
+        payload: { membre: 'enfant', membreId: id, champsModifies: ['carteSociale'] },
+      }),
+    );
 
     if (oldPath && oldPath !== newCardPath) {
       await this.fileStorage.deleteImage(oldPath);

@@ -4,11 +4,13 @@ import type {
   ReadProviderCategory,
   UpdatePartialProviderCategory,
 } from '../types/provider-category.types.js';
+import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 @Injectable()
 export class UpdateProviderCategoryUseCase {
   constructor(
     private readonly providerCategoryRepository: ProviderCategoryRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   async updatePartial(
@@ -19,6 +21,14 @@ export class UpdateProviderCategoryUseCase {
     if (input.nom == null) {
       return this.providerCategoryRepository.findById(id);
     }
-    return this.providerCategoryRepository.updatePartial(id, input);
+    return this.notifications.executerEtNotifier(
+      (tx) => this.providerCategoryRepository.updatePartial(id, input, tx),
+      (r) => ({
+        type: 'CATEGORIE_PRESTATAIRE_MODIFIE',
+        ressourceId: String(r.id),
+        libelle: r.nom,
+        payload: { champsModifies: champsFournis(input) },
+      }),
+    );
   }
 }

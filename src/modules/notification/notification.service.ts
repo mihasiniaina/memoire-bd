@@ -1,13 +1,23 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { env } from '../../common/settings/env.validator.js';
+import { AuditContextService } from '../../infrastructure/audit/audit-context.service.js';
 import { CategorieNotification, Prisma } from '../../generated/prisma/client.js';
 import type { DbClient } from '../../infrastructure/prisma/db-client.type.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { NotificationRelaisService } from './notification-relais.service.js';
-import { definitionDe, rendre } from './notification.registry.js';
+import { definitionDe, rendre, type TypeNotification } from './notification.registry.js';
+
+/** Champs effectivement fournis dans une modification partielle. */
+export function champsFournis(entree: object): string[] {
+  return Object.entries(entree)
+    .filter(([, valeur]) => valeur !== undefined)
+    .map(([champ]) => champ);
+}
 
 /** Ce qu'une action produit, une fois la ressource et les cibles connues. */
 export interface EvenementNotification {
-  type: string;
+  type: TypeNotification;
+  /** Par défaut, l'utilisateur de la requête (contexte d'audit). */
   acteurId?: number;
   ressourceId?: string;
   libelle?: string;
@@ -34,6 +44,7 @@ export class NotificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly relais: NotificationRelaisService,
+    @Optional() private readonly audit?: AuditContextService,
   ) {}
 
   /**
@@ -45,6 +56,7 @@ export class NotificationService {
     evenement: EvenementNotification,
     client: DbClient = this.prisma,
   ): Promise<bigint | null> {
+    evenement = { ...evenement, acteurId: evenement.acteurId ?? this.audit?.getActorId() };
     const def = definitionDe(evenement.type);
     if (def === undefined) {
       throw new Error(`Type de notification inconnu : ${evenement.type}`);
@@ -124,6 +136,28 @@ export class NotificationService {
       select: { id: true },
     });
     return lignes.map((l) => l.id);
+  }
+
+  /**
+   * Raccourci pour un cas d'usage sans transaction propre : exécute `action`
+   * et écrit sa notification dans une même transaction, puis publie après le
+   * COMMIT. `evenement` reçoit le résultat ; `null` = rien à notifier.
+   */
+  async executerEtNotifier<T>(
+    action: (tx: Prisma.TransactionClient) => Promise<T>,
+    evenement: (resultat: T) => EvenementNotification | null,
+  ): Promise<T> {
+    const resultat = await this.prisma.$transaction(
+      async (tx) => {
+        const r = await action(tx);
+        const e = evenement(r);
+        if (e !== null) await this.enregistrer(e, tx);
+        return r;
+      },
+      { maxWait: env.TRANSACTION_MAX_WAIT, timeout: env.TRANSACTION_TIMEOUT },
+    );
+    this.publier();
+    return resultat;
   }
 
   /** À appeler après le COMMIT : publie sans attendre le relais de secours. */

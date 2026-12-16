@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
+import { PrismaModule } from '../../infrastructure/prisma/prisma.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { NotificationPurgeService } from './notification-purge.service.js';
 import { NotificationLectureService } from './notification-lecture.service.js';
@@ -15,7 +16,7 @@ import { NotificationService } from './notification.service.js';
  */
 @Global()
 @Module({
-  imports: [AuthModule, ScheduleModule.forRoot()],
+  imports: [PrismaModule, AuthModule, ScheduleModule.forRoot()],
   controllers: [NotificationController],
   providers: [
     NotificationService,

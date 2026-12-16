@@ -100,7 +100,7 @@ describe('NotificationService.enregistrer', () => {
   });
 
   it('refuse un type inconnu', async () => {
-    await expect(service(clientFactice([1])).enregistrer({ type: 'INCONNU' })).rejects.toThrow(
+    await expect(service(clientFactice([1])).enregistrer({ type: 'INCONNU' as never })).rejects.toThrow(
       'Type de notification inconnu',
     );
   });

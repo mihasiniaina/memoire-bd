@@ -45,6 +45,7 @@ import { ApiProduces } from '@nestjs/swagger';
 import { BackOfficeFrontOffice } from './types/agent.enum.types.js';
 import { AgentResponseDto } from './dtos/agent-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('agents')
 export class AgentController {
@@ -58,6 +59,7 @@ export class AgentController {
   ) {}
 
   @Post()
+  @Notifier('AGENT_CREE')
   @ActionMetier('Création d’un agent')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Agent créé.' })
@@ -82,6 +84,7 @@ export class AgentController {
   }
 
   @Patch(':matricule')
+  @Notifier('AGENT_MODIFIE')
   @ActionMetier('Modification d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agent mis à jour.' })
@@ -98,6 +101,7 @@ export class AgentController {
   }
 
   @Patch(':matricule/retire')
+  @Notifier('AGENT_MODIFIE')
   @ActionMetier('Mise à la retraite d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agent retiré.' })
@@ -108,6 +112,7 @@ export class AgentController {
   }
 
   @Patch(':matricule/card')
+  @Notifier('AGENT_MODIFIE')
   @ActionMetier('Mise à jour de la carte professionnelle d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Carte professionnelle mise à jour.' })

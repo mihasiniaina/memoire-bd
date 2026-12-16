@@ -37,6 +37,7 @@ import { CreateProviderDto, UpdateProviderDto } from './dtos/provider.dto.js';
 import { UpdateProviderConventionUseCase } from './use-cases/provider-convention.update.js';
 import { ProviderResponseDto } from './dtos/provider-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('providers')
 @ApiExtraModels(CreateProviderDto)
@@ -50,6 +51,7 @@ export class ProviderController {
   ) {}
 
   @Post()
+  @Notifier('PRESTATAIRE_CREE')
   @ActionMetier('Création d’un prestataire')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ type: ProviderResponseDto })
@@ -132,6 +134,7 @@ export class ProviderController {
   }
 
   @Patch(':id')
+  @Notifier('PRESTATAIRE_MODIFIE')
   @ActionMetier('Modification d’un prestataire')
   @ApiOkResponse({ type: ProviderResponseDto })
   async update(
@@ -142,6 +145,7 @@ export class ProviderController {
   }
 
   @Patch(':id/convention')
+  @Notifier('PRESTATAIRE_MODIFIE')
   @ActionMetier('Mise à jour de la convention d’un prestataire')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: ProviderResponseDto })

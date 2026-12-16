@@ -47,6 +47,7 @@ describe('UtilisateurService', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
 
     await expect(
@@ -78,6 +79,7 @@ describe('UtilisateurService', () => {
     } as unknown as PrismaService;
     const service = new UtilisateurService(
       prisma,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -146,6 +148,9 @@ describe('UtilisateurService', () => {
       keycloak as never,
       invitations as never,
       { revoquerToutesSessions: vi.fn() } as never,
+      {
+        executerEtNotifier: (action: (tx: unknown) => unknown) => action(prisma),
+      } as never,
     );
 
     const resultat = await service.creer(

@@ -37,6 +37,7 @@ import {
   lireCookie,
   optionsCookieTransaction,
 } from './session/cookie.util.js';
+import { SansNotification } from '../notification/notifier.decorator.js';
 
 @ApiTags('Authentification')
 @Controller('auth')
@@ -137,6 +138,7 @@ export class AuthController {
   }
 
   @Post('rafraichir')
+  @SansNotification()
   @UseGuards(SessionAuthGuard, CsrfGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Force le rafraîchissement de la session' })
@@ -153,6 +155,7 @@ export class AuthController {
   }
 
   @Post('deconnexion')
+  @SansNotification()
   @UseGuards(SessionAuthGuard, CsrfGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Déconnecte la session BFF et la session Keycloak' })

@@ -13,6 +13,7 @@ import {
   ModifierRoleDto,
   type RoleResponseDto,
 } from './dtos/role.dto.js';
+import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 const ROLE_INCLUDE = {
   permissions: {
@@ -41,7 +42,10 @@ type RoleAvecDetails = Prisma.RoleGetPayload<{ include: typeof ROLE_INCLUDE }>;
 
 @Injectable()
 export class RolesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationService,
+  ) {}
 
   async lister(): Promise<RoleResponseDto[]> {
     const roles = await this.prisma.role.findMany({
@@ -64,14 +68,22 @@ export class RolesService {
 
   async creer(donnees: CreerRoleDto): Promise<RoleResponseDto> {
     try {
-      const role = await this.prisma.role.create({
-        data: {
-          code: donnees.code,
-          nom: donnees.nom,
-          description: donnees.description,
-        },
-        select: { id: true },
-      });
+      const role = await this.notifications.executerEtNotifier(
+        (tx) =>
+          tx.role.create({
+            data: {
+              code: donnees.code,
+              nom: donnees.nom,
+              description: donnees.description,
+            },
+            select: { id: true },
+          }),
+        (r) => ({
+        type: 'ROLE_CREE',
+        ressourceId: String(r.id),
+        libelle: donnees.nom,
+      }),
+      );
       return await this.obtenir(role.id);
     } catch (erreur: unknown) {
       if (this.estErreurPrisma(erreur, 'P2002')) {
@@ -108,15 +120,24 @@ export class RolesService {
       throw new ForbiddenException('Un rôle système ne peut pas être désactivé.');
     }
 
-    const role = await this.prisma.role.update({
-      where: { id },
-      data: {
-        nom: donnees.nom,
-        description: donnees.description,
-        actif: donnees.actif,
-      },
-      select: { id: true },
-    });
+    const role = await this.notifications.executerEtNotifier(
+      (tx) =>
+        tx.role.update({
+          where: { id },
+          data: {
+            nom: donnees.nom,
+            description: donnees.description,
+            actif: donnees.actif,
+          },
+          select: { id: true, nom: true },
+        }),
+      (r) => ({
+        type: 'ROLE_MODIFIE',
+        ressourceId: String(r.id),
+        libelle: r.nom,
+        payload: { champsModifies: champsFournis(donnees) },
+      }),
+    );
     return await this.obtenir(role.id);
   }
 
@@ -126,7 +147,7 @@ export class RolesService {
   ): Promise<RoleResponseDto> {
     const role = await this.prisma.role.findUnique({
       where: { id },
-      select: { estSysteme: true },
+      select: { estSysteme: true, nom: true },
     });
     if (role === null) {
       throw new NotFoundException(`Le rôle ${id} est introuvable.`);
@@ -161,7 +182,17 @@ export class RolesService {
           })),
         });
       }
+      await this.notifications.enregistrer(
+        {
+          type: 'ROLE_MODIFIE',
+          ressourceId: String(id),
+          libelle: role.nom,
+          payload: { champsModifies: ['permissions'] },
+        },
+        transaction,
+      );
     });
+    this.notifications.publier();
 
     return await this.obtenir(id);
   }
@@ -171,6 +202,7 @@ export class RolesService {
       where: { id },
       select: {
         estSysteme: true,
+        nom: true,
         _count: { select: { utilisateurs: true, groupes: true } },
       },
     });
@@ -185,7 +217,14 @@ export class RolesService {
         'Ce rôle est encore attribué à des utilisateurs ou à des groupes.',
       );
     }
-    await this.prisma.role.delete({ where: { id } });
+    await this.notifications.executerEtNotifier(
+      (tx) => tx.role.delete({ where: { id } }),
+      () => ({
+        type: 'ROLE_SUPPRIME',
+        ressourceId: String(id),
+        libelle: role.nom,
+      }),
+    );
   }
 
   private versReponse(role: RoleAvecDetails): RoleResponseDto {

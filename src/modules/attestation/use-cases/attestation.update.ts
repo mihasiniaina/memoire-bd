@@ -16,6 +16,7 @@ import type { UpdateAttestationUseCaseType } from '../types/attestation.use-case
 import { BackOfficeFrontOffice } from '../types/attestation.types.js';
 import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { env } from '../../../common/settings/env.validator.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 @Injectable()
 export class UpdateAttestationUseCase {
@@ -28,6 +29,7 @@ export class UpdateAttestationUseCase {
     private readonly agentRepository: AgentRepository,
     private readonly structureRepository: StructureOrganisationnelleRepository,
     private readonly lieuRepository: LocationRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   async execute(
@@ -134,6 +136,15 @@ export class UpdateAttestationUseCase {
           datePEC: updated.datePEC,
         };
 
+        await this.notifications.enregistrer(
+          {
+            type: 'ATTESTATION_MODIFIEE',
+            ressourceId: String(attestationId),
+            libelle: `${attestationData.reference} · ${beneficiary.nom} ${beneficiary.prenom}`,
+            payload: { champsModifies: Object.keys(dto) },
+          },
+          tx,
+        );
         return { attestationData, oldPath: oldAttestation.attestationPath };
       },
       {
@@ -153,6 +164,8 @@ export class UpdateAttestationUseCase {
       await this.attestationService.delete(newPath);
       throw error;
     }
+
+    this.notifications.publier();
 
     if (oldPath && oldPath !== newPath) {
       await this.attestationService.delete(oldPath);

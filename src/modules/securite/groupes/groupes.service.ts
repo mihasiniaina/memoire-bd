@@ -14,6 +14,7 @@ import {
   type GroupeResponseDto,
   ModifierGroupeDto,
 } from './dtos/groupe.dto.js';
+import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 const GROUPE_INCLUDE = {
   roles: {
@@ -46,7 +47,10 @@ type GroupeAvecMembres = Prisma.GroupeGetPayload<{
 
 @Injectable()
 export class GroupesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationService,
+  ) {}
 
   async lister(): Promise<GroupeResponseDto[]> {
     const groupes = await this.prisma.groupe.findMany({
@@ -69,15 +73,23 @@ export class GroupesService {
 
   async creer(donnees: CreerGroupeDto): Promise<GroupeDetailResponseDto> {
     try {
-      const groupe = await this.prisma.groupe.create({
-        data: {
-          code: donnees.code,
-          nom: donnees.nom,
-          description: donnees.description,
-          type: donnees.type,
-        },
-        select: { id: true },
-      });
+      const groupe = await this.notifications.executerEtNotifier(
+        (tx) =>
+          tx.groupe.create({
+            data: {
+              code: donnees.code,
+              nom: donnees.nom,
+              description: donnees.description,
+              type: donnees.type,
+            },
+            select: { id: true },
+          }),
+        (g) => ({
+        type: 'GROUPE_CREE',
+        ressourceId: String(g.id),
+        libelle: donnees.nom,
+      }),
+      );
       return await this.obtenir(groupe.id);
     } catch (erreur: unknown) {
       if (this.estErreurPrisma(erreur, 'P2002')) {
@@ -104,15 +116,25 @@ export class GroupesService {
       );
     }
     try {
-      await this.prisma.groupe.update({
-        where: { id },
-        data: {
-          nom: donnees.nom,
-          description: donnees.description,
-          type: donnees.type,
-          actif: donnees.actif,
-        },
-      });
+      await this.notifications.executerEtNotifier(
+        (tx) =>
+          tx.groupe.update({
+            where: { id },
+            data: {
+              nom: donnees.nom,
+              description: donnees.description,
+              type: donnees.type,
+              actif: donnees.actif,
+            },
+            select: { nom: true },
+          }),
+        (g) => ({
+        type: 'GROUPE_MODIFIE',
+        ressourceId: String(id),
+        libelle: g.nom,
+        payload: { champsModifies: champsFournis(donnees) },
+      }),
+      );
     } catch (erreur: unknown) {
       if (this.estErreurPrisma(erreur, 'P2025')) {
         throw new NotFoundException(`Le groupe ${id} est introuvable.`);
@@ -155,7 +177,21 @@ export class GroupesService {
           data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
         });
       }
+      const { nom } = await transaction.groupe.findUniqueOrThrow({
+        where: { id },
+        select: { nom: true },
+      });
+      await this.notifications.enregistrer(
+        {
+          type: 'GROUPE_MODIFIE',
+          ressourceId: String(id),
+          libelle: nom,
+          payload: { champsModifies: ['roles'] },
+        },
+        transaction,
+      );
     });
+    this.notifications.publier();
     return await this.obtenir(id);
   }
 
@@ -189,14 +225,28 @@ export class GroupesService {
           })),
         });
       }
+      const { nom } = await transaction.groupe.findUniqueOrThrow({
+        where: { id },
+        select: { nom: true },
+      });
+      await this.notifications.enregistrer(
+        {
+          type: 'GROUPE_MODIFIE',
+          ressourceId: String(id),
+          libelle: nom,
+          payload: { champsModifies: ['membres'] },
+        },
+        transaction,
+      );
     });
+    this.notifications.publier();
     return await this.obtenir(id);
   }
 
   async supprimer(id: number): Promise<void> {
     const groupe = await this.prisma.groupe.findUnique({
       where: { id },
-      select: { _count: { select: { membres: true } } },
+      select: { nom: true, _count: { select: { membres: true } } },
     });
     if (groupe === null) {
       throw new NotFoundException(`Le groupe ${id} est introuvable.`);
@@ -206,7 +256,14 @@ export class GroupesService {
         'Ce groupe contient encore des membres. Retirez-les avant de supprimer le groupe.',
       );
     }
-    await this.prisma.groupe.delete({ where: { id } });
+    await this.notifications.executerEtNotifier(
+      (tx) => tx.groupe.delete({ where: { id } }),
+      () => ({
+        type: 'GROUPE_SUPPRIME',
+        ressourceId: String(id),
+        libelle: groupe.nom,
+      }),
+    );
   }
 
   private async verifierGroupe(id: number): Promise<void> {

@@ -19,6 +19,7 @@ import {
   InvitationResponseDto,
 } from './dtos/invitation.dto.js';
 import { InvitationsService } from './invitations.service.js';
+import { Notifier } from '../../notification/notifier.decorator.js';
 
 @ApiTags('Sécurité - Invitations')
 @Controller('invitations')
@@ -37,6 +38,7 @@ export class InvitationsController {
   }
 
   @Post(':id/renvoyer')
+  @Notifier('INVITATION_RENVOYEE')
   @RequiertPermissions('utilisateurs.inviter')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Renvoyer l’e-mail d’invitation' })
@@ -48,6 +50,7 @@ export class InvitationsController {
   }
 
   @Post(':id/annuler')
+  @Notifier('INVITATION_ANNULEE')
   @RequiertPermissions('utilisateurs.inviter')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Annuler une invitation non acceptée' })

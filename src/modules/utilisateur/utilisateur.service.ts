@@ -19,6 +19,7 @@ import {
   type UtilisateurReponseAvecMessageDto,
   type UtilisateurResponseDto,
 } from './dtos/utilisateur.dto.js';
+import { NotificationService, champsFournis } from '../notification/notification.service.js';
 
 const UTILISATEUR_SELECT = {
   id: true,
@@ -72,6 +73,7 @@ export class UtilisateurService {
     private readonly keycloak: KeycloakAdminService,
     private readonly invitations: InvitationsService,
     private readonly sessions: SessionService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async lister(
@@ -149,7 +151,9 @@ export class UtilisateurService {
 
     let utilisateur: UtilisateurAvecRelations;
     try {
-      utilisateur = await this.prisma.utilisateur.create({
+      utilisateur = await this.notifications.executerEtNotifier(
+        (tx) =>
+          tx.utilisateur.create({
         data: {
           keycloakId: identite.utilisateur.id,
           nom: donnees.nom,
@@ -163,7 +167,13 @@ export class UtilisateurService {
           },
         },
         select: UTILISATEUR_SELECT,
-      });
+      }),
+        (u) => ({
+          type: 'UTILISATEUR_CREE',
+          ressourceId: String(u.id),
+          libelle: `${u.nom} (${email})`,
+        }),
+      );
     } catch (erreur: unknown) {
       if (identite.cree) {
         await this.keycloak
@@ -277,16 +287,31 @@ export class UtilisateurService {
     }
 
     try {
-      await this.prisma.utilisateur.update({
-        where: { id },
-        data: {
-          nom: donnees.nom,
-          email: emailChange ? email : undefined,
-          ...(options.profil === undefined
-            ? {}
-            : { profil: options.profil }),
-        },
-      });
+      await this.notifications.executerEtNotifier(
+        (tx) =>
+          tx.utilisateur.update({
+            where: { id },
+            data: {
+              nom: donnees.nom,
+              email: emailChange ? email : undefined,
+              ...(options.profil === undefined
+                ? {}
+                : { profil: options.profil }),
+            },
+            select: { nom: true },
+          }),
+        (u) => ({
+          type: 'UTILISATEUR_MODIFIE',
+          ressourceId: String(id),
+          libelle: u.nom,
+          payload: {
+            champsModifies: [
+              ...champsFournis(donnees),
+              ...(options.profil === undefined ? [] : ['profil']),
+            ],
+          },
+        }),
+      );
     } catch (erreur: unknown) {
       if (
         existant.keycloakId !== null &&
@@ -330,7 +355,9 @@ export class UtilisateurService {
           })),
         });
       }
+      await this.notifierModification(transaction, id, ['roles']);
     });
+    this.notifications.publier();
 
     return await this.obtenir(id);
   }
@@ -354,7 +381,9 @@ export class UtilisateurService {
           })),
         });
       }
+      await this.notifierModification(transaction, id, ['groupes']);
     });
+    this.notifications.publier();
 
     return await this.obtenir(id);
   }
@@ -363,10 +392,15 @@ export class UtilisateurService {
     const utilisateur = await this.trouverOuEchouer(id);
     if (!utilisateur.actif) return this.versReponse(utilisateur);
 
-    await this.prisma.utilisateur.update({
-      where: { id },
-      data: { actif: false },
-    });
+    await this.notifications.executerEtNotifier(
+      (tx) => tx.utilisateur.update({ where: { id }, data: { actif: false } }),
+      () => ({
+        type: 'UTILISATEUR_MODIFIE',
+        ressourceId: String(id),
+        libelle: utilisateur.nom,
+        payload: { champsModifies: ['actif'], actif: false },
+      }),
+    );
     await this.sessions.revoquerToutesSessions(id);
 
     if (utilisateur.keycloakId !== null) {
@@ -395,11 +429,31 @@ export class UtilisateurService {
         this.traduireErreurKeycloak(erreur);
       }
     }
-    await this.prisma.utilisateur.update({
-      where: { id },
-      data: { actif: true },
-    });
+    await this.notifications.executerEtNotifier(
+      (tx) => tx.utilisateur.update({ where: { id }, data: { actif: true } }),
+      () => ({
+        type: 'UTILISATEUR_MODIFIE',
+        ressourceId: String(id),
+        libelle: utilisateur.nom,
+        payload: { champsModifies: ['actif'], actif: true },
+      }),
+    );
     return await this.obtenir(id);
+  }
+
+  private async notifierModification(
+    tx: Prisma.TransactionClient,
+    id: number,
+    champsModifies: string[],
+  ): Promise<void> {
+    const { nom } = await tx.utilisateur.findUniqueOrThrow({
+      where: { id },
+      select: { nom: true },
+    });
+    await this.notifications.enregistrer(
+      { type: 'UTILISATEUR_MODIFIE', ressourceId: String(id), libelle: nom, payload: { champsModifies } },
+      tx,
+    );
   }
 
   private async trouverOuEchouer(

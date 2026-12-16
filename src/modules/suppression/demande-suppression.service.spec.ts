@@ -4,6 +4,7 @@ import { ClsServiceManager } from 'nestjs-cls';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { NotificationService } from '../notification/notification.service.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import { AuditContextService } from '../../infrastructure/audit/audit-context.service.js';
 import { installerExtensions } from '../../infrastructure/prisma/prisma.service.js';
@@ -645,4 +646,60 @@ describe('reprise des demandes de l’ancien circuit', () => {
     ]);
     await base.close();
   }, 60_000);
+});
+
+describe('notifications des demandes', () => {
+  it('écrit la demande et la décision dans la transaction de l’action', async () => {
+    await db.exec(`
+      INSERT INTO securite.roles (id, code, nom, created_by, updated_by) VALUES (900, 'APPRO', 'Approbateurs', 8, 8)
+        ON CONFLICT DO NOTHING;
+      INSERT INTO securite.role_permissions (role_id, permission_id)
+        SELECT 900, id FROM securite.permissions WHERE code = 'suppression.approuver' ON CONFLICT DO NOTHING;
+      INSERT INTO securite.utilisateur_roles (utilisateur_id, role_id) VALUES (${APPROBATEUR}, 900) ON CONFLICT DO NOTHING;
+    `);
+    const publier = vi.fn();
+    const notifications = new NotificationService(prisma as unknown as PrismaService, {
+      declencher: publier,
+    } as never);
+    const avecNotifications = new DemandeSuppressionService(
+      prisma as unknown as PrismaService,
+      undefined,
+      notifications,
+    );
+    const lieu = await prisma.lieu.create({ data: { nom: 'À notifier' } });
+
+    const demande = await avecNotifications.demander({
+      modele: 'lieu', identifiant: String(lieu.id), motif: 'Doublon', demandeurId: DEMANDEUR,
+    });
+    await avecNotifications.rejeter(demande.id, APPROBATEUR, 'Encore utilisé');
+
+    const ecrites = await prisma.notification.findMany({
+      where: { ressourceId: String(demande.id), ressourceType: 'demande-suppression' },
+      include: { destinataires: { select: { utilisateurId: true } } },
+      orderBy: { id: 'asc' },
+    });
+    expect(ecrites.map((n) => [n.type, n.destinataires.map((d) => d.utilisateurId)])).toEqual([
+      ['SUPPRESSION_DEMANDEE', [APPROBATEUR]],
+      ['SUPPRESSION_REJETEE', [DEMANDEUR]],
+    ]);
+    expect(ecrites[1].message).toBe('Approbateur a rejeté la suppression de « À notifier » : Encore utilisé.');
+    expect(publier).toHaveBeenCalledTimes(2);
+  });
+
+  it('une décision refusée n’écrit aucune notification', async () => {
+    const notifications = new NotificationService(prisma as unknown as PrismaService, {
+      declencher: vi.fn(),
+    } as never);
+    const avecNotifications = new DemandeSuppressionService(prisma as unknown as PrismaService, undefined, notifications);
+    const lieu = await prisma.lieu.create({ data: { nom: 'Refus' } });
+    const demande = await avecNotifications.demander({
+      modele: 'lieu', identifiant: String(lieu.id), motif: 'Doublon', demandeurId: DEMANDEUR,
+    });
+    await expect(avecNotifications.approuver(demande.id, DEMANDEUR)).rejects.toBeInstanceOf(DecisionInterditeError);
+    expect(
+      await prisma.notification.count({
+        where: { ressourceId: String(demande.id), type: { not: 'SUPPRESSION_DEMANDEE' } },
+      }),
+    ).toBe(0);
+  });
 });

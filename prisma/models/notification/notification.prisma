@@ -19,6 +19,8 @@ enum ActionNotification {
   SUPPRESSION_ANNULEE   @map("suppression_annulee")
   DEMANDE_ATTESTATION   @map("demande_attestation")
   DECISION_ATTESTATION  @map("decision_attestation")
+  /// Suppression définitive (rôle, groupe) : la ressource n'existe plus.
+  SUPPRESSION           @map("suppression")
 
   @@map("action_notification")
   @@schema("notification")

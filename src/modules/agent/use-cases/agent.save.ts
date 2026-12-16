@@ -8,6 +8,7 @@ import type { AgentUseCaseTypes } from '../types/use-case.agent.types.js';
 import type { CreateAgent } from '../types/agent.types.js';
 import type { CreatePersonne } from '../../personne/personne.types.js';
 import type { CreateBeneficiary } from '../../beneficiary/types/beneficiary.types.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 @Injectable()
 export class SaveAgentUseCase {
@@ -16,6 +17,7 @@ export class SaveAgentUseCase {
     private readonly personneRepository: PersonneRepository,
     private readonly agentRepository: AgentRepository,
     private readonly beneficiaryRepository: BeneficiaryRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   private splitInput(input: AgentUseCaseTypes): {
@@ -68,7 +70,16 @@ export class SaveAgentUseCase {
         agentMatricule: input.matricule,
       };
       await this.beneficiaryRepository.create(beneficiary, tx);
+      await this.notifications.enregistrer(
+        {
+          type: 'AGENT_CREE',
+          ressourceId: String(input.matricule),
+          libelle: `${input.nom} ${input.prenom} (${input.matricule})`,
+        },
+        tx,
+      );
     });
+    this.notifications.publier();
     return input;
   }
 }

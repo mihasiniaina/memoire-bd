@@ -39,17 +39,17 @@ const parPermission = (permission: string): CibleNotification => ({
 const ciblee: CibleNotification = { categorie: CategorieNotification.CIBLEE };
 
 /** Création et modification d'une ressource, notifiées aux abonnés du sujet. */
-function crud(
-  prefixe: string,
+function crud<P extends string>(
+  prefixe: P,
   modele: string,
   ressourceType: string,
   /** Nom avec article indéfini (« un agent ») et défini (« l’agent »). */
   nom: { un: string; le: string },
   permission: string,
-): Record<string, DefinitionNotification> {
+): Record<`${P}_CREE` | `${P}_MODIFIE`, DefinitionNotification> {
   const cible = parPermission(permission);
   return {
-    [`${prefixe}_CREE`]: {
+    [`${prefixe}_CREE` as const]: {
       action: ActionNotification.CREATION,
       modele,
       ressourceType,
@@ -58,7 +58,7 @@ function crud(
       titre: `Ajout d’${nom.un}`,
       message: `{{acteur}} a ajouté ${nom.un} « {{libelle}} ».`,
     },
-    [`${prefixe}_MODIFIE`]: {
+    [`${prefixe}_MODIFIE` as const]: {
       action: ActionNotification.MODIFICATION,
       modele,
       ressourceType,
@@ -67,7 +67,7 @@ function crud(
       titre: `Modification d’${nom.un}`,
       message: `{{acteur}} a modifié ${nom.le} « {{libelle}} ».`,
     },
-  };
+  } as Record<`${P}_CREE` | `${P}_MODIFIE`, DefinitionNotification>;
 }
 
 const P = PERMISSIONS_NOTIFICATION;
@@ -84,6 +84,43 @@ export const REGISTRE_NOTIFICATIONS = {
   ...crud('ROLE', 'Role', 'role', { un: 'un rôle', le: 'le rôle' }, P.securite),
   ...crud('GROUPE', 'Groupe', 'groupe', { un: 'un groupe', le: 'le groupe' }, P.securite),
   ...crud('UTILISATEUR', 'Utilisateur', 'utilisateur', { un: 'un utilisateur', le: 'l’utilisateur' }, P.securite),
+
+  ROLE_SUPPRIME: {
+    action: ActionNotification.SUPPRESSION,
+    modele: 'Role',
+    ressourceType: 'role',
+    cible: parPermission(P.securite),
+    cliquable: false,
+    titre: 'Suppression d’un rôle',
+    message: '{{acteur}} a supprimé le rôle « {{libelle}} ».',
+  },
+  GROUPE_SUPPRIME: {
+    action: ActionNotification.SUPPRESSION,
+    modele: 'Groupe',
+    ressourceType: 'groupe',
+    cible: parPermission(P.securite),
+    cliquable: false,
+    titre: 'Suppression d’un groupe',
+    message: '{{acteur}} a supprimé le groupe « {{libelle}} ».',
+  },
+  INVITATION_RENVOYEE: {
+    action: ActionNotification.MODIFICATION,
+    modele: 'Invitation',
+    ressourceType: 'invitation',
+    cible: parPermission(P.securite),
+    cliquable: true,
+    titre: 'Invitation renvoyée',
+    message: '{{acteur}} a renvoyé l’invitation de « {{libelle}} ».',
+  },
+  INVITATION_ANNULEE: {
+    action: ActionNotification.MODIFICATION,
+    modele: 'Invitation',
+    ressourceType: 'invitation',
+    cible: parPermission(P.securite),
+    cliquable: true,
+    titre: 'Invitation annulée',
+    message: '{{acteur}} a annulé l’invitation de « {{libelle}} ».',
+  },
 
   ATTESTATION_DEMANDEE: {
     action: ActionNotification.DEMANDE_ATTESTATION,

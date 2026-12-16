@@ -33,6 +33,7 @@ import {
   ListeDemandesQueryDto,
   PageDemandesSuppressionDto,
 } from './dtos/demande-suppression.dto.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 export const PERMISSION_DEMANDER = 'suppression.demander';
 export const PERMISSION_APPROUVER = 'suppression.approuver';
@@ -61,6 +62,7 @@ export class DemandeSuppressionController {
   }
 
   @Post()
+  @Notifier('SUPPRESSION_DEMANDEE')
   @RequiertPermissions(PERMISSION_DEMANDER)
   @ActionMetier('Demande de suppression')
   @ApiOperation({ summary: 'Demander la suppression d’un élément' })
@@ -95,6 +97,7 @@ export class DemandeSuppressionController {
   }
 
   @Post(':id/approve')
+  @Notifier('SUPPRESSION_APPROUVEE')
   @HttpCode(HttpStatus.OK)
   @RequiertPermissions(PERMISSION_APPROUVER)
   @ActionMetier('Approbation d’une demande de suppression')
@@ -110,6 +113,7 @@ export class DemandeSuppressionController {
   }
 
   @Post(':id/reject')
+  @Notifier('SUPPRESSION_REJETEE')
   @HttpCode(HttpStatus.OK)
   @RequiertPermissions(PERMISSION_APPROUVER)
   @ActionMetier('Rejet d’une demande de suppression')
@@ -125,6 +129,7 @@ export class DemandeSuppressionController {
   }
 
   @Post(':id/cancel')
+  @Notifier('SUPPRESSION_ANNULEE')
   @HttpCode(HttpStatus.OK)
   @RequiertPermissions(PERMISSION_DEMANDER)
   @ActionMetier('Annulation d’une demande de suppression')

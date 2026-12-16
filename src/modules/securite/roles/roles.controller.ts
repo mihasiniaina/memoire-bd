@@ -30,6 +30,7 @@ import {
   RoleResponseDto,
 } from './dtos/role.dto.js';
 import { RolesService } from './roles.service.js';
+import { Notifier } from '../../notification/notifier.decorator.js';
 
 @ApiTags('Sécurité - Rôles')
 @Controller('roles')
@@ -54,6 +55,7 @@ export class RolesController {
   }
 
   @Post()
+  @Notifier('ROLE_CREE')
   @RequiertPermissions('roles.creer')
   @ApiOperation({ summary: 'Créer un rôle métier' })
   @ApiCreatedResponse({ type: RoleResponseDto })
@@ -62,6 +64,7 @@ export class RolesController {
   }
 
   @Patch(':id')
+  @Notifier('ROLE_MODIFIE')
   @RequiertPermissions('roles.modifier')
   @ApiOperation({ summary: 'Modifier un rôle métier' })
   @ApiOkResponse({ type: RoleResponseDto })
@@ -73,6 +76,7 @@ export class RolesController {
   }
 
   @Put(':id/permissions')
+  @Notifier('ROLE_MODIFIE')
   @RequiertPermissions('roles.permissions.gerer')
   @ApiOperation({ summary: 'Définir les permissions d’un rôle' })
   @ApiOkResponse({ type: RoleResponseDto })
@@ -84,6 +88,7 @@ export class RolesController {
   }
 
   @Delete(':id')
+  @Notifier('ROLE_SUPPRIME')
   @RequiertPermissions('roles.supprimer')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Supprimer un rôle non attribué' })

@@ -4,10 +4,14 @@ import type {
   ReadProvider,
   UpdatePartialProvider,
 } from '../types/provider.types.js';
+import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 @Injectable()
 export class UpdateProviderUseCase {
-  constructor(private readonly providerRepository: ProviderRepository) {}
+  constructor(
+    private readonly providerRepository: ProviderRepository,
+    private readonly notifications: NotificationService,
+  ) {}
 
   async updatePartial(
     id: number,
@@ -17,6 +21,14 @@ export class UpdateProviderUseCase {
     if (Object.values(input).every((value) => value === undefined)) {
       return this.providerRepository.findById(id);
     }
-    return this.providerRepository.updatePartial(id, input);
+    return this.notifications.executerEtNotifier(
+      (tx) => this.providerRepository.updatePartial(id, input, tx),
+      (r) => ({
+        type: 'PRESTATAIRE_MODIFIE',
+        ressourceId: String(r.id),
+        libelle: r.nom,
+        payload: { champsModifies: champsFournis(input) },
+      }),
+    );
   }
 }

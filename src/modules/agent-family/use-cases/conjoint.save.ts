@@ -6,6 +6,7 @@ import { BeneficiaryRepository } from '../../beneficiary/repositories/beneficiar
 import type { CreateConjoint } from '../types/conjoint.types.js';
 import type { CreateBeneficiary } from '../../beneficiary/types/beneficiary.types.js';
 import { EnfantInputDto } from '../dtos/famille-agent.dto.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 @Injectable()
 export class SaveConjointUseCase {
@@ -14,6 +15,7 @@ export class SaveConjointUseCase {
     private readonly personneRepository: PersonneRepository,
     private readonly conjointRepository: ConjointRepository,
     private readonly beneficiaryRepository: BeneficiaryRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   async execute(input: CreateConjoint): Promise<number> {
@@ -35,8 +37,19 @@ export class SaveConjointUseCase {
         agentMatricule: conjoint.familleAgent.agentMatricule,
       };
       await this.beneficiaryRepository.create(beneficiary, tx);
-
+      await this.notifications.enregistrer(
+        {
+          type: 'FAMILLE_AGENT_CREE',
+          ressourceId: String(conjoint.familleAgent.agentMatricule),
+          libelle: `${personne.nom} ${personne.prenom} (conjoint de l’agent ${conjoint.familleAgent.agentMatricule})`,
+          payload: { membre: 'conjoint', membreId: createdPersonne.id },
+        },
+        tx,
+      );
       return createdPersonne.id;
+    }).then((id) => {
+      this.notifications.publier();
+      return id;
     });
   }
 }

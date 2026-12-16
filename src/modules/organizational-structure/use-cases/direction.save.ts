@@ -6,6 +6,7 @@ import { StructureOrganisationnelleType } from '../types/structure-orga.types.js
 import type { CreateStructureOrganisationnelle } from '../types/structure-orga.types.js';
 import type { CreateDirection } from '../types/direction.types.js';
 import type { CreateDirectionUseCaseInput } from '../types/use-case.structure-orga.types.js';
+import { NotificationService } from '../../notification/notification.service.js';
 
 @Injectable()
 export class CreateDirectionUseCase {
@@ -13,6 +14,7 @@ export class CreateDirectionUseCase {
     private readonly prisma: PrismaService,
     private readonly structureRepository: StructureOrganisationnelleRepository,
     private readonly directionRepository: DirectionRepository,
+    private readonly notifications: NotificationService,
   ) {}
 
   private splitInput(input: CreateDirectionUseCaseInput): {
@@ -38,6 +40,16 @@ export class CreateDirectionUseCase {
     await this.prisma.$transaction(async (tx) => {
       await this.structureRepository.create(structure, tx);
       await this.directionRepository.create(direction, tx);
+      await this.notifications.enregistrer(
+        {
+          type: 'STRUCTURE_CREE',
+          ressourceId: input.codeDirection,
+          libelle: `Direction ${input.nomDirection}`,
+          payload: { niveau: 'direction' },
+        },
+        tx,
+      );
     });
+    this.notifications.publier();
   }
 }

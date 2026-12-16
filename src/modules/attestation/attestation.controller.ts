@@ -25,6 +25,7 @@ import {
 } from '@nestjs/swagger';
 import { AttestationResponseDto } from './dtos/attestation-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
+import { Notifier } from '../notification/notifier.decorator.js';
 
 @Controller('attestations')
 export class AttestationController {
@@ -37,6 +38,7 @@ export class AttestationController {
   ) {}
 
   @Post()
+  @Notifier('ATTESTATION_DEMANDEE')
   @ActionMetier('Création d’une attestation de prise en charge')
   @HttpCode(HttpStatus.CREATED)
   @ApiCreatedResponse({ description: 'Attestation créée.' })
@@ -45,6 +47,7 @@ export class AttestationController {
   }
 
   @Patch(':id')
+  @Notifier('ATTESTATION_MODIFIEE')
   @ActionMetier('Modification d’une attestation de prise en charge')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Attestation mise à jour.' })
@@ -56,6 +59,7 @@ export class AttestationController {
   }
 
   @Patch(':id/approval')
+  @Notifier('ATTESTATION_VALIDEE')
   @ActionMetier('Validation d’une attestation de prise en charge')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({
@@ -69,6 +73,7 @@ export class AttestationController {
   }
 
   @Patch(':id/rejection')
+  @Notifier('ATTESTATION_REFUSEE')
   @ActionMetier('Refus d’une attestation de prise en charge')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({
