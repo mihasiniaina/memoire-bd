@@ -4,6 +4,7 @@
 **Branche :** `feat/soft-delete` (identique à `develop` au moment de l'audit, commit `f38429d`)
 **Périmètre :** extension Prisma, suppressions en cascade des modules, routes, page frontend « Demandes de suppression »
 **Méthode :** lecture du code, puis scénarios exécutés sur une base PGlite qui reçoit toutes les migrations et utilise le client Prisma de l'application, avec les mêmes extensions qu'en production (voir § 5).
+**Mise à jour du 16 décembre 2026 :** la refonte est mergée dans `develop`. Le circuit de suppression livré est décrit au § 6, l'état de chaque constat au § 7.
 
 ---
 
@@ -230,7 +231,88 @@ Un test temporaire, non commité, a appliqué toutes les migrations sur PGlite e
 
 Pour rejouer : reprendre la mise en place de [journalisation.prisma.spec.ts](../../../src/infrastructure/journalisation/journalisation.prisma.spec.ts) (migrations, `SET TIME ZONE 'UTC'`, `installerExtensions`), puis enchaîner les scénarios ci-dessus. C'est le point de départ proposé pour les tests du lot 1.
 
-## 6. Suivi après la refonte
+## 6. Circuit livré par la refonte
+
+Les §§ 1 à 5 décrivent l'état **avant** la refonte. Le circuit livré remplace les routes de suppression propres à chaque module.
+
+### Demandes de suppression
+
+Une demande (`suppression.demandes_suppression`) porte :
+
+- la racine demandée ;
+- l'option « avec éléments dépendants » (vraie par défaut) ;
+- un motif obligatoire ;
+- le statut : `EN_ATTENTE`, `APPROUVEE`, `REJETEE` ou `ANNULEE` ;
+- le demandeur, le décideur, les dates et le commentaire de décision.
+
+Chaque ligne entraînée est un élément de la demande (`elements_demande_suppression`), avec un rôle :
+
+- `RACINE` : la ligne demandée ;
+- `REGROUPEMENT` : `personne`, `structureOrganisationnelle` et `familleAgent`, qui suivent toujours leur membre ;
+- `FILLE` : une ligne métier dépendante.
+
+Un index unique partiel garantit qu'une ligne n'appartient qu'à une seule demande active.
+
+### Graphe de cascade
+
+Le graphe est défini à un seul endroit : `src/modules/suppression/domain/graphe-suppression.ts`.
+
+- agent → conjoints, enfants, bénéficiaire → attestations ;
+- lieu ou catégorie de prestataire → prestataires → attestations ;
+- direction → services.
+
+Pour une catégorie d'agent, un service, une agence ou une direction, les agents qui y sont rattachés sont détachés à l'approbation, pas supprimés.
+
+Sans l'option « avec éléments dépendants », une demande est refusée (409) tant qu'il existe des éléments dépendants actifs.
+
+### Règles
+
+- **Lignes en attente** : elles sont cachées des listes. Une lecture ou une écriture directe répond 409 avec le numéro de la demande. Une ligne supprimée est simplement introuvable.
+- **Parents** : on ne peut ni créer ni rattacher une ligne sous un parent en attente ou supprimé.
+- **Décision unique** : approuver, rejeter ou annuler s'applique à toute la demande. Le demandeur ne peut pas décider sa propre demande ; seul lui peut l'annuler.
+- **Demande périmée** : l'approbation est refusée si l'arbre a gagné des éléments dépendants depuis la demande.
+- **Statut verrouillé** : seul le moteur de demandes écrit `suppressionStatut`. Toute autre écriture est refusée par l'extension.
+- **Fichiers** : les fichiers stockés (attestations…) sont effacés après le commit de l'approbation.
+- **Reprise** : les lignes déjà en attente avant la refonte sont devenues des demandes du compte système (migration `20261216110000`).
+
+### API et permissions
+
+| Route | Permission |
+|---|---|
+| `GET /deletion-requests/preview` | `suppression.demander` |
+| `POST /deletion-requests` | `suppression.demander` |
+| `GET /deletion-requests`, `GET /deletion-requests/:id` | session |
+| `POST /deletion-requests/:id/approve` et `/reject` | `suppression.approuver` |
+| `POST /deletion-requests/:id/cancel` | `suppression.demander` |
+
+Les deux permissions sont données au rôle ADMIN par migration.
+
+### Frontend
+
+- **Boîte de dialogue commune** : elle est utilisée par les agents, la famille, les prestataires, les référentiels et les attestations. Elle affiche l'arbre des lignes entraînées, l'option « avec éléments dépendants » et le motif.
+- **Page « Demandes de suppression »** : filtre par statut, arbre de chaque demande, approbation ou rejet avec commentaire, annulation de sa propre demande.
+- **Mode mock** : il reproduit la même cascade.
+
+## 7. État des constats
+
+| # | État | Détail |
+|---|---|---|
+| S1, S2 | Corrigé | Arbre dédoublonné, lignes déjà supprimées ignorées |
+| S3 | Corrigé | Permissions distinctes, demandeur ≠ décideur |
+| S4 | Corrigé | Voir ci-dessous |
+| S5 | Corrigé en partie | Voir ci-dessous |
+| S6 | Corrigé | Contrôle des parents à la création et à la modification |
+| S7 | Corrigé | Une ligne n'appartient qu'à une demande ; le rejet ne touche que ses éléments |
+| S8 | Corrigé | 404 pour une ligne absente, 409 pour une ligne déjà en demande ou une demande déjà traitée |
+| S9 | Corrigé | Une ligne supprimée est introuvable (404 ou `null`), plus de 410 |
+| S10 | Décidé | Les lignes en attente sont gelées (409) |
+| S11 | Ouvert | La valeur `REJETE` signifie toujours « supprimée » en base. Le renommage demande une migration d'enum. |
+| S12 | Remplacé | Le motif est porté par la demande ; `cause_suppression` n'est plus utilisée |
+| S13 | Décidé | Les fichiers sont effacés après l'approbation, sans délai de rétention |
+| S14 | Corrigé | 32 tests sur PGlite pour le circuit de suppression |
+| S15 | Corrigé | Une seule API, avec motif, demandeur, arbre et décision |
+
+### Détail de S4 et S5
 
 **S4 (relations chargées)** : corrigé dans l'extension, sans filtre à poser à la main. Une relation « to-many » reçue avec des arguments de liste (`where`, `take`, `orderBy`…) est filtrée en SQL, ce qui garde la pagination exacte. Toute autre relation est nettoyée après la requête : la ligne cachée sort de la liste, ou la relation simple devient `null`. Restent hors de portée les filtres de relation dans un `where` (`some`, `every`, `none`) et les compteurs `_count`, qui comptent encore les lignes cachées.
 
