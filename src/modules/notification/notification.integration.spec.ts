@@ -6,6 +6,7 @@ import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import type { EventPublisher } from '../../infrastructure/messaging/event-publisher.js';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
+import { NotificationPurgeService } from './notification-purge.service.js';
 import { NotificationLectureService } from './notification-lecture.service.js';
 import { NotificationRelaisService, type MessageNotification } from './notification-relais.service.js';
 import { NotificationService } from './notification.service.js';
@@ -145,7 +146,7 @@ describe('notifications sur PostgreSQL', () => {
     const total = await prisma.notification.count();
     expect(publies).toHaveLength(total);
     expect(await prisma.notification.count({ where: { publieeLe: null } })).toBe(0);
-    expect(publies[0].destinataires.sort()).toEqual([PAR_ROLE, PAR_GROUPE]);
+    expect(publies[0].destinataires.sort((a, b) => a - b)).toEqual([PAR_ROLE, PAR_GROUPE]);
   });
 
   it('une transaction annulée n’écrit pas de notification', async () => {
@@ -157,5 +158,39 @@ describe('notifications sur PostgreSQL', () => {
       }),
     ).rejects.toThrow('échec métier');
     expect(await prisma.notification.count()).toBe(avant);
+  });
+
+  it('purge lues après 15 jours de lecture, non lues après 45 jours, puis les orphelines', async () => {
+    const jours = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+    const purge = new NotificationPurgeService(prisma as unknown as PrismaService);
+    await prisma.notificationDestinataire.deleteMany();
+    await prisma.notification.deleteMany();
+
+    const creer = (destinataires: { statut: 'LUE' | 'NON_LUE'; lueLe?: Date; creeeLe: Date }[]) =>
+      prisma.notification.create({
+        data: {
+          type: 'AGENT_CREE', action: 'CREATION', categorie: 'PERMISSION', ressourceType: 'agent',
+          cliquable: true, titre: 't', message: 'm', publieeLe: new Date(),
+          destinataires: {
+            create: destinataires.map((d, i) => ({ ...d, utilisateurId: [PAR_ROLE, PAR_GROUPE][i] })),
+          },
+        },
+      });
+    const lueRecemment = await creer([{ statut: 'LUE', lueLe: jours(14), creeeLe: jours(60) }]);
+    const lueAncienne = await creer([{ statut: 'LUE', lueLe: jours(16), creeeLe: jours(20) }]);
+    const nonLueRecente = await creer([{ statut: 'NON_LUE', creeeLe: jours(44) }]);
+    const mixte = await creer([
+      { statut: 'NON_LUE', creeeLe: jours(46) },
+      { statut: 'NON_LUE', creeeLe: jours(10) },
+    ]);
+    const nonPubliee = await creer([{ statut: 'LUE', lueLe: jours(30), creeeLe: jours(30) }]);
+    await prisma.notification.update({ where: { id: nonPubliee.id }, data: { publieeLe: null } });
+
+    expect(await purge.purger()).toEqual({ lues: 2, nonLues: 1, notifications: 1 });
+
+    const restantes = (await prisma.notification.findMany({ select: { id: true } })).map((n) => n.id);
+    expect(restantes.sort()).toEqual([lueRecemment.id, nonLueRecente.id, mixte.id, nonPubliee.id].sort());
+    expect(restantes).not.toContain(lueAncienne.id);
+    expect(await prisma.notificationDestinataire.count({ where: { notificationId: mixte.id } })).toBe(1);
   });
 });
