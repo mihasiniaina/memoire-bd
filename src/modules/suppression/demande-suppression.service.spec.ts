@@ -501,6 +501,80 @@ describe('lignes en attente et parents indisponibles', () => {
   });
 });
 
+describe('relations chargées (S4)', () => {
+  it('include : les lignes en attente ou supprimées n’apparaissent pas', async () => {
+    const { lieu, prestataires } = await creerLieuAvecPrestataires(3);
+    const enAttente = await demander('prestataire', prestataires[0].id);
+    const supprime = await demander('prestataire', prestataires[1].id);
+    await service.approuver(supprime.id, APPROBATEUR);
+
+    const charge = await prisma.lieu.findUnique({
+      where: { id: lieu.id },
+      include: { prestataires: true },
+    });
+    expect(charge.prestataires.map((p: any) => p.id)).toEqual([prestataires[2].id]);
+    expect(enAttente.statut).toBe('EN_ATTENTE');
+  });
+
+  it('pagination : le filtre est appliqué en SQL, avant take', async () => {
+    const { lieu, prestataires } = await creerLieuAvecPrestataires(3);
+    await demander('prestataire', prestataires[0].id);
+
+    const charge = await prisma.lieu.findUnique({
+      where: { id: lieu.id },
+      include: { prestataires: { orderBy: { id: 'asc' }, take: 2 } },
+    });
+    expect(charge.prestataires.map((p: any) => p.id)).toEqual([
+      prestataires[1].id,
+      prestataires[2].id,
+    ]);
+  });
+
+  it('select imbriqué : filtre sans exposer le statut', async () => {
+    const { lieu, prestataires } = await creerLieuAvecPrestataires(2);
+    await demander('prestataire', prestataires[0].id);
+
+    const [charge] = await prisma.lieu.findMany({
+      where: { id: lieu.id },
+      select: { nom: true, prestataires: { select: { nom: true } } },
+    });
+    expect(charge.prestataires).toEqual([{ nom: prestataires[1].nom }]);
+  });
+
+  it('relation simple vers une ligne en attente : null', async () => {
+    await prisma.structureOrganisationnelle.create({
+      data: { id: 'DIR-S4', structureOrganisationnelleType: 'DIRECTION' },
+    });
+    await prisma.direction.create({ data: { codeDirection: 'DIR-S4', nom: 'Direction S4' } });
+    await prisma.service.create({
+      data: { codeService: 'SRV-S4', nom: 'Service S4', codeDirection: 'DIR-S4' },
+    });
+    const agent = await creerAgent({ serviceID: 'SRV-S4', structureID: 'DIR-S4' });
+    await demander('service', 'SRV-S4');
+
+    const charge = await prisma.agent.findUnique({
+      where: { matricule: agent.matricule },
+      include: { service: true },
+    });
+    expect(charge.service).toBeNull();
+  });
+
+  it('imbrication sur plusieurs niveaux', async () => {
+    const { lieu, prestataires } = await creerLieuAvecPrestataires(1);
+    const agent = await creerAgent();
+    await creerBeneficiaire(agent.id);
+    const gardee = await creerAttestation(prestataires[0].id, `IDP-${agent.id}`);
+    const cachee = await creerAttestation(prestataires[0].id, `IDP-${agent.id}`);
+    await demander('attestation', cachee.id);
+
+    const charge = await prisma.lieu.findUnique({
+      where: { id: lieu.id },
+      include: { prestataires: { include: { attestations: true } } },
+    });
+    expect(charge.prestataires[0].attestations.map((a: any) => a.id)).toEqual([gardee.id]);
+  });
+});
+
 describe('reprise des demandes de l’ancien circuit', () => {
   it('chaque ligne déjà en attente devient une demande du compte système', async () => {
     const base = new PGlite({ extensions: { btree_gist } });

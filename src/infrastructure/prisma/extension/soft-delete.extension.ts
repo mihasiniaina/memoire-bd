@@ -80,6 +80,31 @@ const withActive = (where?: Record<string, any>) => ({
   AND: [...asArray(where?.AND), ACTIVE],
 });
 
+/**
+ * Relation arguments that only a to-many relation accepts: when one is
+ * present, the active filter can go into the query itself.
+ */
+const LIST_ONLY_KEYS = [
+  'where',
+  'orderBy',
+  'take',
+  'skip',
+  'cursor',
+  'distinct',
+];
+
+/** How one loaded relation must be cleaned once the query returns. */
+type RelationScope = {
+  /** Target model is soft-deletable: hidden rows are removed. */
+  managed: boolean;
+  /** `suppressionStatut` was added to the selection and must be removed. */
+  injected: boolean;
+  nested: Map<string, RelationScope>;
+};
+
+const isPlainObject = (v: unknown): v is Record<string, any> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
 const delegateName = (model: string) =>
   model.charAt(0).toLowerCase() + model.slice(1);
 
@@ -107,6 +132,110 @@ export function createSoftDeleteExtension(
   const blocked = new Set<SoftDeleteOperation>(config.operations);
 
   const raw = (model: string): any => (base as any)[delegateName(model)];
+
+  /** Relation fields per model: field name to target model. */
+  const relations = new Map<string, Map<string, string>>();
+  const dataModel = (base as any)._runtimeDataModel?.models ?? {};
+  for (const [name, definition] of Object.entries<any>(dataModel)) {
+    const fields = new Map<string, string>();
+    for (const field of definition.fields ?? []) {
+      if (field.kind === 'object') fields.set(field.name, field.type);
+    }
+    relations.set(name, fields);
+  }
+
+  /**
+   * Hides pending and deleted rows inside loaded relations (S4). Prisma
+   * applies no extension to nested reads, so the selection is rewritten:
+   * a to-many relation with list arguments gets the active filter in SQL
+   * (pagination stays exact); any other relation is cleaned after the query.
+   */
+  function scopeSelection(
+    model: string,
+    selection: Record<string, any>,
+  ): { selection: Record<string, any>; scopes: Map<string, RelationScope> } {
+    const fields = relations.get(model);
+    const scopes = new Map<string, RelationScope>();
+    if (!fields) return { selection, scopes };
+    const next: Record<string, any> = { ...selection };
+    for (const [key, value] of Object.entries(selection)) {
+      const target = fields.get(key);
+      if (!target || !value) continue;
+      const managed = models.has(target);
+      let relationArgs: Record<string, any> = isPlainObject(value)
+        ? { ...value }
+        : {};
+      let injected = false;
+      let nested = new Map<string, RelationScope>();
+
+      if (managed && LIST_ONLY_KEYS.some((k) => k in relationArgs)) {
+        relationArgs.where = withActive(relationArgs.where);
+      }
+      if (isPlainObject(relationArgs.select)) {
+        const scoped = scopeSelection(target, relationArgs.select);
+        relationArgs.select = scoped.selection;
+        nested = scoped.scopes;
+        if (managed && !relationArgs.select[SOFT_DELETE_FIELD]) {
+          relationArgs.select[SOFT_DELETE_FIELD] = true;
+          injected = true;
+        }
+      } else if (isPlainObject(relationArgs.include)) {
+        const scoped = scopeSelection(target, relationArgs.include);
+        relationArgs.include = scoped.selection;
+        nested = scoped.scopes;
+      }
+      if (!managed && nested.size === 0) continue;
+
+      const untouched = value === true && relationArgs.where === undefined;
+      if (!untouched) next[key] = relationArgs;
+      scopes.set(key, { managed, injected, nested });
+    }
+    return { selection: next, scopes };
+  }
+
+  function cleanRow(row: any, scopes: Map<string, RelationScope>): any {
+    if (!isPlainObject(row)) return row;
+    for (const [key, scope] of scopes) {
+      if (!(key in row)) continue;
+      const value = row[key];
+      if (Array.isArray(value)) {
+        row[key] = value
+          .filter((item) => !scope.managed || item?.[SOFT_DELETE_FIELD] == null)
+          .map((item) => cleanChild(item, scope));
+      } else if (isPlainObject(value)) {
+        row[key] =
+          scope.managed && value[SOFT_DELETE_FIELD] != null
+            ? null
+            : cleanChild(value, scope);
+      }
+    }
+    return row;
+  }
+
+  function cleanChild(item: any, scope: RelationScope): any {
+    cleanRow(item, scope.nested);
+    if (scope.injected && isPlainObject(item)) delete item[SOFT_DELETE_FIELD];
+    return item;
+  }
+
+  function scopeArgs(model: string, args: any) {
+    if (!isPlainObject(args)) return null;
+    const key = isPlainObject(args.include)
+      ? 'include'
+      : isPlainObject(args.select)
+        ? 'select'
+        : null;
+    if (!key) return null;
+    const scoped = scopeSelection(model, args[key]);
+    if (scoped.scopes.size === 0) return null;
+    return {
+      args: { ...args, [key]: scoped.selection },
+      clean: (result: any) =>
+        Array.isArray(result)
+          ? result.map((row) => cleanRow(row, scoped.scopes))
+          : cleanRow(result, scoped.scopes),
+    };
+  }
 
   /** Active deletion request holding the given row, if any. */
   async function pendingRequestOf(
@@ -206,69 +335,76 @@ export function createSoftDeleteExtension(
          * Adds active-record filters and status guards, then distinguishes a
          * rejected record from a genuinely missing one for singular reads/writes.
          */
-        async $allOperations({ model, operation, args, query }: any) {
-          // Internal query (assertNotRejected): skip filters and run it as-is.
-          if (internalQueryContext.getStore()) return query(args);
-          if (!models.has(model)) return query(args);
-
-          // Hard deletes are forbidden for managed models. This is the guard
-          // that actually runs at runtime: model-level overrides do not survive
-          // the `Object.assign` flattening done in PrismaService.
-          if (operation === 'delete' || operation === 'deleteMany') {
-            return throwHardDeleteForbidden(model);
-          }
-
-          const a = args as Record<string, any>;
-
-          const group = OPERATION_GROUP[operation];
-          if (!group || !blocked.has(group)) return query(args);
-
-          // --- find ---
-          if (group === 'find') {
-            if (LIST_READS.has(operation)) {
-              return query({ ...a, where: withActive(a.where) });
-            }
-            let notFound: unknown;
-            try {
-              const result = await query({ ...a, where: withActive(a.where) });
-              if (result !== null) return result;
-            } catch (e) {
-              if (!isNotFound(e)) throw e;
-              notFound = e;
-            }
-            await assertNotPending(model, a.where);
-            if (notFound) throw notFound;
-            return null;
-          }
-
-          // --- create ---
-          if (group === 'create') {
-            for (const r of asArray(a.data)) {
-              guardStatus(model, r);
-              await assertParentsAvailable(model, r);
-            }
-            return query(args);
-          }
-
-          // --- update ---
-          for (const r of [a.data, a.create, a.update].filter(Boolean)) {
-            guardStatus(model, r);
-            await assertParentsAvailable(
-              model,
-              r,
-              BULK_WRITES.has(operation) || r === a.create
-                ? undefined
-                : a.where,
-            );
-          }
-
-          if (BULK_WRITES.has(operation)) {
-            return query({ ...a, where: withActive(a.where) });
-          }
-          await assertNotPending(model, a.where);
-          return query({ ...a, where: withActive(a.where) });
+        async $allOperations(params: any) {
+          // Internal query (deletion engine): skip filters and run it as-is.
+          if (internalQueryContext.getStore()) return params.query(params.args);
+          const scoped = blocked.has('find')
+            ? scopeArgs(params.model, params.args)
+            : null;
+          if (!scoped) return handle(params);
+          const result = await handle({ ...params, args: scoped.args });
+          return scoped.clean(result);
         },
       },
     },
   });
+
+  async function handle({ model, operation, args, query }: any) {
+    if (!models.has(model)) return query(args);
+
+    // Hard deletes are forbidden for managed models. This is the guard
+    // that actually runs at runtime: model-level overrides do not survive
+    // the `Object.assign` flattening done in PrismaService.
+    if (operation === 'delete' || operation === 'deleteMany') {
+      return throwHardDeleteForbidden(model);
+    }
+
+    const a = args as Record<string, any>;
+
+    const group = OPERATION_GROUP[operation];
+    if (!group || !blocked.has(group)) return query(args);
+
+    // --- find ---
+    if (group === 'find') {
+      if (LIST_READS.has(operation)) {
+        return query({ ...a, where: withActive(a.where) });
+      }
+      let notFound: unknown;
+      try {
+        const result = await query({ ...a, where: withActive(a.where) });
+        if (result !== null) return result;
+      } catch (e) {
+        if (!isNotFound(e)) throw e;
+        notFound = e;
+      }
+      await assertNotPending(model, a.where);
+      if (notFound) throw notFound;
+      return null;
+    }
+
+    // --- create ---
+    if (group === 'create') {
+      for (const r of asArray(a.data)) {
+        guardStatus(model, r);
+        await assertParentsAvailable(model, r);
+      }
+      return query(args);
+    }
+
+    // --- update ---
+    for (const r of [a.data, a.create, a.update].filter(Boolean)) {
+      guardStatus(model, r);
+      await assertParentsAvailable(
+        model,
+        r,
+        BULK_WRITES.has(operation) || r === a.create ? undefined : a.where,
+      );
+    }
+
+    if (BULK_WRITES.has(operation)) {
+      return query({ ...a, where: withActive(a.where) });
+    }
+    await assertNotPending(model, a.where);
+    return query({ ...a, where: withActive(a.where) });
+  }
 }
