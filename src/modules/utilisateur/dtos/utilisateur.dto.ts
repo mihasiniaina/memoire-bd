@@ -15,6 +15,7 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TypeGroupe } from '../../../generated/prisma/enums.js';
 import { InvitationResponseDto } from '../../securite/invitations/dtos/invitation.dto.js';
+import { IsGmail } from '../../../common/utils/gmail.js';
 
 const nettoyerNom = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -53,6 +54,7 @@ export class CreerUtilisateurDto {
 
   @Transform(normaliserEmail)
   @IsEmail({}, { message: 'L’adresse e-mail est invalide.' })
+  @IsGmail()
   @MaxLength(254)
   email!: string;
 
@@ -88,6 +90,7 @@ export class ModifierUtilisateurDto {
   @ValidateIf((_objet: object, valeur: unknown) => valeur !== undefined)
   @Transform(normaliserEmail)
   @IsEmail({}, { message: 'L’adresse e-mail est invalide.' })
+  @IsGmail()
   @MaxLength(254)
   email?: string;
 
