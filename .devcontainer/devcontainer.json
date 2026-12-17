@@ -4,7 +4,7 @@
   "service": "app",
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "remoteUser": "node",
-  "forwardPorts": [3000],
+  "forwardPorts": [3000, 8080],
   "postCreateCommand": "npm install",
   "postAttachCommand": "echo 'Environnement prêt'"
 }
