@@ -1,4 +1,9 @@
 import 'dotenv/config';
+import { ClsServiceManager } from 'nestjs-cls';
+import { AuditContextService } from '../src/infrastructure/audit/audit-context.service.js';
+import { EventPublisher } from '../src/infrastructure/messaging/event-publisher.js';
+import { NotificationRelaisService } from '../src/modules/notification/notification-relais.service.js';
+import { NotificationService } from '../src/modules/notification/notification.service.js';
 import { StatutInvitation } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService } from '../src/modules/auth/keycloak/keycloak-admin.service.js';
@@ -210,9 +215,22 @@ async function bootstrapAdmin(
 }
 
 async function main(): Promise<void> {
-  const prisma = new PrismaService();
+  const audit = new AuditContextService(ClsServiceManager.getClsService());
+  const prisma = new PrismaService(audit);
   const keycloak = new KeycloakAdminService();
-  const invitations = new InvitationsService(prisma, keycloak);
+  // Le seed ne publie rien sur RabbitMQ : les notifications restent dans
+  // l'outbox, et le relais de l'API les publiera à son prochain passage.
+  const publisherInactif = new (class extends EventPublisher {
+    publier(): Promise<void> {
+      return Promise.reject(new Error('Publication indisponible dans le seed.'));
+    }
+  })();
+  const notifications = new NotificationService(
+    prisma,
+    new NotificationRelaisService(prisma, publisherInactif),
+    audit,
+  );
+  const invitations = new InvitationsService(prisma, keycloak, notifications);
 
   await prisma.$connect();
   try {

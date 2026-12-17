@@ -6,5 +6,6 @@
     "declaration": false,
     "sourceMap": false
   },
-  "include": ["scripts/seed-securite.ts", "src/**/*.ts"]
+  "include": ["scripts/seed-securite.ts", "src/**/*.ts"],
+  "exclude": ["src/**/*.spec.ts", "src/**/*.test.ts"]
 }
