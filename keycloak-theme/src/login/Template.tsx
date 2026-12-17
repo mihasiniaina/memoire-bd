@@ -10,6 +10,20 @@ import type { KcContext } from "./KcContext";
 
 const LOGO_URL = `${import.meta.env.BASE_URL}img/logo-cem.png`;
 
+/** Phrases décoratives affichées en filigrane derrière le formulaire. */
+const TEXTES_FOND = [
+    "Demandes de prise en charge",
+    "Suivi des remboursements",
+    "Agents et familles",
+    "Bénéficiaires",
+    "Prestataires de santé",
+    "Attestations médicales",
+    "Référentiels et structures",
+    "Journal d'activité",
+    "Notifications en temps réel",
+    "Accès sécurisé et confidentiel"
+];
+
 export default function Template(props: TemplateProps<KcContext, I18n>) {
     const {
         displayInfo = false,
@@ -60,52 +74,35 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
 
     return (
         <div className="cem-page">
-            <div
-                className="cem-decoration cem-decoration-left"
-                aria-hidden="true"
-            />
-            <div
-                className="cem-decoration cem-decoration-right"
-                aria-hidden="true"
-            />
+            <div className="cem-backdrop" aria-hidden="true">
+                <p className="cem-backdrop-mark">CEM</p>
+                <ul className="cem-backdrop-lines">
+                    {TEXTES_FOND.map((texte, i) => (
+                        <li key={texte} style={{ ["--i" as string]: i }}>
+                            {texte}
+                        </li>
+                    ))}
+                </ul>
+            </div>
 
             <main className="cem-shell">
-                <aside className="cem-brand">
-                    <div className="cem-brand-content">
-                        <div className="cem-logo-card">
-                            <img
-                                className="cem-logo"
-                                src={LOGO_URL}
-                                alt="Caisse d'Épargne Madagascar"
-                            />
+                <section className="cem-panel">
+                    <div className="cem-panel-brand">
+                        <img
+                            className="cem-logo"
+                            src={LOGO_URL}
+                            alt="Caisse d'Épargne de Madagascar"
+                        />
+                        <div>
+                            <p className="cem-panel-brand-name">
+                                Caisse d'Épargne de Madagascar
+                            </p>
+                            <p className="cem-panel-brand-app">
+                                Espace Frais Médicaux
+                            </p>
                         </div>
-
-                        <p className="cem-brand-eyebrow">
-                            Caisse d'Épargne Madagascar
-                        </p>
-                        <h2 className="cem-brand-title">
-                            Espace Frais Médicaux
-                        </h2>
-                        <p className="cem-brand-text">
-                            Votre espace sécurisé pour gérer vos demandes de
-                            prise en charge et suivre vos remboursements en
-                            toute sérénité.
-                        </p>
-
-                        <ul className="cem-brand-list">
-                            <li>Demandes de prise en charge centralisées</li>
-                            <li>Suivi des remboursements en toute transparence</li>
-                            <li>Accès sécurisé et confidentiel</li>
-                        </ul>
                     </div>
 
-                    <p className="cem-brand-foot">
-                        <span className="cem-lock" aria-hidden="true" />
-                        Accès réservé aux collaborateurs CEM
-                    </p>
-                </aside>
-
-                <section className="cem-panel">
                     <header className="cem-panel-head">
                         <div className="cem-heading">
                             <p className="cem-panel-eyebrow">
@@ -300,15 +297,15 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
 function getSousTitre(pageId: KcContext["pageId"]): string | null {
     switch (pageId) {
         case "login.ftl":
-            return "Connectez-vous avec votre adresse e-mail professionnelle pour accéder à votre espace.";
+            return "Connectez-vous avec votre adresse Gmail pour accéder à votre espace.";
         case "login-update-profile.ftl":
             return "Complétez votre profil pour finaliser l'activation de votre compte.";
         case "login-update-password.ftl":
             return "Choisissez un mot de passe robuste pour sécuriser votre compte.";
         case "login-verify-email.ftl":
-            return "Vérifiez votre adresse e-mail pour continuer.";
+            return "Vérifiez votre adresse Gmail pour continuer.";
         case "login-reset-password.ftl":
-            return "Saisissez votre adresse e-mail pour recevoir un lien de réinitialisation.";
+            return "Saisissez votre adresse Gmail pour recevoir un lien de réinitialisation.";
         default:
             return null;
     }
