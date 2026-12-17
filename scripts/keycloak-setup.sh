@@ -61,6 +61,20 @@ $KC update "realms/$REALM" \
   -s defaultLocale=fr \
   -s "displayName=Caisse d'Épargne - Frais médicaux" >/dev/null
 
+# Adresse e-mail = compte Gmail uniquement (même motif que le BFF,
+# src/common/utils/gmail.ts, et que le thème). Keycloak le vérifie à chaque
+# création ou modification d'un compte (console admin, API, profil).
+# La sortie de kcadm est indentée de façon stable : on insère le validateur
+# `pattern` dans le bloc `validations` de l'attribut email, une seule fois.
+UP_FILE=/tmp/user-profile.json
+$KC get "realms/$REALM/users/profile" > "$UP_FILE"
+if ! grep -q 'gmail' "$UP_FILE"; then
+  sed -i '/"name" : "email"/,/"validations" : {/ s|"validations" : {|"validations" : { "pattern" : { "pattern" : "(?i)^(?!\\\\.)(?!.*\\\\.\\\\.)[a-z0-9.]{5,29}[a-z0-9](\\\\+[a-z0-9._-]+)?@gmail\\\\.com$", "error-message" : "invalidEmailMessage" },|' "$UP_FILE"
+  grep -q 'gmail' "$UP_FILE" || { echo "Règle Gmail : bloc email introuvable." >&2; exit 1; }
+  $KC update "realms/$REALM/users/profile" -f "$UP_FILE" >/dev/null
+fi
+rm -f "$UP_FILE"
+
 BFF_ID=$($KC get clients -r "$REALM" -q clientId="$BFF_CLIENT" --fields id --format csv --noquotes)
 if [ -z "$BFF_ID" ]; then
   $KC create clients -r "$REALM" \

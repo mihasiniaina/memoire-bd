@@ -11,7 +11,13 @@ export default defineConfig({
             themeVersion: "1.0.0",
             artifactId: "keycloak-theme-cem",
             groupId: "mg.cem.frais-medicaux",
-            accountThemeImplementation: "none"
+            accountThemeImplementation: "none",
+            // Keycloak 26 uniquement : un seul jar, monté tel quel dans
+            // /opt/keycloak/providers par .devcontainer/docker-compose.yml.
+            keycloakVersionTargets: {
+                "22-to-25": false,
+                "all-other-versions": "keycloak-theme-cem.jar"
+            }
         })
     ]
 });

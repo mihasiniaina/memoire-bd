@@ -8,6 +8,10 @@ services:
     env_file:
       - .env
     command: sleep infinity
+    # Keycloak partage la pile réseau de « app » : localhost:8080 y désigne Keycloak,
+    # aussi bien pour le navigateur (port publié ici) que pour NestJS (KEYCLOAK_URL).
+    ports:
+      - "127.0.0.1:8080:8080"
     depends_on:
       db:
         condition: service_healthy
@@ -54,12 +58,30 @@ services:
     networks:
       - app-network
 
+  keycloak:
+    image: keycloak/keycloak:latest
+    restart: unless-stopped
+    command: start-dev
+    network_mode: service:app
+    depends_on:
+      - app
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-change_me}
+    volumes:
+      # Volume de l'ancien conteneur keycloak-dev : realm, clients et utilisateurs conservés.
+      - keycloak_data:/opt/keycloak/data
+      # Thème de connexion CEM : le jar produit par `npm run build-keycloak-theme`
+      # (keycloak-theme/dist_keycloak) est chargé au démarrage. Après un nouveau
+      # build : `docker compose restart keycloak` suffit, rien à copier.
+      - ../keycloak-theme/dist_keycloak:/opt/keycloak/providers:ro
+
 volumes:
   postgres-data:
   rabbitmq-data:
+  keycloak_data:
+    external: true
 
 networks:
-  # Le conteneur Keycloak (hors compose) s'y rattache avec :
-  # docker network connect frais-medicaux-cem-backend_devcontainer_app-network keycloak-dev
   app-network:
     driver: bridge

@@ -55,216 +55,168 @@ body.cem-body {
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    padding: 40px 24px;
+    padding: 40px 20px;
     overflow: hidden;
+    isolation: isolate;
 }
 
-.cem-decoration {
+/* Fond : textes descriptifs de l'application en filigrane */
+.cem-backdrop {
     position: absolute;
-    border-radius: 999px;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
     pointer-events: none;
-    filter: blur(2px);
+    user-select: none;
+    background:
+        radial-gradient(1000px 600px at 50% 50%, rgba(255, 255, 255, 0.9), transparent 70%),
+        linear-gradient(135deg, #b3040f 0%, #e30613 45%, #8f030b 100%);
 }
 
-.cem-decoration-left {
-    top: -160px;
-    left: -140px;
-    width: 420px;
-    height: 420px;
-    border: 70px solid rgba(227, 6, 19, 0.07);
+.cem-backdrop-mark {
+    position: absolute;
+    right: -2vw;
+    bottom: -9vw;
+    margin: 0;
+    color: rgba(255, 255, 255, 0.07);
+    font-size: 34vw;
+    font-weight: 900;
+    letter-spacing: -0.06em;
+    line-height: 1;
 }
 
-.cem-decoration-right {
-    right: -180px;
-    bottom: -220px;
-    width: 520px;
-    height: 520px;
-    background: rgba(15, 23, 42, 0.035);
+.cem-backdrop-lines {
+    position: absolute;
+    inset: -4% -10%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    transform: rotate(-8deg);
+}
+
+.cem-backdrop-lines li {
+    color: rgba(255, 255, 255, 0.16);
+    font-size: clamp(28px, 4.6vw, 68px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    white-space: nowrap;
+    animation: cem-derive 60s linear infinite alternate;
+    animation-delay: calc(var(--i) * -6s);
+}
+
+/* décalage alterné pour casser l'alignement */
+.cem-backdrop-lines li:nth-child(3n + 2) {
+    padding-left: 18vw;
+}
+
+.cem-backdrop-lines li:nth-child(3n) {
+    padding-left: 36vw;
+}
+
+.cem-backdrop-lines li:nth-child(odd) {
+    -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.28);
+    color: transparent;
+}
+
+@keyframes cem-derive {
+    from { transform: translateX(-6vw); }
+    to { transform: translateX(6vw); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cem-backdrop-lines li {
+        animation: none;
+    }
 }
 
 .cem-shell {
     position: relative;
-    z-index: 1;
-    display: grid;
-    grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
-    width: 100%;
-    max-width: 1120px;
-    min-height: 660px;
-    overflow: hidden;
-    border: 1px solid rgba(226, 232, 240, 0.95);
-    border-radius: 24px;
-    background: #ffffff;
-    box-shadow:
-        0 32px 80px rgba(15, 23, 42, 0.16),
-        0 4px 14px rgba(15, 23, 42, 0.06);
-}
-
-/* ------------------------------------------------------------------ */
-/* Brand panel                                                        */
-/* ------------------------------------------------------------------ */
-
-.cem-brand {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    padding: 48px 44px 36px;
-    background:
-        linear-gradient(158deg, #0f172a 0%, #111c33 56%, #1b2941 100%);
-    color: #ffffff;
-}
-
-.cem-brand::before {
-    content: "";
-    position: absolute;
-    top: -150px;
-    right: -190px;
-    width: 420px;
-    height: 420px;
-    border: 64px solid rgba(227, 6, 19, 0.16);
-    border-radius: 50%;
-}
-
-.cem-brand::after {
-    content: "";
-    position: absolute;
-    bottom: -130px;
-    left: -110px;
-    width: 300px;
-    height: 300px;
-    border-radius: 50%;
-    background: radial-gradient(
-        circle,
-        rgba(227, 6, 19, 0.22),
-        transparent 68%
-    );
-}
-
-.cem-brand-content,
-.cem-brand-foot {
-    position: relative;
-    z-index: 1;
-}
-
-.cem-logo-card {
-    display: inline-flex;
-    align-items: center;
-    width: fit-content;
-    padding: 14px 18px;
-    border-radius: 13px;
-    background: #ffffff;
-    box-shadow: 0 12px 30px rgba(2, 6, 23, 0.28);
-}
-
-.cem-logo {
-    display: block;
-    width: 252px;
+    flex: 0 1 460px;
+    min-width: 0;
     max-width: 100%;
-    height: auto;
 }
-
-.cem-brand-eyebrow {
-    margin: 42px 0 0;
-    color: #fda4af;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-}
-
-.cem-brand-title {
-    margin: 9px 0 14px;
-    color: #ffffff;
-    font-size: 32px;
-    font-weight: 800;
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-}
-
-.cem-brand-text {
-    max-width: 36ch;
-    margin: 0;
-    color: #cbd5e1;
-    font-size: 14.5px;
-    line-height: 1.7;
-}
-
-.cem-brand-list {
-    display: grid;
-    gap: 12px;
-    margin: 30px 0 0;
-    padding: 0;
-    list-style: none;
-}
-
-.cem-brand-list li {
-    position: relative;
-    padding-left: 30px;
-    color: #e2e8f0;
-    font-size: 13.5px;
-    line-height: 1.5;
-}
-
-.cem-brand-list li::before {
-    content: "✓";
-    position: absolute;
-    top: 1px;
-    left: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 19px;
-    height: 19px;
-    border-radius: 50%;
-    background: #e30613;
-    color: #ffffff;
-    font-size: 11px;
-    font-weight: 900;
-}
-
-.cem-brand-foot {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    margin: 34px 0 0;
-    padding-top: 20px;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: #94a3b8;
-    font-size: 11.5px;
-}
-
-.cem-lock {
-    position: relative;
-    display: inline-block;
-    width: 13px;
-    height: 10px;
-    border: 1.5px solid currentColor;
-    border-radius: 2px;
-}
-
-.cem-lock::before {
-    content: "";
-    position: absolute;
-    top: -8px;
-    left: 2px;
-    width: 7px;
-    height: 7px;
-    border: 1.5px solid currentColor;
-    border-bottom: 0;
-    border-radius: 4px 4px 0 0;
-}
-
-/* ------------------------------------------------------------------ */
-/* Form panel                                                         */
-/* ------------------------------------------------------------------ */
 
 .cem-panel {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 48px 56px 28px;
-    background: #ffffff;
+    padding: 36px 40px 24px;
+    border-top: 5px solid #e30613;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow:
+        0 30px 80px -20px rgba(80, 0, 6, 0.55),
+        0 0 0 1px rgba(15, 23, 42, 0.04);
+    backdrop-filter: blur(6px);
+}
+
+.cem-panel-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-bottom: 22px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid #eef2f7;
+}
+
+.cem-logo {
+    display: block;
+    width: auto;
+    height: 46px;
+}
+
+.cem-panel-brand > div {
+    min-width: 0;
+}
+
+.cem-panel-brand-name {
+    margin: 0;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.25;
+}
+
+.cem-panel-brand-app {
+    margin: 2px 0 0;
+    color: #e30613;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+/* Icône e-mail dans le champ Gmail */
+.cem-input-icon {
+    position: relative;
+}
+
+.cem-input-icon .kcInputClass {
+    padding-left: 44px;
+}
+
+.cem-input-icon-mail::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 15px;
+    width: 18px;
+    height: 13px;
+    border: 2px solid #94a3b8;
+    border-radius: 3px;
+    transform: translateY(-50%);
+    background:
+        linear-gradient(35deg, transparent 46%, #94a3b8 48%, #94a3b8 54%, transparent 56%) left / 50% 100% no-repeat,
+        linear-gradient(-35deg, transparent 46%, #94a3b8 48%, #94a3b8 54%, transparent 56%) right / 50% 100% no-repeat;
+    pointer-events: none;
+}
+
+.cem-input-icon:focus-within::before {
+    border-color: #e30613;
 }
 
 .cem-panel-head {
@@ -1133,118 +1085,36 @@ textarea.kcInputClass {
 /* Responsive                                                         */
 /* ------------------------------------------------------------------ */
 
-@media (max-width: 1020px) {
-    .cem-shell {
-        grid-template-columns: minmax(0, 1fr);
-        max-width: 720px;
-        min-height: 0;
-    }
-
-    .cem-brand {
-        padding: 30px 34px 26px;
-    }
-
-    .cem-brand-content {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        column-gap: 26px;
-        align-items: center;
-    }
-
-    .cem-logo-card {
-        grid-row: span 3;
-        padding: 12px 14px;
-    }
-
-    .cem-logo {
-        width: 190px;
-    }
-
-    .cem-brand-eyebrow {
-        margin: 0;
-    }
-
-    .cem-brand-title {
-        margin: 5px 0 8px;
-        font-size: 26px;
-    }
-
-    .cem-brand-text {
-        font-size: 13.5px;
-        line-height: 1.6;
-    }
-
-    .cem-brand-list,
-    .cem-brand-foot {
-        display: none;
-    }
-
-    .cem-panel {
-        padding: 36px 40px 24px;
-    }
-}
-
-@media (max-width: 700px) {
+@media (max-width: 560px) {
     .cem-page {
-        padding: 0;
-    }
-
-    .cem-shell {
-        border-radius: 0;
-        min-height: 100vh;
-        box-shadow: none;
-    }
-
-    .cem-brand {
-        padding: 24px 24px 22px;
-    }
-
-    .cem-brand-content {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .cem-logo-card {
-        grid-row: auto;
-        justify-self: start;
-        margin-bottom: 18px;
-    }
-
-    .cem-brand-title {
-        font-size: 24px;
-    }
-
-    .cem-brand-text {
-        display: none;
+        align-items: flex-start;
+        padding: 20px 12px;
     }
 
     .cem-panel {
-        padding: 28px 24px 20px;
+        padding: 28px 22px 20px;
+        border-radius: 20px;
     }
 
     .cem-panel-head {
+        flex-direction: column-reverse;
+        gap: 12px;
+    }
+
+    .cem-logo {
+        height: 38px;
+    }
+
+    .kcFormSettingClass {
         flex-wrap: wrap;
-        margin-bottom: 22px;
+        gap: 8px;
     }
 
-    .cem-panel-eyebrow {
-        margin-bottom: 8px;
-    }
-
-    .cem-panel-foot {
-        margin-top: 22px;
+    .cem-backdrop-lines li {
+        font-size: 34px;
     }
 
     .kcRecoveryCodesList {
         grid-template-columns: minmax(0, 1fr);
-    }
-}
-
-@media (max-height: 760px) and (min-width: 1021px) {
-    .cem-page {
-        align-items: flex-start;
-    }
-
-    .cem-shell {
-        min-height: 0;
     }
 }

@@ -11,6 +11,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { env } from '../../common/settings/env.validator.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import type { AuthContext } from './auth.types.js';
+import { estGmail, MESSAGE_GMAIL } from '../../common/utils/gmail.js';
 import { KeycloakOidcService } from './keycloak/keycloak-oidc.service.js';
 import {
   SessionService,
@@ -183,6 +184,10 @@ export class AuthService {
       throw new ForbiddenException(
         'Aucune adresse e-mail n’est associée à cette identité.',
       );
+    }
+
+    if (!estGmail(identite.email)) {
+      throw new ForbiddenException(MESSAGE_GMAIL);
     }
 
     const parEmail = await this.prisma.utilisateur.findUnique({
