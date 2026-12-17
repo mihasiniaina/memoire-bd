@@ -4,19 +4,16 @@ import {
   Header,
   Headers,
   Sse,
-  UseGuards,
   type MessageEvent,
 } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Observable } from 'rxjs';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
 import type { AuthContext } from '../auth/auth.types.js';
-import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
 import { FluxNotificationsService } from './flux-notifications.service.js';
 
 @ApiTags('notifications')
 @Controller('notifications')
-@UseGuards(SessionAuthGuard)
 export class FluxNotificationsController {
   constructor(private readonly flux: FluxNotificationsService) {}
 

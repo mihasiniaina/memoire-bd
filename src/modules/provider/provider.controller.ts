@@ -38,8 +38,11 @@ import { UpdateProviderConventionUseCase } from './use-cases/provider-convention
 import { ProviderResponseDto } from './dtos/provider-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('providers')
+@RequiertPermissions(PERMISSIONS.prestataires.lire)
 @ApiExtraModels(CreateProviderDto)
 export class ProviderController {
   constructor(
@@ -51,6 +54,8 @@ export class ProviderController {
   ) {}
 
   @Post()
+
+  @RequiertPermissions(PERMISSIONS.prestataires.creer)
   @Notifier('PRESTATAIRE_CREE')
   @ActionMetier('Création d’un prestataire')
   @HttpCode(HttpStatus.CREATED)
@@ -134,6 +139,8 @@ export class ProviderController {
   }
 
   @Patch(':id')
+
+  @RequiertPermissions(PERMISSIONS.prestataires.modifier)
   @Notifier('PRESTATAIRE_MODIFIE')
   @ActionMetier('Modification d’un prestataire')
   @ApiOkResponse({ type: ProviderResponseDto })
@@ -145,6 +152,8 @@ export class ProviderController {
   }
 
   @Patch(':id/convention')
+
+  @RequiertPermissions(PERMISSIONS.prestataires.modifier)
   @Notifier('PRESTATAIRE_MODIFIE')
   @ActionMetier('Mise à jour de la convention d’un prestataire')
   @HttpCode(HttpStatus.OK)

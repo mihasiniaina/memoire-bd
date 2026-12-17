@@ -28,7 +28,8 @@ import {
   DeconnexionResponseDto,
 } from './dtos/auth.dto.js';
 import { CsrfGuard } from './guards/csrf.guard.js';
-import { SessionAuthGuard } from './guards/session-auth.guard.js';
+import { estPermissionCode } from '../securite/permissions/permission-codes.js';
+import { RoutePublique } from './decorators/route-publique.decorator.js';
 import {
   COOKIE_TRANSACTION_CONNEXION,
   effacerCookieSession,
@@ -47,6 +48,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Get('connexion')
+  @RoutePublique()
   @ApiOperation({
     summary: 'Démarrer la connexion OAuth2 Authorization Code + PKCE',
   })
@@ -66,6 +68,7 @@ export class AuthController {
   }
 
   @Get('connexion-url')
+  @RoutePublique()
   @ApiOperation({
     summary: 'Retourne l’URL de connexion et pose le cookie de transaction',
   })
@@ -85,6 +88,7 @@ export class AuthController {
   }
 
   @Get('callback')
+  @RoutePublique()
   @ApiOperation({ summary: 'Callback OIDC et création de la session BFF' })
   async callback(
     @Res() reponse: Response,
@@ -124,13 +128,13 @@ export class AuthController {
   }
 
   @Get('registration/complete')
+  @RoutePublique()
   @ApiOperation({ summary: 'Retour après les actions Keycloak d’invitation' })
   finaliserInscription(@Res() reponse: Response): void {
     reponse.redirect(this.auth.finaliserInscription());
   }
 
   @Get('me')
-  @UseGuards(SessionAuthGuard)
   @ApiOperation({ summary: 'Retourne l’utilisateur et ses permissions' })
   @ApiOkResponse({ type: AuthMeDto })
   me(@AuthCourante() contexte: AuthContext): AuthMeDto {
@@ -139,7 +143,7 @@ export class AuthController {
 
   @Post('rafraichir')
   @SansNotification()
-  @UseGuards(SessionAuthGuard, CsrfGuard)
+  @UseGuards(CsrfGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Force le rafraîchissement de la session' })
   @ApiOkResponse({ type: AuthMeDto })
@@ -156,7 +160,7 @@ export class AuthController {
 
   @Post('deconnexion')
   @SansNotification()
-  @UseGuards(SessionAuthGuard, CsrfGuard)
+  @UseGuards(CsrfGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Déconnecte la session BFF et la session Keycloak' })
   @ApiOkResponse({ type: DeconnexionResponseDto })
@@ -173,7 +177,6 @@ export class AuthController {
   }
 
   @Get('csrf')
-  @UseGuards(SessionAuthGuard)
   @ApiOperation({ summary: 'Retourne le jeton CSRF de la session' })
   @ApiOkResponse({ type: CsrfResponseDto })
   csrf(@AuthCourante() contexte: AuthContext): CsrfResponseDto {
@@ -189,7 +192,7 @@ export class AuthController {
       actif: utilisateur.actif,
       roles: utilisateur.roles,
       groupes: utilisateur.groupes,
-      permissions: utilisateur.permissions,
+      permissions: utilisateur.permissions.filter(estPermissionCode),
       csrfToken: contexte.csrfToken,
     };
   }

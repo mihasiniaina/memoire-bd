@@ -11,8 +11,6 @@ import {
 } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/guards/csrf.guard.js';
-import { SessionAuthGuard } from '../../auth/guards/session-auth.guard.js';
-import { PermissionsGuard } from '../authorization/permissions.guard.js';
 import { RequiertPermissions } from '../authorization/require-permissions.decorator.js';
 import {
   FiltresInvitationsDto,
@@ -23,7 +21,7 @@ import { Notifier } from '../../notification/notifier.decorator.js';
 
 @ApiTags('Sécurité - Invitations')
 @Controller('invitations')
-@UseGuards(SessionAuthGuard, CsrfGuard, PermissionsGuard)
+@UseGuards(CsrfGuard)
 export class InvitationsController {
   constructor(private readonly invitations: InvitationsService) {}
 

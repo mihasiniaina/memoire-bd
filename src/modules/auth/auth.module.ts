@@ -29,7 +29,11 @@ import { SessionService } from './session/session.service.js';
     CsrfGuard,
     PermissionsGuard,
     TokenAuthMiddleware,
+    // Guards globaux, dans cet ordre : session (verrou par défaut, sauf
+    // @RoutePublique), CSRF des mutations, puis permissions (@RequiertPermissions).
+    { provide: APP_GUARD, useExisting: SessionAuthGuard },
     { provide: APP_GUARD, useClass: MutationAuthGuard },
+    { provide: APP_GUARD, useExisting: PermissionsGuard },
   ],
   exports: [
     TokenAuthMiddleware,

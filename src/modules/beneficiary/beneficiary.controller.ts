@@ -13,8 +13,11 @@ import { ApiOkResponse } from '@nestjs/swagger';
 import { BeneficiaryResponseDto } from './dtos/beneficiary-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('beneficiaries')
+@RequiertPermissions(PERMISSIONS.beneficiaires.lire)
 export class BeneficiaryController {
   constructor(
     private readonly readBeneficiaryUseCase: ReadBeneficiaryUseCase,
@@ -42,6 +45,8 @@ export class BeneficiaryController {
   }
 
   @Patch(':idp/observation')
+
+  @RequiertPermissions(PERMISSIONS.beneficiaires.modifier)
   @Notifier('BENEFICIAIRE_MODIFIE')
   @ActionMetier('Mise à jour de l’observation d’un bénéficiaire')
   @ApiOkResponse({ type: BeneficiaryResponseDto })

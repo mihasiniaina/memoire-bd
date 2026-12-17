@@ -1,5 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TypeGroupe } from '../../../generated/prisma/enums.js';
+import {
+  CODES_PERMISSIONS,
+  type PermissionCode,
+} from '../../securite/permissions/permission-codes.js';
 
 export class RoleResumeDto {
   @ApiProperty()
@@ -45,8 +49,12 @@ export class UtilisateurAuthentifieDto {
   @ApiProperty({ type: GroupeResumeDto, isArray: true })
   groupes!: GroupeResumeDto[];
 
-  @ApiProperty({ type: String, isArray: true })
-  permissions!: string[];
+  @ApiProperty({
+    enum: CODES_PERMISSIONS,
+    enumName: 'PermissionCode',
+    isArray: true,
+  })
+  permissions!: PermissionCode[];
 }
 
 export class AuthMeDto extends UtilisateurAuthentifieDto {

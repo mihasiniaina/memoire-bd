@@ -26,8 +26,11 @@ import {
 import { AttestationResponseDto } from './dtos/attestation-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('attestations')
+@RequiertPermissions(PERMISSIONS.attestations.lire)
 export class AttestationController {
   constructor(
     private readonly attestationReadUseCase: ReadAttestationUseCase,
@@ -38,6 +41,8 @@ export class AttestationController {
   ) {}
 
   @Post()
+
+  @RequiertPermissions(PERMISSIONS.attestations.creer)
   @Notifier('ATTESTATION_DEMANDEE')
   @ActionMetier('Création d’une attestation de prise en charge')
   @HttpCode(HttpStatus.CREATED)
@@ -47,6 +52,8 @@ export class AttestationController {
   }
 
   @Patch(':id')
+
+  @RequiertPermissions(PERMISSIONS.attestations.modifier)
   @Notifier('ATTESTATION_MODIFIEE')
   @ActionMetier('Modification d’une attestation de prise en charge')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -59,6 +66,8 @@ export class AttestationController {
   }
 
   @Patch(':id/approval')
+
+  @RequiertPermissions(PERMISSIONS.attestations.approuver)
   @Notifier('ATTESTATION_VALIDEE')
   @ActionMetier('Validation d’une attestation de prise en charge')
   @HttpCode(HttpStatus.OK)
@@ -73,6 +82,8 @@ export class AttestationController {
   }
 
   @Patch(':id/rejection')
+
+  @RequiertPermissions(PERMISSIONS.attestations.rejeter)
   @Notifier('ATTESTATION_REFUSEE')
   @ActionMetier('Refus d’une attestation de prise en charge')
   @HttpCode(HttpStatus.OK)

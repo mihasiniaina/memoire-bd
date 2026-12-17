@@ -40,6 +40,8 @@ import {
 } from './dtos/structure-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('organizational-structures')
 export class StructureOrganisationnelleController {
@@ -56,6 +58,8 @@ export class StructureOrganisationnelleController {
   ) {}
 
   @Post('agencies')
+
+  @RequiertPermissions(PERMISSIONS.structures.creer)
   @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’une agence')
   @HttpCode(HttpStatus.CREATED)
@@ -80,6 +84,8 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('agencies/:code-agence')
+
+  @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Modification d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -95,6 +101,8 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('directions')
+
+  @RequiertPermissions(PERMISSIONS.structures.creer)
   @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’une direction')
   @HttpCode(HttpStatus.CREATED)
@@ -119,6 +127,8 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('directions/:code-direction')
+
+  @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Modification d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -142,6 +152,8 @@ export class StructureOrganisationnelleController {
   }
 
   @Post('services')
+
+  @RequiertPermissions(PERMISSIONS.structures.creer)
   @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’un service')
   @HttpCode(HttpStatus.CREATED)
@@ -166,6 +178,8 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('services/:code-service/name')
+
+  @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Renommage d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -181,6 +195,8 @@ export class StructureOrganisationnelleController {
   }
 
   @Patch('services/:code-service/direction')
+
+  @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
   @ActionMetier('Rattachement d’un service à une direction')
   @HttpCode(HttpStatus.NO_CONTENT)

@@ -20,8 +20,6 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/guards/csrf.guard.js';
-import { SessionAuthGuard } from '../../auth/guards/session-auth.guard.js';
-import { PermissionsGuard } from '../authorization/permissions.guard.js';
 import { RequiertPermissions } from '../authorization/require-permissions.decorator.js';
 import {
   CreerRoleDto,
@@ -34,7 +32,7 @@ import { Notifier } from '../../notification/notifier.decorator.js';
 
 @ApiTags('Sécurité - Rôles')
 @Controller('roles')
-@UseGuards(SessionAuthGuard, CsrfGuard, PermissionsGuard)
+@UseGuards(CsrfGuard)
 export class RolesController {
   constructor(private readonly roles: RolesService) {}
 

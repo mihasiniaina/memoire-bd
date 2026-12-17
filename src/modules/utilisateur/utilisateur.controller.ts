@@ -34,8 +34,6 @@ import { FileStorageService } from '../../infrastructure/storage/file-storage.se
 import type { AuthContext } from '../auth/auth.types.js';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
 import { CsrfGuard } from '../auth/guards/csrf.guard.js';
-import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
-import { PermissionsGuard } from '../securite/authorization/permissions.guard.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import {
   CreerUtilisateurDto,
@@ -63,7 +61,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 
 @ApiTags('Utilisateurs')
 @Controller('utilisateurs')
-@UseGuards(SessionAuthGuard, CsrfGuard, PermissionsGuard)
+@UseGuards(CsrfGuard)
 export class UtilisateurController {
   constructor(
     private readonly utilisateurs: UtilisateurService,

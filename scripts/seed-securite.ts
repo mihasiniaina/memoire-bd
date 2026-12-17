@@ -19,8 +19,15 @@ function lireVariable(nom: string): string | undefined {
 }
 
 async function synchroniserCatalogue(prisma: PrismaService): Promise<number> {
+  const codesCatalogue = CATALOGUE_PERMISSIONS.map(({ code }) => code);
   await prisma.$transaction(async (transaction) => {
-    for (const permission of CATALOGUE_PERMISSIONS) {
+    const existants = new Set(
+      (await transaction.permission.findMany({ select: { code: true } })).map(
+        ({ code }) => code,
+      ),
+    );
+
+    for (const { heriteDe: _heriteDe, ...permission } of CATALOGUE_PERMISSIONS) {
       await transaction.permission.upsert({
         where: { code: permission.code },
         create: { ...permission },
@@ -31,6 +38,33 @@ async function synchroniserCatalogue(prisma: PrismaService): Promise<number> {
         },
       });
     }
+
+    // Un code nouveau reprend les droits des anciens codes qu'il remplace,
+    // une seule fois : à sa création.
+    for (const permission of CATALOGUE_PERMISSIONS) {
+      if (existants.has(permission.code) || !permission.heriteDe?.length) continue;
+      const [cible, roles] = await Promise.all([
+        transaction.permission.findUniqueOrThrow({
+          where: { code: permission.code },
+          select: { id: true },
+        }),
+        transaction.rolePermission.findMany({
+          where: { permission: { code: { in: [...permission.heriteDe] } } },
+          select: { roleId: true },
+          distinct: ['roleId'],
+        }),
+      ]);
+      await transaction.rolePermission.createMany({
+        data: roles.map(({ roleId }) => ({ roleId, permissionId: cible.id })),
+        skipDuplicates: true,
+      });
+    }
+
+    // Les codes retirés du catalogue disparaissent (et leurs attributions,
+    // par cascade).
+    await transaction.permission.deleteMany({
+      where: { code: { notIn: codesCatalogue } },
+    });
 
     const roleAdmin = await transaction.role.upsert({
       where: { code: ROLE_ADMIN.code },
@@ -51,7 +85,7 @@ async function synchroniserCatalogue(prisma: PrismaService): Promise<number> {
     });
 
     const permissions = await transaction.permission.findMany({
-      where: { code: { in: CATALOGUE_PERMISSIONS.map(({ code }) => code) } },
+      where: { code: { in: codesCatalogue } },
       select: { id: true },
     });
     await transaction.rolePermission.deleteMany({
