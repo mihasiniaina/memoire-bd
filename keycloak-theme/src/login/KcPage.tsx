@@ -6,6 +6,9 @@ import DefaultPage from "keycloakify/login/DefaultPage";
 import Template from "./Template";
 import Info from "./pages/Info";
 import Login from "./pages/Login";
+import LoginResetPassword from "./pages/LoginResetPassword";
+import LoginPageExpired from "./pages/LoginPageExpired";
+import ErrorPage from "./pages/Error";
 import "./styles.css";
 const UserProfileFormFields = lazy(
     () => import("keycloakify/login/UserProfileFormFields")
@@ -35,6 +38,36 @@ export default function KcPage(props: { kcContext: KcContext }) {
                     case "info.ftl":
                         return (
                             <Info
+                                kcContext={kcContext}
+                                i18n={i18n}
+                                classes={classes}
+                                Template={Template}
+                                doUseDefaultCss={false}
+                            />
+                        );
+                    case "login-reset-password.ftl":
+                        return (
+                            <LoginResetPassword
+                                kcContext={kcContext}
+                                i18n={i18n}
+                                classes={classes}
+                                Template={Template}
+                                doUseDefaultCss={false}
+                            />
+                        );
+                    case "login-page-expired.ftl":
+                        return (
+                            <LoginPageExpired
+                                kcContext={kcContext}
+                                i18n={i18n}
+                                classes={classes}
+                                Template={Template}
+                                doUseDefaultCss={false}
+                            />
+                        );
+                    case "error.ftl":
+                        return (
+                            <ErrorPage
                                 kcContext={kcContext}
                                 i18n={i18n}
                                 classes={classes}

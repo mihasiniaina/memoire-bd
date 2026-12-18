@@ -2,26 +2,17 @@
     color-scheme: light;
 }
 
+/* Exactement un écran : la page ne défile jamais. */
 html.cem-html,
 body.cem-body {
-    min-height: 100%;
+    height: 100%;
+    overflow: hidden;
 }
 
 body.cem-body {
     margin: 0;
     padding: 0;
-    background:
-        radial-gradient(
-            900px 460px at 8% -8%,
-            rgba(227, 6, 19, 0.12),
-            transparent 60%
-        ),
-        radial-gradient(
-            800px 460px at 100% 108%,
-            rgba(15, 23, 42, 0.09),
-            transparent 62%
-        ),
-        #eef2f7;
+    background: #f1f5f9;
     color: #1e293b;
     font-family:
         Aptos, "Segoe UI Variable", "Segoe UI", ui-sans-serif, system-ui,
@@ -50,144 +41,50 @@ body.cem-body {
 /* ------------------------------------------------------------------ */
 
 .cem-page {
-    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 100vh;
-    padding: 40px 20px;
+    height: 100vh;
+    height: 100dvh;
+    padding: clamp(8px, 3dvh, 40px) 16px;
     overflow: hidden;
-    isolation: isolate;
-}
-
-/* Fond : textes descriptifs de l'application en filigrane */
-.cem-backdrop {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    overflow: hidden;
-    pointer-events: none;
-    user-select: none;
-    background:
-        radial-gradient(1000px 600px at 50% 50%, rgba(255, 255, 255, 0.9), transparent 70%),
-        linear-gradient(135deg, #b3040f 0%, #e30613 45%, #8f030b 100%);
-}
-
-.cem-backdrop-mark {
-    position: absolute;
-    right: -2vw;
-    bottom: -9vw;
-    margin: 0;
-    color: rgba(255, 255, 255, 0.07);
-    font-size: 34vw;
-    font-weight: 900;
-    letter-spacing: -0.06em;
-    line-height: 1;
-}
-
-.cem-backdrop-lines {
-    position: absolute;
-    inset: -4% -10%;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-around;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    transform: rotate(-8deg);
-}
-
-.cem-backdrop-lines li {
-    color: rgba(255, 255, 255, 0.16);
-    font-size: clamp(28px, 4.6vw, 68px);
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1.05;
-    white-space: nowrap;
-    animation: cem-derive 60s linear infinite alternate;
-    animation-delay: calc(var(--i) * -6s);
-}
-
-/* décalage alterné pour casser l'alignement */
-.cem-backdrop-lines li:nth-child(3n + 2) {
-    padding-left: 18vw;
-}
-
-.cem-backdrop-lines li:nth-child(3n) {
-    padding-left: 36vw;
-}
-
-.cem-backdrop-lines li:nth-child(odd) {
-    -webkit-text-stroke: 1.5px rgba(255, 255, 255, 0.28);
-    color: transparent;
-}
-
-@keyframes cem-derive {
-    from { transform: translateX(-6vw); }
-    to { transform: translateX(6vw); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .cem-backdrop-lines li {
-        animation: none;
-    }
 }
 
 .cem-shell {
-    position: relative;
-    flex: 0 1 460px;
+    flex: 0 1 440px;
     min-width: 0;
     max-width: 100%;
+    max-height: 100%;
+    display: flex;
 }
 
 .cem-panel {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 36px 40px 24px;
-    border-top: 5px solid #e30613;
-    border-radius: 24px;
-    background: rgba(255, 255, 255, 0.97);
+    flex: 1;
+    max-height: 100%;
+    /* Garde-fou pour les formulaires longs (profil) : le panneau défile, jamais la page. */
+    overflow-y: auto;
+    padding: clamp(20px, 4.5dvh, 36px) clamp(20px, 5vw, 40px);
+    border-top: 4px solid #e30613;
+    border-radius: 20px;
+    background: #ffffff;
     box-shadow:
-        0 30px 80px -20px rgba(80, 0, 6, 0.55),
-        0 0 0 1px rgba(15, 23, 42, 0.04);
-    backdrop-filter: blur(6px);
+        0 24px 60px -24px rgba(15, 23, 42, 0.25),
+        0 0 0 1px rgba(15, 23, 42, 0.05);
 }
 
 .cem-panel-brand {
     display: flex;
-    align-items: center;
-    gap: 14px;
-    padding-bottom: 22px;
-    margin-bottom: 24px;
-    border-bottom: 1px solid #eef2f7;
+    justify-content: center;
+    margin-bottom: clamp(14px, 3dvh, 24px);
 }
 
 .cem-logo {
     display: block;
     width: auto;
-    height: 46px;
-}
-
-.cem-panel-brand > div {
-    min-width: 0;
-}
-
-.cem-panel-brand-name {
-    margin: 0;
-    color: #0f172a;
-    font-size: 14px;
-    font-weight: 800;
-    line-height: 1.25;
-}
-
-.cem-panel-brand-app {
-    margin: 2px 0 0;
-    color: #e30613;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    height: clamp(40px, 7dvh, 52px);
 }
 
 /* Icône e-mail dans le champ Gmail */
@@ -224,21 +121,12 @@ body.cem-body {
     align-items: flex-start;
     justify-content: space-between;
     gap: 20px;
-    margin-bottom: 28px;
+    margin-bottom: clamp(14px, 3dvh, 24px);
 }
 
 .cem-heading {
     flex: 1;
     min-width: 0;
-}
-
-.cem-panel-eyebrow {
-    margin: 0 0 10px;
-    color: #e30613;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
 }
 
 .cem-heading h1 {
@@ -286,26 +174,6 @@ body.cem-body {
 .cem-content {
     flex: 1;
     min-width: 0;
-}
-
-.cem-panel-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-top: 28px;
-    padding-top: 20px;
-    border-top: 1px solid #e2e8f0;
-    color: #94a3b8;
-    font-size: 11.5px;
-}
-
-.cem-panel-foot-label {
-    color: #cbd5e1;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1087,8 +955,7 @@ textarea.kcInputClass {
 
 @media (max-width: 560px) {
     .cem-page {
-        align-items: flex-start;
-        padding: 20px 12px;
+        padding: 8px;
     }
 
     .cem-panel {
@@ -1110,11 +977,80 @@ textarea.kcInputClass {
         gap: 8px;
     }
 
-    .cem-backdrop-lines li {
-        font-size: 34px;
-    }
-
     .kcRecoveryCodesList {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Écran « Vérifiez votre boîte mail »                                */
+/* ------------------------------------------------------------------ */
+
+.cem-check-mail {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    text-align: center;
+}
+
+.cem-check-mail-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto;
+    border-radius: 50%;
+    background: #f0fdf4 no-repeat center / 28px
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2316a34a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='m22 7-10 6L2 7'/%3E%3C/svg%3E");
+}
+
+.cem-check-mail p {
+    margin: 0;
+    color: #475569;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.cem-check-mail strong {
+    color: #0f172a;
+    word-break: break-all;
+}
+
+.cem-check-mail .kcButtonClass {
+    width: 100%;
+}
+
+.cem-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.cem-link-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #e30613;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.cem-link-button:hover {
+    text-decoration: underline;
+}
+
+/* Message du formulaire, entre « Mot de passe oublié ? » et le bouton. */
+.cem-form-message .cem-alert {
+    margin: 4px 0 0;
+}
+
+/* Le sous-titre de connexion n'a pas de sens sur l'écran de confirmation. */
+.cem-panel:has(.cem-check-mail) .cem-panel-subtitle {
+    display: none;
+}
+
+.cem-panel a.kcButtonPrimaryClass,
+.cem-panel a.kcButtonPrimaryClass:hover {
+    color: #ffffff;
+    text-decoration: none;
 }

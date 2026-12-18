@@ -1,28 +1,14 @@
 import { useEffect } from "react";
 import { clsx } from "keycloakify/tools/clsx";
-import { kcSanitize } from "keycloakify/lib/kcSanitize";
 import { getKcClsx } from "keycloakify/login/lib/kcClsx";
 import { useSetClassName } from "keycloakify/tools/useSetClassName";
 import { useInitialize } from "keycloakify/login/Template.useInitialize";
 import type { TemplateProps } from "keycloakify/login/TemplateProps";
 import type { I18n } from "./i18n";
 import type { KcContext } from "./KcContext";
+import { Alert } from "./components/Alert";
 
 const LOGO_URL = `${import.meta.env.BASE_URL}img/logo-cem.png`;
-
-/** Phrases décoratives affichées en filigrane derrière le formulaire. */
-const TEXTES_FOND = [
-    "Demandes de prise en charge",
-    "Suivi des remboursements",
-    "Agents et familles",
-    "Bénéficiaires",
-    "Prestataires de santé",
-    "Attestations médicales",
-    "Référentiels et structures",
-    "Journal d'activité",
-    "Notifications en temps réel",
-    "Accès sécurisé et confidentiel"
-];
 
 export default function Template(props: TemplateProps<KcContext, I18n>) {
     const {
@@ -74,17 +60,6 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
 
     return (
         <div className="cem-page">
-            <div className="cem-backdrop" aria-hidden="true">
-                <p className="cem-backdrop-mark">CEM</p>
-                <ul className="cem-backdrop-lines">
-                    {TEXTES_FOND.map((texte, i) => (
-                        <li key={texte} style={{ ["--i" as string]: i }}>
-                            {texte}
-                        </li>
-                    ))}
-                </ul>
-            </div>
-
             <main className="cem-shell">
                 <section className="cem-panel">
                     <div className="cem-panel-brand">
@@ -93,22 +68,10 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
                             src={LOGO_URL}
                             alt="Caisse d'Épargne de Madagascar"
                         />
-                        <div>
-                            <p className="cem-panel-brand-name">
-                                Caisse d'Épargne de Madagascar
-                            </p>
-                            <p className="cem-panel-brand-app">
-                                Espace Frais Médicaux
-                            </p>
-                        </div>
                     </div>
 
                     <header className="cem-panel-head">
                         <div className="cem-heading">
-                            <p className="cem-panel-eyebrow">
-                                Espace sécurisé
-                            </p>
-
                             {auth !== undefined &&
                             auth.showUsername &&
                             !auth.showResetCredentials ? (
@@ -215,26 +178,7 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
                             message !== undefined &&
                             (message.type !== "warning" ||
                                 !isAppInitiatedAction) && (
-                                <div
-                                    className={clsx(
-                                        "cem-alert",
-                                        `cem-alert-${message.type}`
-                                    )}
-                                    role="alert"
-                                >
-                                    <span
-                                        className="cem-alert-icon"
-                                        aria-hidden="true"
-                                    />
-                                    <span
-                                        className="cem-alert-text"
-                                        dangerouslySetInnerHTML={{
-                                            __html: kcSanitize(
-                                                message.summary
-                                            )
-                                        }}
-                                    />
-                                </div>
+                                <Alert type={message.type} html={message.summary} />
                             )}
 
                         {children}
@@ -279,15 +223,6 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
                         )}
                     </div>
 
-                    <footer className="cem-panel-foot">
-                        <span>
-                            © {new Date().getFullYear()} Caisse d'Épargne
-                            Madagascar
-                        </span>
-                        <span className="cem-panel-foot-label">
-                            Frais médicaux
-                        </span>
-                    </footer>
                 </section>
             </main>
         </div>
