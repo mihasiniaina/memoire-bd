@@ -112,9 +112,11 @@ export default function Login(props: Props) {
                                     placeholder="prenom.nom@gmail.com"
                                     value={gmail}
                                     onChange={(e) => setGmail(e.target.value)}
-                                    onBlur={() => {
+                                    onBlur={(e) => {
                                         setGmail((valeur) => valeur.trim());
-                                        setTouche(true);
+                                        // Champ vide : signalé à l'envoi seulement (un message ici
+                                        // décalerait le lien « Mot de passe oublié ? » sous le clic).
+                                        if (e.target.value.trim() !== "") setTouche(true);
                                     }}
                                     autoFocus={!expire}
                                     autoComplete="username"

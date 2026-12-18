@@ -82,9 +82,10 @@ export default function LoginResetPassword(props: Props) {
                             placeholder="prenom.nom@gmail.com"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            onBlur={() => {
+                            onBlur={(e) => {
                                 setEmail((valeur) => valeur.trim());
-                                setTouche(true);
+                                // Champ vide : signalé à l'envoi seulement.
+                                if (e.target.value.trim() !== "") setTouche(true);
                             }}
                             autoFocus
                             autoComplete="username"
