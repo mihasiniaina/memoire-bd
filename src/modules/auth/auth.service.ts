@@ -18,6 +18,9 @@ import {
   type SessionCreee,
 } from './session/session.service.js';
 
+/** Page d'accueil du front, qui gère les retours de Keycloak. */
+export const PAGE_CONNEXION_FRONTEND = '/connexion';
+
 interface TransactionConnexion {
   state: string;
   nonce: string;
@@ -284,9 +287,15 @@ export class AuthService {
     return retour;
   }
 
+  /**
+   * Après connexion, le front affiche « Connexion réussie » sur sa page
+   * d'accueil puis ouvre la page demandée (`retour`).
+   */
   private construireUrlFrontend(retour?: string): string {
-    return retour === undefined
-      ? env.FRONTEND_BASE_URL
-      : `${env.FRONTEND_BASE_URL}${retour}`;
+    const parametres = new URLSearchParams({
+      connexion: 'reussie',
+      retour: retour ?? '/',
+    });
+    return `${env.FRONTEND_BASE_URL}${PAGE_CONNEXION_FRONTEND}?${parametres}`;
   }
 }
