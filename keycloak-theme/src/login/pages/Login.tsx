@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useIsPasswordRevealed } from "keycloakify/tools/useIsPasswordRevealed";
 import type { PageProps } from "keycloakify/login/pages/PageProps";
 import { getKcClsx, type KcClsx } from "keycloakify/login/lib/kcClsx";
@@ -6,7 +6,16 @@ import type { KcContext } from "../KcContext";
 import type { I18n } from "../i18n";
 import { Alert } from "../components/Alert";
 import { CheckEmail } from "../components/CheckEmail";
-import { estMessage, memoire, nettoyerChamp } from "../flow";
+import {
+    DELAI_SUCCES_MS,
+    afficherPage,
+    envoyerConnexion,
+    estMessage,
+    memoire,
+    nettoyerChamp,
+    poursuivreApresConnexion,
+    retenirDemandeAutorisation
+} from "../flow";
 import { MESSAGES_GMAIL, validerGmail } from "../gmail";
 
 type Props = PageProps<Extract<KcContext, { pageId: "login.ftl" }>, I18n>;
@@ -31,8 +40,23 @@ export default function Login(props: Props) {
     const expire = estMessage(kcContext, i18n, "loginTimeout");
     const [vueMail, setVueMail] = useState(() => estMessage(kcContext, i18n, "emailSentMessage"));
     const [envoi, setEnvoi] = useState(false);
+    const [succes, setSucces] = useState(false);
     const [touche, setTouche] = useState(false);
     const [gmail, setGmail] = useState(() => login.username ?? (expire ? memoire.emailConnexion() : ""));
+
+    // Page suivante reçue après un envoi en arrière-plan (même composant) :
+    // on repart d'un formulaire neuf, mot de passe vidé.
+    const [contexteAffiche, setContexteAffiche] = useState(kcContext);
+    const [version, setVersion] = useState(0);
+    if (contexteAffiche !== kcContext) {
+        setContexteAffiche(kcContext);
+        setVersion((v) => v + 1);
+        setEnvoi(false);
+        setTouche(false);
+    }
+
+    // Mémorisée au premier affichage, pour quitter Keycloak après le succès.
+    useEffect(retenirDemandeAutorisation, []);
 
     if (vueMail) {
         return (
@@ -53,10 +77,13 @@ export default function Login(props: Props) {
     }
 
     const erreurClient = touche ? validerGmail(gmail) : null;
-    const erreurServeur = messagesPerField.existsError("username", "password");
+    // Après un succès, l'erreur de la tentative précédente ne colore plus les champs.
+    const erreurServeur = !succes && messagesPerField.existsError("username", "password");
 
     let messageFormulaire: ReactNode = null;
-    if (erreurServeur) {
+    if (succes) {
+        messageFormulaire = <Alert type="success">Connexion réussie. Ouverture de votre espace…</Alert>;
+    } else if (erreurServeur) {
         messageFormulaire = <Alert type="error" html={messagesPerField.getFirstError("username", "password")} />;
     } else if (expire) {
         messageFormulaire = <Alert type="warning">{msgStr("loginTimeout")}</Alert>;
@@ -76,7 +103,30 @@ export default function Login(props: Props) {
             }
             memoire.retenirEmailConnexion(email);
         }
+        event.preventDefault();
         setEnvoi(true);
+        void connecter(event.currentTarget);
+    }
+
+    /**
+     * Le thème envoie lui-même le formulaire pour savoir si la connexion a
+     * réussi : le message vert s'affiche ici, puis Keycloak renvoie vers
+     * l'application. En cas d'échec réseau, envoi classique du formulaire.
+     */
+    async function connecter(form: HTMLFormElement) {
+        let resultat;
+        try {
+            resultat = await envoyerConnexion(form);
+        } catch {
+            form.submit();
+            return;
+        }
+        if (resultat.type === "page") {
+            afficherPage(resultat);
+            return;
+        }
+        setSucces(true);
+        window.setTimeout(() => poursuivreApresConnexion(url.loginRestartFlowUrl), DELAI_SUCCES_MS);
     }
 
     return (
@@ -140,6 +190,7 @@ export default function Login(props: Props) {
                             {msg("password")}
                         </label>
                         <PasswordInput
+                            key={version}
                             kcClsx={kcClsx}
                             i18n={i18n}
                             invalide={erreurServeur}
@@ -188,7 +239,7 @@ export default function Login(props: Props) {
                             name="login"
                             id="kc-login"
                             type="submit"
-                            value={envoi ? "Connexion…" : msgStr("doLogIn")}
+                            value={succes ? "Redirection…" : envoi ? "Connexion…" : msgStr("doLogIn")}
                         />
                     </div>
                 </form>
