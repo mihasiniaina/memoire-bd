@@ -8,9 +8,12 @@ Ce dossier résume ce qui a été livré pour l'authentification et les droits :
 - invitation des utilisateurs ;
 - thème de connexion ;
 - vérification des jetons à chaque requête ;
-- branchement du frontend.
+- branchement du frontend ;
+- **deuxième phase (17–19/12/2026)** : comptes Gmail, toutes les routes fermées par défaut, permissions métier appliquées par l'API et par l'interface, nouveau parcours de connexion (page d'accueil, thème Keycloak, message de succès).
 
-Il remplace `docs/BFF.md` : l'explication du BFF est reprise intégralement au § 4.
+Il remplace `docs/BFF.md` : l'explication du BFF est reprise intégralement au § 4. La deuxième phase est détaillée au § 5, les pistes d'amélioration au § 6.
+
+Abréviations : **bd** = `memoire-bd` (backend et thème Keycloak), **fd** = `memoire-fd` (frontend).
 
 ## 1. Commits, dans l'ordre
 
@@ -28,6 +31,26 @@ Il remplace `docs/BFF.md` : l'explication du BFF est reprise intégralement au �
 | `0d24b29` | bd | 14/12/2026 | Tests du vérificateur de jetons stabilisés |
 | `07e9c72` | bd | 14/12/2026 | Documentation du BFF (`docs/BFF.md`, reprise ici) |
 | `872d522` | fd | 14/12/2026 | Frontend branché sur l'authentification du BFF |
+| **Deuxième phase** | | | |
+| `4571a99` | bd | 17/12/2026 | Comptes limités aux adresses Gmail (BFF, Keycloak) |
+| `1d87a18` | bd | 17/12/2026 | Thème Keycloak : champ Gmail, première refonte |
+| `75264ef` | bd | 17/12/2026 | Thème monté par volume, construit sans Maven installé |
+| `1b85dae` | fd | 17/12/2026 | Première refonte de la page d'accueil |
+| `d7248ff` | fd | 17/12/2026 | Adresses Gmail exigées dans les formulaires utilisateurs |
+| `55445d3` | bd | 17/12/2026 | Seed de sécurité réparé |
+| `80f3170` | bd | 17/12/2026 | Toutes les routes fermées par défaut, permissions métier appliquées |
+| `d76fcb0` | fd | 17/12/2026 | Suppression du mode « données simulées » |
+| `5f21bc8` | fd | 18/12/2026 | Types API régénérés avec l'énumération `PermissionCode` |
+| `cf3c166` | fd | 18/12/2026 | Navigation et boutons selon les permissions |
+| `41376ca` | fd | 18/12/2026 | Vérification de session à l'ouverture, redirection vers Keycloak |
+| `92201ad` | fd | 18/12/2026 | Page d'accueil plein écran, photo d'une guichetière |
+| `ef66f99` | bd | 18/12/2026 | Callback vers le front, réglages du realm (durées, force brute) |
+| `94f0044` | bd | 18/12/2026 | Thème Keycloak sobre, sur un écran, messages dans le formulaire |
+| `610ca7c` | bd | 18/12/2026 | Champ e-mail vide signalé seulement à l'envoi |
+| `88984ff` | bd | 18/12/2026 | Essai : message de succès dans Keycloak (remplacé par `506e403`) |
+| `f2c6708` | fd | 18/12/2026 | Bannière de succès retirée de la page d'accueil |
+| `506e403` | bd | 19/12/2026 | Envoi classique rétabli, marqueur `connexion=reussie` après la session |
+| `53ec9f4` | fd | 19/12/2026 | Notification « Connexion réussie » sur la page demandée |
 
 La fonctionnalité « audite » (`docs/feat/audite`) s'appuie sur ces commits : l'auteur d'une mutation vient du jeton vérifié.
 
@@ -245,9 +268,10 @@ sequenceDiagram
     B->>K: Échange du code + code_verifier + secret client
     K-->>B: access_token, refresh_token, id_token
     B->>DB: Crée la session (jetons chiffrés)
-    B-->>U: Cookie cem_session + 302 vers FRONTEND/agents
+    B-->>U: Cookie cem_session + 302 vers FRONTEND/agents?connexion=reussie
     F->>B: GET /auth/me (cookie)
     B-->>F: Utilisateur, rôles, permissions, csrfToken
+    Note over F: Notification « Connexion réussie »,<br/>puis le marqueur est retiré de l'adresse
 ```
 
 Points clés :
@@ -258,8 +282,11 @@ Points clés :
   et contre le rejeu de l'`id_token`.
 - **retour** n'accepte qu'un chemin relatif (`/…`, jamais `//…`), pour éviter de
   rediriger l'utilisateur vers un site externe.
-- En cas d'échec, le BFF redirige vers `FRONTEND/?erreur=authentification` et la
-  page de connexion affiche un message.
+- En cas d'échec, le BFF redirige vers `FRONTEND/connexion?erreur=authentification`
+  et la page d'accueil affiche un message.
+- Le marqueur `connexion=reussie` n'est ajouté **qu'après la création de la
+  session** (dernière étape du callback, § 5.6). Il n'ouvre aucun droit : le
+  frontend vérifie toujours la session par `/auth/me`.
 
 ### 4.6 Ce qui se passe à chaque requête
 
@@ -339,6 +366,10 @@ la rotation interdit, et la session serait perdue.
 | `/auth/deconnexion` | POST | Déconnexion BFF puis URL de déconnexion SSO |
 | `/auth/registration/complete` | GET | Retour après une invitation Keycloak |
 
+Depuis `80f3170`, **toutes les autres routes de l'API exigent une session** :
+seules `/auth/connexion`, `/auth/connexion-url`, `/auth/callback` et
+`/auth/registration/complete` portent `@RoutePublique()` (§ 5.2).
+
 ### 4.11 Ce que doit faire le frontend
 
 Le BFF simplifie le frontend à quatre règles :
@@ -351,6 +382,8 @@ Le BFF simplifie le frontend à quatre règles :
 
 Dans `memoire-fd`, ces règles sont mises en œuvre par
 `src/shared/infrastructure/http/api.ts` et la feature `src/features/auth/`.
+Depuis la deuxième phase, le routeur vérifie aussi la session et les
+permissions **avant** d'afficher une page (§ 5.4).
 
 ### 4.12 Configuration
 
@@ -379,6 +412,11 @@ défaut.
 | Chiffrement et empreintes | `src/modules/auth/crypto/token-cipher.service.ts` |
 | Middleware par requête | `src/modules/auth/middlewares/token-auth.middleware.ts` |
 | Guards | `src/modules/auth/guards/` |
+| Route publique (`@RoutePublique`) | `src/modules/auth/decorators/route-publique.decorator.ts` |
+| Adresse de retour après connexion | `src/modules/auth/redirection-frontend.ts` |
+| Codes et catalogue des permissions | `src/modules/securite/permissions/permission-codes.ts`, `permission-catalog.ts` |
+| Règle Gmail | `src/common/utils/gmail.ts` |
+| Thème Keycloak | `keycloak-theme/src/login/` |
 
 ### 4.14 Limites connues
 
@@ -390,13 +428,219 @@ défaut.
 
 ---
 
-## 5. Restes à faire
+## 5. Deuxième phase : parcours de connexion et permissions (17–19/12/2026)
 
-- **Verrou de rafraîchissement partagé** (Redis ou verrou PostgreSQL), dès qu'il y aura plusieurs instances de l'API (§ 4.14).
-- **Vérification de l'audience** (`aud`), si un mappeur d'audience est configuré dans Keycloak.
-- **Recette de bout en bout** :
-  - connexion Keycloak ;
-  - mutation avec cookie et CSRF ;
-  - expiration de la session ;
-  - déconnexion SSO.
-- **Frontend** : en cas de 403 « Jeton CSRF invalide », relire `/auth/csrf` et rejouer la requête une fois.
+Cette phase répond à trois demandes : n'accepter que des comptes Gmail,
+appliquer réellement les permissions, et revoir le parcours de connexion
+(page d'accueil, page Keycloak, retour dans l'application). Elle corrige au
+passage les constats B-02 et B-03 de l'audit backend et F-02 de l'audit
+frontend (§ 5.9).
+
+Chaque point suit le même plan : **besoin**, **réalisation**, **vérification**.
+
+### 5.1 Comptes limités aux adresses Gmail
+
+**Besoin** : remplacer « courriel » par une adresse Gmail, vérifiée côté client et côté serveur.
+
+**Réalisation** (`4571a99`, `1d87a18`, `d7248ff`)
+- **Une règle unique**, dupliquée à l'identique en trois endroits :
+  - `src/common/utils/gmail.ts` (BFF) ;
+  - `keycloak-theme/src/login/gmail.ts` (thème) ;
+  - le formulaire utilisateur du frontend.
+  Motif : 6 à 30 caractères (lettres, chiffres, points), pas de point au début ni de double point, suffixe `+…` accepté, domaine `@gmail.com`.
+- **BFF** : la création d'un compte et la liaison au callback refusent une autre adresse.
+- **Keycloak** : `keycloak-setup.sh` ajoute un validateur `pattern` à l'attribut `email` du profil utilisateur. Keycloak refuse donc aussi une autre adresse, même depuis sa console d'administration.
+- **Thème et frontend** : vérification avant l'envoi, après retrait des espaces autour de l'adresse.
+
+**Vérification** : test `utilisateur.service.spec.ts` (adresse normalisée en minuscules et sans espaces).
+
+### 5.2 Toutes les routes fermées par défaut
+
+**Besoin** : les lectures métier étaient accessibles sans connexion (audit B-02).
+
+**Réalisation** (`80f3170`)
+- `SessionAuthGuard` devient un **guard global** (`APP_GUARD`). L'ordre est : session (401), puis CSRF sur les mutations (403), puis permissions (403).
+- Le décorateur `@RoutePublique()` ouvre explicitement les 4 routes OIDC (§ 4.10). Toute nouvelle route est donc fermée tant qu'on ne l'ouvre pas.
+- Les `@UseGuards(SessionAuthGuard, PermissionsGuard)` répétés dans les contrôleurs ont été retirés : c'est désormais le comportement global.
+
+**Vérification** : `src/modules/securite/authorization/routes-protegees.spec.ts` parcourt les contrôleurs et échoue si une route métier n'a pas de permission, ou si une route publique apparaît en dehors des 4 routes OIDC. Testé aussi à la main : `GET /agents` sans cookie renvoie 401.
+
+### 5.3 Permissions métier
+
+**Besoin** : appliquer une permission par entité et par action. Les permissions portent sur les **entités métier** uniquement (pas de module `personnes`). Les conjoints et enfants relèvent d'un module à part.
+
+**Réalisation** (`80f3170`)
+- **Codes typés** : `permission-codes.ts` déclare l'arbre `PERMISSIONS` et le type `PermissionCode`. Une faute de frappe dans un code devient une erreur de compilation.
+- **Catalogue** (`permission-catalog.ts`) :
+
+  | Module | Actions |
+  |---|---|
+  | `agents`, `beneficiaires`, `prestataires` | `lire`, `creer`, `modifier`, `supprimer` |
+  | `familles_agents` (conjoints, enfants) | `lire`, `creer`, `modifier`, `supprimer` |
+  | `attestations` (prises en charge) | CRUD + `approuver`, `rejeter` |
+  | `structures`, `lieux`, `categories` (référentiels) | CRUD |
+  | `suppression` (demandes de suppression) | `creer`, `lire`, `approuver`, `rejeter` |
+  | `utilisateurs`, `roles`, `groupes`, `permissions`, `invitations`, `journal`, `notifications` | inchangés |
+
+- **Contrôleurs** :
+  - entités : `lire` sur toute la classe, `creer` sur POST, `modifier` sur PATCH ;
+  - référentiels : les listes (GET) restent ouvertes à tout utilisateur connecté, car les formulaires en ont besoin ; seules les écritures exigent une permission ;
+  - demandes de suppression : la création exige `suppression.creer` **et** `<module>.supprimer` sur la ressource visée (`permission-par-racine.ts`). La liste exige `suppression.lire`, sans exception pour ses propres demandes.
+- **Seed** (`npm run seed:securite`) :
+  - il synchronise le catalogue : il crée les nouveaux codes et supprime ceux qui ont disparu ;
+  - `heriteDe` accorde un nouveau code aux rôles qui avaient l'ancien (par exemple `familles_agents.*` à ceux qui avaient `agents.*`), à la création du code seulement ;
+  - il ne crée que le rôle **ADMIN**, avec toutes les permissions ; `SECURITE_ADMIN_EMAIL` et `SECURITE_ADMIN_PASSWORD` créent le premier compte.
+- **Contrat** : `/auth/me` publie `permissions` avec l'énumération OpenAPI `PermissionCode`. `npm run api:types` en fait un type TypeScript pour le frontend (`5f21bc8`).
+
+**Vérification** : `permission-catalog.spec.ts`, `routes-protegees.spec.ts` ; base contrôlée après le seed (64 permissions, toutes attribuées à ADMIN).
+
+### 5.4 Permissions dans l'interface
+
+**Besoin** : bloquer la navigation vers une page interdite, griser ce qui n'est pas permis.
+
+**Réalisation** (`d76fcb0`, `cf3c166`)
+- **Mode « données simulées » supprimé** (`d76fcb0`) : un seul chemin de données, l'API, ce qui évite de tester des droits sur de fausses données.
+- **Domaine** `src/shared/domain/authorization/` : `PERMISSIONS`, règles `AccessRule` (`allOf`, `anyOf`), `isAllowed`, `missingPermissions`, `deletionRule(m)` = `m.supprimer` + `suppression.creer`.
+- **Registre des pages** `src/app/pages.config.tsx` : chaque page déclare son chemin, son titre, sa règle d'accès et son entrée de menu. Le routeur, le menu et le titre de l'en-tête en dérivent.
+- **Routeur en mode données** (React Router 7, `createBrowserRouter`) : les *loaders* jouent le rôle de middleware de navigation (`src/app/router/guards.ts`) :
+  - sans session, redirection vers `/connexion?retour=<page demandée>` ;
+  - sans la permission, page 403 dans la coquille de l'application ;
+  - `/` redirige vers la première page autorisée du menu ;
+  - le code d'une page (`React.lazy`) n'est téléchargé que si l'accès est accordé.
+- **Session partagée** : la session est une requête TanStack Query (`['auth','session']`), lue à la fois par les loaders et par `AuthProvider`.
+- **Menu** : une entrée interdite reste visible, grisée, avec un cadenas.
+- **Boutons** : la propriété `requires` de `Button` grise le bouton, avec une infobulle qui nomme la permission manquante. Elle est appliquée sur toutes les pages métier, y compris les onglets des référentiels.
+- **Réponses 403 de l'API** : le message brut « Permissions insuffisantes : … » devient « Action non autorisée… ».
+
+**Vérification** : `access.test.ts` et `guards.test.ts` ; parcours connecté rejoué (§ 5.8).
+
+### 5.5 Page d'accueil et vérification de session
+
+**Besoin** : une page d'accueil moins rouge, sur un seul écran, qui vérifie la session à l'ouverture et envoie vers Keycloak si nécessaire.
+
+**Réalisation** (`1b85dae`, `41376ca`, `92201ad`)
+- **Mise en page** :
+  - fond blanc et gris, le rouge réservé à l'accent et au bouton ;
+  - photo d'une guichetière (EqualStock, licence Unsplash gratuite) sous un dégradé sombre neutre ;
+  - exactement un écran (`h-dvh overflow-hidden`, tailles en `clamp()`), les blocs secondaires masqués sur les écrans bas : la page ne défile jamais.
+- **Vérification de session** :
+  - pendant l'appel `/auth/me`, le bouton est désactivé et affiche « Vérification de votre session… » ;
+  - session valide : redirection vers la page demandée (`?retour=`) ;
+  - pas de session : redirection automatique vers Keycloak, **une seule fois par onglet** (indicateur en `sessionStorage`) ;
+  - après un échec (`?erreur`) ou une déconnexion volontaire (« Vous êtes déconnecté »), pas de redirection automatique.
+
+**Vérification** : `autoLogin.test.ts` ; captures à 1440×900 et 1280×600 ; parcours rejoué.
+
+### 5.6 Thème Keycloak
+
+**Besoin** : une page Keycloak sobre (logo seul, sans fond rouge ni textes défilants), sur un écran, avec des messages lisibles.
+
+**Réalisation** (`94f0044`, `610ca7c`, `506e403`)
+- **Mise en page** : fond gris neutre, panneau blanc avec le logo seul (sans textes CEM, surtitre ni pied de page), contenu sur un écran.
+- **Messages** :
+  - ils s'affichent entre « Mot de passe oublié ? » et le bouton ;
+  - compte inconnu ou mauvais mot de passe : « Identifiants invalides. » (surcharge de `invalidUserMessage`), avec les deux champs en rouge ;
+  - un champ e-mail vide n'est signalé qu'à l'envoi : un message affiché quand le champ perdait le focus décalait le lien « Mot de passe oublié ? » sous le clic.
+- **Session de connexion expirée** (`loginTimeout`) : avertissement orange, e-mail conservé (`sessionStorage`), curseur placé sur le mot de passe.
+- **Mot de passe oublié** :
+  - un seul champ « Adresse e-mail », vérifié comme Gmail ;
+  - puis l'écran « Vérifiez votre boîte mail », sans retour automatique, avec « Renvoyer l'e-mail » (60 s d'attente) et « Retour à la connexion ».
+- **Pages « Page expirée » et « Erreur »** au style du thème.
+- **Réglages du realm** (`keycloak-setup.sh`, `ef66f99`) :
+  - `accessCodeLifespanLogin` = 60 min pour finir une connexion ;
+  - `actionTokenGeneratedByUserLifespan` = 15 min pour le lien de réinitialisation ;
+  - protection contre la force brute : blocage après 5 échecs, attente croissante jusqu'à 15 min.
+- **Déploiement** : `npm run build-keycloak-theme` construit le JAR (Maven dans une image Docker, rien à installer), puis redémarre Keycloak, qui lit le thème par un volume.
+
+### 5.7 Annonce de la connexion réussie
+
+**Besoin** : après des identifiants corrects, arriver directement sur la page demandée, sans repasser par la page d'accueil, avec un message de succès.
+
+**Démarche**
+1. **Première version** (`ef66f99`) : le callback renvoyait vers la page d'accueil, qui affichait une bannière puis redirigeait. Défaut : un détour visible par la page d'accueil.
+2. **Deuxième version** (`88984ff`) : le thème envoyait le formulaire en arrière-plan (`fetch`, `redirect: "manual"`) et affichait le succès dans Keycloak quand la réponse était une redirection. Abandonnée, pour trois raisons :
+   - Keycloak redirige aussi pour une action requise ou une page expirée : le succès était **deviné**, et pouvait être faux ;
+   - il fallait contourner deux mécanismes internes (rechargement de Keycloakify quand son gabarit est monté deux fois, contrôle `checkAuthSession` de Keycloak) ;
+   - le thème devait évaluer le script de la réponse, ce qui empêche une CSP stricte.
+3. **Version retenue** (`506e403`, `53ec9f4`) : le modèle des « messages flash ».
+   - Keycloak reçoit un envoi de formulaire classique.
+   - Le BFF ajoute `?connexion=reussie` à la page demandée **après** la création de la session (`redirection-frontend.ts`).
+   - Le frontend affiche la notification « Connexion réussie. Bienvenue, <nom> ! », puis retire le marqueur de l'adresse : un rafraîchissement ne la réaffiche pas.
+   - La redirection `/` → première page autorisée conserve le marqueur.
+   - La zone de notifications est désormais montée **une seule fois**, dans la coquille de l'application (et non plus dans chacune des 10 pages) : un message n'est plus perdu pendant un changement de page.
+
+**Vérification** : `redirection-frontend.spec.ts` (4 tests), `loginSuccess.test.ts`, `guards.test.ts`.
+
+### 5.8 Recette de bout en bout
+
+Un script Puppeteer a rejoué le parcours sur le vrai Keycloak, le BFF et le frontend :
+
+| Étape | Résultat attendu | Statut |
+|---|---|---|
+| Ouvrir `/agents` sans session | Redirection automatique vers Keycloak | OK |
+| E-mail entouré d'espaces + mauvais mot de passe | « Identifiants invalides. », deux champs en rouge | OK |
+| Bons identifiants | Arrivée directe sur `/agents`, notification verte | OK |
+| Adresse après l'arrivée | `?connexion=reussie` retiré | OK |
+| Rafraîchissement | Pas de nouvelle notification | OK |
+| Déconnexion | Page d'accueil, « Vous êtes déconnecté », pas de redirection | OK |
+| Mot de passe oublié | Un seul champ, pré-rempli ; écran « Vérifiez votre boîte mail » | OK |
+| Erreurs JavaScript | Aucune | OK |
+
+Non couvert : l'avertissement de session expirée (il faut attendre 60 min) et la réception réelle de l'e-mail de réinitialisation (pas de serveur SMTP de test en marche, § 6.1). Le script n'est pas encore versionné (§ 6.4).
+
+### 5.9 Effet sur les audits
+
+| Constat | Avant | Après |
+|---|---|---|
+| B-02 Lectures sans connexion | P0 ouvert | **Corrigé** (`80f3170`, § 5.2) |
+| B-03 Mutations sans permission | P0 ouvert | **Corrigé** pour les routes ; le contrôle au niveau de l'objet reste à faire (§ 6.2) |
+| B-06 Pas de limitation de débit | P1 ouvert | **Partiel** : la connexion Keycloak est protégée contre la force brute ; l'API ne l'est pas encore |
+| F-02 Permissions seulement affichées | P0 ouvert | **Corrigé** : l'API applique les permissions, le frontend gère 401 et 403 |
+| F-04 Pas d'*error boundary* | P1 ouvert | **Corrigé en grande partie** : `errorElement` sur les routes, pages 403 et 404 |
+| F-11 Mocks non typés | P2 ouvert | **Sans objet** : le mode simulé est supprimé |
+
+Le détail figure dans `docs/audit/AUDIT_GLOBAL_BACKEND.md` et `memoire-fd/docs/audit/AUDIT_GLOBAL_FRONTEND.md` (section « Suivi des corrections »).
+
+---
+
+## 6. Pistes d'amélioration
+
+Classées par thème ; la priorité suit l'échelle des audits (P0 à P3).
+
+### 6.1 Fiabilité du parcours de connexion
+
+- **P1 – Serveur SMTP de test** : `keycloak-setup.sh` vise `mailpit:1025`, mais aucun conteneur Mailpit ne tourne dans le devcontainer. Ajouter Mailpit à `docker-compose` pour recevoir et tester les e-mails d'invitation et de réinitialisation.
+- **P2 – Message de compte bloqué** : après 5 échecs, Keycloak affiche « Ce compte est temporairement désactivé ». Ce message révèle que le compte existe (énumération). L'aligner sur « Identifiants invalides. » ou un message neutre « Trop de tentatives, réessayez plus tard ».
+- **P2 – Déblocage par l'administrateur** : un compte bloqué par la force brute ne peut être débloqué que par la console Keycloak. Ajouter une action « Débloquer » dans la page Utilisateurs et droits (`DELETE attack-detection/brute-force/users/{id}`).
+- **P2 – Session de connexion expirée** : tester l'avertissement orange sur le vrai Keycloak, en réduisant temporairement `accessCodeLifespanLogin`.
+- **P3 – Jeton CSRF périmé** : sur un 403 « Jeton CSRF invalide », relire `/auth/csrf` et rejouer la requête une fois.
+
+### 6.2 Autorisations
+
+- **P1 – Contrôle au niveau de l'objet** : vérifier par exemple qu'une attestation n'est pas approuvée par son propre demandeur, ou qu'une demande de suppression n'est pas décidée par son auteur.
+- **P2 – Permissions changées en cours de session** : le frontend lit les permissions une fois (`/auth/me`, cache infini). Un changement de rôle n'est visible qu'après reconnexion. Pistes :
+  - relire `/auth/me` au retour sur l'onglet ;
+  - mieux : utiliser la notification temps réel du module `securite` pour invalider la session en cache.
+- **P2 – Double authentification** : rendre le TOTP obligatoire pour les comptes administrateurs (action requise `CONFIGURE_TOTP` dans Keycloak). Le parcours retenu (§ 5.7) est compatible sans modification.
+- **P3 – Vérification de l'audience** (`aud`), si un mappeur d'audience est configuré dans Keycloak.
+
+### 6.3 Maintenabilité
+
+- **P2 – Règle Gmail en trois exemplaires** (BFF, thème, frontend). La publier depuis le BFF (endpoint de configuration ou paquet partagé), ou s'appuyer sur le validateur du profil Keycloak comme source unique.
+- **P2 – Marqueur `connexion=reussie` en deux exemplaires** (`redirection-frontend.ts` et `routes.ts`). Il est documenté des deux côtés, mais pourrait être exposé par le contrat OpenAPI.
+- **P3 – Thème Keycloak** :
+  - `npx tsc` à la racine du backend inclut `keycloak-theme/` et échoue : exclure ce dossier du `tsconfig.json` racine ;
+  - l'erreur ESLint `ofTypeI18n` (code généré par Keycloakify) est à corriger.
+- **P3 – Rechargement à chaud de l'API** : `nest start --watch` ne voit pas les fichiers modifiés depuis Windows dans le devcontainer. Activer la surveillance par sondage (`CHOKIDAR_USEPOLLING` ou `watchOptions` de TypeScript).
+
+### 6.4 Tests et livraison
+
+- **P1 – Versionner la recette de bout en bout** (§ 5.8) : en faire une suite Playwright dans le dépôt, avec un compte de test dédié, lancée en CI. Le test des mauvais identifiants devra débloquer le compte après coup (protection contre la force brute).
+- **P2 – Tests des composants** du parcours : `LoginPage`, `useLoginSuccessToast`, `Button` avec `requires` (Testing Library).
+- **P2 – Purge des sessions expirées** (audit B-13) et **limitation de débit** sur `/auth/*` (audit B-06).
+
+### 6.5 Expérience et accessibilité
+
+- **P2 – Accessibilité** des pages de connexion : contrastes (texte gris sur fond gris), ordre de tabulation, annonce des messages aux lecteurs d'écran (`aria-live` en place, à valider avec un outil).
+- **P3 – Petits écrans** : vérifier le thème Keycloak et la page d'accueil sous 400 px de large (les captures automatiques sont limitées à 504 px).
+- **P3 – Crédit photo** : mentionner EqualStock (Unsplash) dans les mentions légales, même si la licence ne l'exige pas.
