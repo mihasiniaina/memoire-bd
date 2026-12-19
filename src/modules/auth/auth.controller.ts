@@ -18,7 +18,8 @@ import {
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { env } from '../../common/settings/env.validator.js';
-import { AuthService, PAGE_CONNEXION_FRONTEND } from './auth.service.js';
+import { AuthService } from './auth.service.js';
+import { PAGE_CONNEXION_FRONTEND } from './redirection-frontend.js';
 import { AuthCourante } from './decorators/auth-courante.decorator.js';
 import type { AuthContext } from './auth.types.js';
 import {
