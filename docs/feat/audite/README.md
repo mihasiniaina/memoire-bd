@@ -7,6 +7,8 @@ La fonctionnalité repose sur trois niveaux :
 2. **Journal en base** : chaque écriture est copiée par un trigger PostgreSQL dans `journalisation.journal_actions`.
 3. **Consultation** : un module `journal` qui affiche ce journal en clair et l'exporte en PDF.
 
+> **Mise à jour du 20/12/2026** : depuis la deuxième phase de l'authentification (`docs/feat/authentification/README.md`, § 5), toutes les routes exigent une session par défaut, et la page Journal du frontend est branchée et protégée par `journal.lire`. Les passages concernés ci-dessous sont mis à jour.
+
 ## Commits, dans l'ordre
 
 | Commit | Branche | Objet |
@@ -79,7 +81,7 @@ Les commits d'authentification précédents (`1fbd735`, `fd17d7d`, `0d24b29`) so
 - `GET /journal?du=AAAA-MM&au=AAAA-MM&page&taille` et `GET /journal/pdf?du&au`. La période couvre au plus 12 mois, et `du` peut être égal à `au`. Les bornes sont calculées à l'heure de Madagascar (`+03:00`).
 - Les entrées sont regroupées par transaction, avec le libellé métier, l'auteur, la date et le détail champ par champ. Les libellés sont en français et **aucun identifiant technique n'est affiché** : les clés étrangères sont remplacées par la désignation de la ligne liée.
 - Le PDF (Handlebars et Puppeteer) comporte un logo et un pied de page numéroté. L'export est limité à 2000 actions.
-- Permission `journal.lire`, contrôlée par `SessionAuthGuard` et `PermissionsGuard`.
+- Permission `journal.lire`, contrôlée par `PermissionsGuard`. La session est exigée par le `SessionAuthGuard` global (`80f3170`) : il n'est plus déclaré sur le contrôleur.
 - Tests PGlite, dont la lecture des dates sans décalage horaire.
 
 ## Points d'attention
@@ -87,5 +89,5 @@ Les commits d'authentification précédents (`1fbd735`, `fd17d7d`, `0d24b29`) so
 - **Migrations non appliquées** sur une vraie base : à lancer avec `prisma migrate deploy`.
 - **Tests** : PGlite fonctionne en `SET TIME ZONE 'UTC'`, car l'adaptateur de test ignore le décalage horaire. La production utilise `PrismaPg` et n'est pas concernée.
 - Sous Windows, lancez `vitest` depuis `C:\…` (C majuscule). Avec un chemin `c:\…`, un test du soft-delete échoue de façon aléatoire, à cause de l'environnement et non du code.
-- **Frontend** : les routes `/journal` ne sont pas encore appelées. Il faut ajouter la permission `journal.lire` aux rôles concernés.
+- **Frontend** : la page « Journal des actions » (`memoire-fd`, `2a80bd9`) consulte `/journal` et télécharge le PDF. Le routeur la réserve aux utilisateurs qui ont `journal.lire` ; sans elle, l'entrée du menu est grisée. Le rôle ADMIN reçoit `journal.lire` par migration (`07de455`) et par le seed ; les autres rôles l'obtiennent depuis l'écran des rôles.
 - Pour journaliser une nouvelle table, ajoutez une migration avec `SELECT journalisation.activer('schema.table');`, puis son libellé dans `journal-libelles.ts`.

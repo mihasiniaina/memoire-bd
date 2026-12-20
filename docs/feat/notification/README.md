@@ -5,7 +5,9 @@ Ce dossier décrit le système de notifications en temps réel :
 - chaque mutation (création, modification, demande ou décision de suppression, demande ou décision d'attestation, suppression) produit une notification ;
 - les notifications sont enregistrées en base, avec un statut lu / non lu par destinataire ;
 - elles transitent par RabbitMQ jusqu'à un service temps réel qui les pousse au navigateur en SSE ;
-- côté frontend, une cloche, un panneau, une page `/notifications` et la mise en avant de l'élément concerné au clic.
+- côté frontend, une cloche, un panneau et la mise en avant de l'élément concerné au clic.
+
+> **Mise à jour du 20/12/2026** : la page `/notifications` a été retirée du frontend lors de la fusion du 17/12 ; la cloche et son panneau restent le point d'entrée. Les toasts s'affichent désormais dans une zone unique de la coquille de l'application (`53ec9f4`). Voir § 6 et § 9.
 
 ## 1. Commits, dans l'ordre
 
@@ -145,7 +147,8 @@ La purge tourne chaque nuit à 3 h 30. Elle supprime les lignes lues depuis plus
 - **`notificationsApi`** : les appels REST et `EventSource` avec `withCredentials`. À chaque reconnexion du flux, le store est rechargé.
 - **`NotificationsProvider`** : ouvre le flux tant que l'utilisateur est connecté et affiche un toast à chaque nouvelle notification.
 - **`NotificationBell`** : le badge et un panneau des 8 dernières notifications.
-- **`NotificationsPage`** : `/notifications`, avec un filtre toutes / non lues et le chargement des pages suivantes.
+- **`NotificationsPage`** (`/notifications`, filtre toutes / non lues) : **retirée** lors de la fusion du 17/12. Le store et l'API de pagination restent en place si on veut la rétablir.
+- **Toasts** : `NotificationsProvider` publie par `notify()`. Depuis `53ec9f4`, une seule zone `ToastViewport` est montée, dans la coquille des pages protégées (`AppShell`). Avant, chaque page montait la sienne, et un toast émis pendant un changement de page pouvait être perdu.
 - **`notificationTarget`** : traduit une notification en lien, par exemple `/agents?cible=agent&focus=A1&champs=nom,prenom` ou `/referentiels?…&onglet=structure&niveau=direction`. Renvoie `null` s'il n'y a rien à ouvrir.
 - **`useNotificationFocus` + `DataTable`** : la page cible lit `cible`/`focus`, va à la page du tableau qui contient la ligne, la fait défiler à l'écran, puis la surligne avec ses champs modifiés pendant 4 s. Les paramètres sont ensuite retirés de l'URL, pour qu'un rechargement ne rejoue pas la mise en avant. Si la ligne est introuvable, un toast le signale.
 
@@ -182,12 +185,14 @@ En développement, RabbitMQ tourne dans le devcontainer (`rabbitmq:4-management-
 | fd `notificationTarget.test.ts` | Liens produits pour chaque type de ressource |
 
 Résultat au 16/12/2026 : backend 119 tests (14 fichiers), frontend 11 tests (2 fichiers), tous verts.
+Au 19/12/2026, après la fusion de l'authentification : backend 141 tests, frontend 43 tests, tous verts.
 
 ---
 
 ## 9. Limites connues et restes à faire
 
 - Aucun test de bout en bout dans un navigateur n'a encore été fait (mutation → toast → clic → ligne surlignée).
+- La page `/notifications` est à rétablir si l'historique complet doit rester consultable (le panneau n'affiche que les 8 dernières). Elle devra être déclarée dans `src/app/pages.config.tsx`, comme les autres pages.
 - Les noms de `champsModifies` doivent correspondre aux clés de colonnes de `DataTable`. Sinon, la ligne est bien surlignée, mais pas les champs.
 - Le relais écrit une erreur toutes les 3 s quand la base est injoignable. Il faudrait espacer ce journal.
 - Le service SSE autonome charge `AuthModule` en entier et expose donc aussi les routes `/auth`. Un module limité à la lecture de session suffirait.

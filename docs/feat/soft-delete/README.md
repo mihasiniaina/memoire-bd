@@ -5,6 +5,7 @@
 **Périmètre :** extension Prisma, suppressions en cascade des modules, routes, page frontend « Demandes de suppression »
 **Méthode :** lecture du code, puis scénarios exécutés sur une base PGlite qui reçoit toutes les migrations et utilise le client Prisma de l'application, avec les mêmes extensions qu'en production (voir § 5).
 **Mise à jour du 16 décembre 2026 :** la refonte est mergée dans `develop`. Le circuit de suppression livré est décrit au § 6, l'état de chaque constat au § 7.
+**Mise à jour du 20 décembre 2026 :** les permissions des demandes ont été revues par la fonctionnalité « authentification » (`80f3170`) : `suppression.demander` devient `suppression.creer`, et `suppression.lire` et `suppression.rejeter` apparaissent. Le mode mock du frontend est supprimé. Voir § 6 « API et permissions ».
 
 ---
 
@@ -279,26 +280,30 @@ Sans l'option « avec éléments dépendants », une demande est refusée (409) 
 
 | Route | Permission |
 |---|---|
-| `GET /deletion-requests/preview` | `suppression.demander` |
-| `POST /deletion-requests` | `suppression.demander` |
-| `GET /deletion-requests`, `GET /deletion-requests/:id` | session |
-| `POST /deletion-requests/:id/approve` et `/reject` | `suppression.approuver` |
-| `POST /deletion-requests/:id/cancel` | `suppression.demander` |
+| `GET /deletion-requests/preview` | `suppression.creer` + `<module>.supprimer` de la ressource |
+| `POST /deletion-requests` | `suppression.creer` + `<module>.supprimer` de la ressource |
+| `GET /deletion-requests`, `GET /deletion-requests/:id` | `suppression.lire` (pas d'exception pour ses propres demandes) |
+| `POST /deletion-requests/:id/approve` | `suppression.approuver` |
+| `POST /deletion-requests/:id/reject` | `suppression.rejeter` |
+| `POST /deletion-requests/:id/cancel` | `suppression.creer` |
 
-Les deux permissions sont données au rôle ADMIN par migration.
+- `<module>.supprimer` est déduit de la ressource visée par `src/modules/suppression/domain/permission-par-racine.ts` : `agents.supprimer` pour un agent, `familles_agents.supprimer` pour un conjoint ou un enfant, `prestataires.supprimer`, etc.
+- La règle « le demandeur ne décide pas sa propre demande » est inchangée.
+- **Reprise des droits** : le seed a accordé les nouveaux codes aux rôles qui avaient les anciens (`suppression.creer` à ceux qui avaient `suppression.demander` ; `suppression.lire` à ceux qui avaient `suppression.demander` ou `suppression.approuver` ; `suppression.rejeter` à ceux qui avaient `suppression.approuver`). Le rôle ADMIN a toutes les permissions.
+- **Frontend** : « Demander la suppression » est grisé sans `<module>.supprimer` et `suppression.creer` ; « Approuver » et « Rejeter » suivent chacun leur permission ; la page est réservée à `suppression.lire`.
 
 ### Frontend
 
 - **Boîte de dialogue commune** : elle est utilisée par les agents, la famille, les prestataires, les référentiels et les attestations. Elle affiche l'arbre des lignes entraînées, l'option « avec éléments dépendants » et le motif.
 - **Page « Demandes de suppression »** : filtre par statut, arbre de chaque demande, approbation ou rejet avec commentaire, annulation de sa propre demande.
-- **Mode mock** : il reproduit la même cascade.
+- **Mode mock** : supprimé le 17/12/2026 (`d76fcb0`, memoire-fd). Le frontend n'utilise plus que l'API.
 
 ## 7. État des constats
 
 | # | État | Détail |
 |---|---|---|
 | S1, S2 | Corrigé | Arbre dédoublonné, lignes déjà supprimées ignorées |
-| S3 | Corrigé | Permissions distinctes, demandeur ≠ décideur |
+| S3 | Corrigé | Permissions distinctes, demandeur ≠ décideur ; depuis le 17/12, `<module>.supprimer` exigé et lectures protégées par `suppression.lire` |
 | S4 | Corrigé | Voir ci-dessous |
 | S5 | Corrigé en partie | Voir ci-dessous |
 | S6 | Corrigé | Contrôle des parents à la création et à la modification |
