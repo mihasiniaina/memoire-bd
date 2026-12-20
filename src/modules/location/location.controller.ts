@@ -15,6 +15,8 @@ import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { LocationResponseDto } from './dtos/location-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('locations')
 export class LieuController {
@@ -25,6 +27,8 @@ export class LieuController {
   ) {}
 
   @Post()
+
+  @RequiertPermissions(PERMISSIONS.lieux.creer)
   @Notifier('LIEU_CREE')
   @ActionMetier('Création d’un lieu')
   @ApiCreatedResponse({ type: LocationResponseDto })
@@ -39,6 +43,8 @@ export class LieuController {
   }
 
   @Patch(':id')
+
+  @RequiertPermissions(PERMISSIONS.lieux.modifier)
   @Notifier('LIEU_MODIFIE')
   @ActionMetier('Modification d’un lieu')
   @ApiOkResponse({ type: LocationResponseDto })

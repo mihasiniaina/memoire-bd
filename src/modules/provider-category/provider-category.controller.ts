@@ -18,6 +18,8 @@ import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { ProviderCategoryResponseDto } from './dtos/provider-category-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('provider-categories')
 export class ProviderCategoryController {
@@ -28,6 +30,8 @@ export class ProviderCategoryController {
   ) {}
 
   @Post()
+
+  @RequiertPermissions(PERMISSIONS.categories.creer)
   @Notifier('CATEGORIE_PRESTATAIRE_CREE')
   @ActionMetier('Création d’une catégorie de prestataire')
   @ApiCreatedResponse({ type: ProviderCategoryResponseDto })
@@ -44,6 +48,8 @@ export class ProviderCategoryController {
   }
 
   @Patch(':id')
+
+  @RequiertPermissions(PERMISSIONS.categories.modifier)
   @Notifier('CATEGORIE_PRESTATAIRE_MODIFIE')
   @ActionMetier('Modification d’une catégorie de prestataire')
   @ApiOkResponse({ type: ProviderCategoryResponseDto })

@@ -7,7 +7,6 @@ import {
   Param,
   Patch,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiNoContentResponse,
@@ -20,7 +19,6 @@ import {
 import { ParseBigIntTextePipe } from './pipes/parse-bigint-texte.pipe.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
-import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
 import {
   CompteurNotificationsDto,
   LectureOuverturePanneauDto,
@@ -34,7 +32,6 @@ import { SansNotification } from './notifier.decorator.js';
 /** Notifications de l'utilisateur connecté : historique, compteur, lecture. */
 @ApiTags('notifications')
 @Controller('notifications')
-@UseGuards(SessionAuthGuard)
 export class NotificationController {
   constructor(private readonly lecture: NotificationLectureService) {}
 

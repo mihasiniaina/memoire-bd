@@ -18,14 +18,14 @@ describe('UtilisateurService', () => {
   it('normalise et valide les identifiants de création', async () => {
     const dto = plainToInstance(CreerUtilisateurDto, {
       nom: ' Opérateur ',
-      email: ' USER01@EXAMPLE.COM ',
+      email: ' Rakoto.User01@GMAIL.COM ',
       roles: ' operateur, adjoint ',
       groupes: '1, 2',
     });
 
     expect(await validate(dto)).toEqual([]);
     expect(dto.nom).toBe('Opérateur');
-    expect(dto.email).toBe('user01@example.com');
+    expect(dto.email).toBe('rakoto.user01@gmail.com');
     expect(dto.roles).toEqual(['OPERATEUR', 'ADJOINT']);
     expect(dto.groupes).toEqual([1, 2]);
   });

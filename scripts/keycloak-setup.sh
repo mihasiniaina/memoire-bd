@@ -48,6 +48,12 @@ $KC update "realms/$REALM" \
   -s ssoSessionMaxLifespan=1296000 \
   -s revokeRefreshToken=true \
   -s refreshTokenMaxReuse=0 \
+  -s accessCodeLifespanLogin=3600 \
+  -s actionTokenGeneratedByUserLifespan=900 \
+  -s bruteForceProtected=true \
+  -s failureFactor=5 \
+  -s waitIncrementSeconds=60 \
+  -s maxFailureWaitSeconds=900 \
   -s smtpServer.host="$SMTP_HOST" \
   -s smtpServer.port="$SMTP_PORT" \
   -s smtpServer.from=no-reply@cem.local \

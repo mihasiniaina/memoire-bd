@@ -46,8 +46,11 @@ import { BackOfficeFrontOffice } from './types/agent.enum.types.js';
 import { AgentResponseDto } from './dtos/agent-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('agents')
+@RequiertPermissions(PERMISSIONS.agents.lire)
 export class AgentController {
   constructor(
     private readonly saveAgentUseCase: SaveAgentUseCase,
@@ -59,6 +62,8 @@ export class AgentController {
   ) {}
 
   @Post()
+
+  @RequiertPermissions(PERMISSIONS.agents.creer)
   @Notifier('AGENT_CREE')
   @ActionMetier('Création d’un agent')
   @HttpCode(HttpStatus.CREATED)
@@ -84,6 +89,8 @@ export class AgentController {
   }
 
   @Patch(':matricule')
+
+  @RequiertPermissions(PERMISSIONS.agents.modifier)
   @Notifier('AGENT_MODIFIE')
   @ActionMetier('Modification d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -101,6 +108,8 @@ export class AgentController {
   }
 
   @Patch(':matricule/retire')
+
+  @RequiertPermissions(PERMISSIONS.agents.modifier)
   @Notifier('AGENT_MODIFIE')
   @ActionMetier('Mise à la retraite d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -112,6 +121,8 @@ export class AgentController {
   }
 
   @Patch(':matricule/card')
+
+  @RequiertPermissions(PERMISSIONS.agents.modifier)
   @Notifier('AGENT_MODIFIE')
   @ActionMetier('Mise à jour de la carte professionnelle d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)

@@ -18,6 +18,8 @@ import { ApiCreatedResponse, ApiOkResponse } from '@nestjs/swagger';
 import { AgentCategoryResponseDto } from './dtos/agent-category-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('agent-categories')
 export class AgentCategoryController {
@@ -28,6 +30,8 @@ export class AgentCategoryController {
   ) {}
 
   @Post()
+
+  @RequiertPermissions(PERMISSIONS.categories.creer)
   @Notifier('CATEGORIE_AGENT_CREE')
   @ActionMetier('Création d’une catégorie d’agent')
   @ApiCreatedResponse({ type: AgentCategoryResponseDto })
@@ -52,6 +56,8 @@ export class AgentCategoryController {
   }
 
   @Patch(':id')
+
+  @RequiertPermissions(PERMISSIONS.categories.modifier)
   @Notifier('CATEGORIE_AGENT_MODIFIE')
   @ActionMetier('Modification d’une catégorie d’agent')
   @ApiOkResponse({ type: AgentCategoryResponseDto })

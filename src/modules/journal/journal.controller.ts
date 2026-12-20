@@ -4,7 +4,6 @@ import {
   Header,
   Query,
   StreamableFile,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiOkResponse,
@@ -12,8 +11,6 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
-import { PermissionsGuard } from '../securite/authorization/permissions.guard.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import {
   JournalPageDto,
@@ -25,7 +22,6 @@ import { JournalPdfService } from './services/journal-pdf.service.js';
 
 @ApiTags('Journal des actions')
 @Controller('journal')
-@UseGuards(SessionAuthGuard, PermissionsGuard)
 @RequiertPermissions('journal.lire')
 export class JournalController {
   constructor(

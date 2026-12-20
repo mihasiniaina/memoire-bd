@@ -39,8 +39,11 @@ import { GetFamilleCardUseCase } from './use-cases/agent-family.get-card.js';
 import { AgentFamilyResponseDto } from './dtos/agent-family-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
 @Controller('agent-families')
+@RequiertPermissions(PERMISSIONS.famillesAgents.lire)
 export class AgentFamilyController {
   constructor(
     private readonly saveConjointUseCase: SaveConjointUseCase,
@@ -53,6 +56,8 @@ export class AgentFamilyController {
   ) {}
 
   @Post('spouses')
+
+  @RequiertPermissions(PERMISSIONS.famillesAgents.creer)
   @Notifier('FAMILLE_AGENT_CREE')
   @ActionMetier('Ajout d’un conjoint')
   @HttpCode(HttpStatus.CREATED)
@@ -83,6 +88,8 @@ export class AgentFamilyController {
   }
 
   @Patch('spouses/:id')
+
+  @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
   @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Modification d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -98,6 +105,8 @@ export class AgentFamilyController {
   }
 
   @Patch('spouses/:id/card')
+
+  @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
   @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Mise à jour de la carte sociale d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -120,6 +129,8 @@ export class AgentFamilyController {
   }
 
   @Post('children')
+
+  @RequiertPermissions(PERMISSIONS.famillesAgents.creer)
   @Notifier('FAMILLE_AGENT_CREE')
   @ActionMetier('Ajout d’un enfant')
   @HttpCode(HttpStatus.CREATED)
@@ -150,6 +161,8 @@ export class AgentFamilyController {
   }
 
   @Patch('children/:id')
+
+  @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
   @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Modification d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -165,6 +178,8 @@ export class AgentFamilyController {
   }
 
   @Patch('children/:id/card')
+
+  @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
   @Notifier('FAMILLE_AGENT_MODIFIE')
   @ActionMetier('Mise à jour de la carte sociale d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)

@@ -1,42 +1,58 @@
+import { PERMISSIONS, type PermissionCode } from './permission-codes.js';
+
 export interface PermissionDefinition {
-  code: string;
+  code: PermissionCode;
   nom: string;
   description: string;
   module: string;
+  /**
+   * Anciens codes dont ce code reprend les droits : à sa première création,
+   * il est attribué aux rôles qui détiennent l'un d'eux. Ensuite, plus rien
+   * n'est réattribué (un retrait manuel reste acquis).
+   */
+  heriteDe?: readonly string[];
 }
 
+type Crud = { lire: PermissionCode; creer: PermissionCode; modifier: PermissionCode; supprimer: PermissionCode };
+
 const crud = (
+  codes: Crud,
   module: string,
   libelle: string,
+  heriteDe: Partial<Record<keyof Crud, readonly string[]>> = {},
 ): readonly PermissionDefinition[] => [
   {
-    code: `${module}.lire`,
+    code: codes.lire,
     nom: `Consulter ${libelle}`,
     description: `Consulter les données du module ${module}.`,
     module,
+    heriteDe: heriteDe.lire,
   },
   {
-    code: `${module}.creer`,
+    code: codes.creer,
     nom: `Créer ${libelle}`,
     description: `Créer des données dans le module ${module}.`,
     module,
+    heriteDe: heriteDe.creer,
   },
   {
-    code: `${module}.modifier`,
+    code: codes.modifier,
     nom: `Modifier ${libelle}`,
     description: `Modifier les données du module ${module}.`,
     module,
+    heriteDe: heriteDe.modifier,
   },
   {
-    code: `${module}.supprimer`,
+    code: codes.supprimer,
     nom: `Supprimer ${libelle}`,
-    description: `Supprimer ou désactiver les données du module ${module}.`,
+    description: `Demander la suppression des données du module ${module}.`,
     module,
+    heriteDe: heriteDe.supprimer,
   },
 ];
 
 export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
-  ...crud('utilisateurs', 'les utilisateurs'),
+  ...crud(PERMISSIONS.utilisateurs, 'utilisateurs', 'les utilisateurs'),
   {
     code: 'utilisateurs.inviter',
     nom: 'Inviter un utilisateur',
@@ -57,7 +73,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'utilisateurs',
   },
 
-  ...crud('roles', 'les rôles'),
+  ...crud(PERMISSIONS.roles, 'roles', 'les rôles'),
   {
     code: 'roles.permissions.gerer',
     nom: 'Gérer les permissions des rôles',
@@ -71,7 +87,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'permissions',
   },
 
-  ...crud('groupes', 'les groupes'),
+  ...crud(PERMISSIONS.groupes, 'groupes', 'les groupes'),
   {
     code: 'groupes.membres.gerer',
     nom: 'Gérer les membres des groupes',
@@ -92,34 +108,71 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'invitations',
   },
 
-  ...crud('agents', 'les agents'),
-  ...crud('personnes', 'les personnes'),
-  ...crud('attestations', 'les attestations'),
-  ...crud('beneficiaires', 'les bénéficiaires'),
-  ...crud('prestataires', 'les prestataires'),
-  ...crud('lieux', 'les lieux'),
-  ...crud('structures', 'les structures organisationnelles'),
-  ...crud('categories', 'les catégories'),
+  // Entités métier
+  ...crud(PERMISSIONS.agents, 'agents', 'les agents'),
+  ...crud(PERMISSIONS.famillesAgents, 'familles_agents', 'les familles d’agents (conjoints et enfants)', {
+    lire: ['agents.lire', 'personnes.lire'],
+    creer: ['agents.creer', 'personnes.creer'],
+    modifier: ['agents.modifier', 'personnes.modifier'],
+    supprimer: ['agents.supprimer', 'personnes.supprimer'],
+  }),
+  ...crud(PERMISSIONS.beneficiaires, 'beneficiaires', 'les bénéficiaires'),
+  ...crud(PERMISSIONS.attestations, 'attestations', 'les prises en charge (attestations)'),
   {
-    code: 'journal.lire',
+    code: PERMISSIONS.attestations.approuver,
+    nom: 'Approuver une prise en charge',
+    description: 'Approuver une attestation de prise en charge.',
+    module: 'attestations',
+    heriteDe: ['attestations.modifier'],
+  },
+  {
+    code: PERMISSIONS.attestations.rejeter,
+    nom: 'Rejeter une prise en charge',
+    description: 'Rejeter une attestation de prise en charge.',
+    module: 'attestations',
+    heriteDe: ['attestations.modifier'],
+  },
+  ...crud(PERMISSIONS.prestataires, 'prestataires', 'les prestataires'),
+  ...crud(PERMISSIONS.lieux, 'lieux', 'les lieux'),
+  ...crud(PERMISSIONS.structures, 'structures', 'les structures organisationnelles'),
+  ...crud(PERMISSIONS.categories, 'categories', 'les catégories'),
+
+  {
+    code: PERMISSIONS.journal.lire,
     nom: 'Consulter le journal des actions',
     description:
       'Consulter et exporter en PDF l’historique des actions effectuées sur les données métier.',
     module: 'journal',
   },
+
+  // Workflow de suppression
   {
-    code: 'suppression.demander',
+    code: PERMISSIONS.suppression.creer,
     nom: 'Demander une suppression',
     description:
-      'Demander la suppression logique d’un élément et de ses éléments dépendants, et annuler ses propres demandes.',
+      'Demander la suppression logique d’un élément et de ses éléments dépendants, et annuler ses propres demandes. La permission <module>.supprimer de l’élément est aussi exigée.',
+    module: 'suppression',
+    heriteDe: ['suppression.demander'],
+  },
+  {
+    code: PERMISSIONS.suppression.lire,
+    nom: 'Consulter les demandes de suppression',
+    description: 'Lister et consulter toutes les demandes de suppression.',
+    module: 'suppression',
+    heriteDe: ['suppression.demander', 'suppression.approuver'],
+  },
+  {
+    code: PERMISSIONS.suppression.approuver,
+    nom: 'Approuver une suppression',
+    description: 'Approuver les demandes de suppression des autres utilisateurs.',
     module: 'suppression',
   },
   {
-    code: 'suppression.approuver',
-    nom: 'Approuver ou rejeter une suppression',
-    description:
-      'Approuver ou rejeter les demandes de suppression des autres utilisateurs.',
+    code: PERMISSIONS.suppression.rejeter,
+    nom: 'Rejeter une suppression',
+    description: 'Rejeter les demandes de suppression des autres utilisateurs.',
     module: 'suppression',
+    heriteDe: ['suppression.approuver'],
   },
   {
     code: 'notifications.personnel',

@@ -8,7 +8,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
-  UseGuards,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiCreatedResponse,
@@ -19,9 +19,10 @@ import {
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
 import type { AuthContext } from '../auth/auth.types.js';
-import { SessionAuthGuard } from '../auth/guards/session-auth.guard.js';
-import { PermissionsGuard } from '../securite/authorization/permissions.guard.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
+import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import type { RacineSuppression } from './domain/graphe-suppression.js';
+import { PERMISSION_SUPPRESSION_PAR_RACINE } from './domain/permission-par-racine.js';
 import { DemandeSuppressionService } from './demande-suppression.service.js';
 import { versDetail, versElementArbre, versResume } from './demande-suppression.mapper.js';
 import {
@@ -35,8 +36,13 @@ import {
 } from './dtos/demande-suppression.dto.js';
 import { Notifier } from '../notification/notifier.decorator.js';
 
-export const PERMISSION_DEMANDER = 'suppression.demander';
-export const PERMISSION_APPROUVER = 'suppression.approuver';
+/** Refuse la demande si l'utilisateur ne peut pas supprimer ce type d'élément. */
+function verifierDroitDeSuppression(auth: AuthContext, ressource: RacineSuppression): void {
+  const requise = PERMISSION_SUPPRESSION_PAR_RACINE[ressource];
+  if (!auth.utilisateur.permissions.includes(requise)) {
+    throw new ForbiddenException(`Permissions insuffisantes: ${requise}.`);
+  }
+}
 
 /**
  * Demandes de suppression logique : une demande couvre un élément, ses tables
@@ -44,15 +50,18 @@ export const PERMISSION_APPROUVER = 'suppression.approuver';
  */
 @ApiTags('Demandes de suppression')
 @Controller('deletion-requests')
-@UseGuards(SessionAuthGuard, PermissionsGuard)
 export class DemandeSuppressionController {
   constructor(private readonly demandes: DemandeSuppressionService) {}
 
   @Get('preview')
-  @RequiertPermissions(PERMISSION_DEMANDER)
+  @RequiertPermissions(PERMISSIONS.suppression.creer)
   @ApiOperation({ summary: 'Aperçu des éléments qu’entraînerait une demande' })
   @ApiOkResponse({ type: ElementArbreDto, isArray: true })
-  async apercu(@Query() cible: CibleSuppressionDto): Promise<ElementArbreDto[]> {
+  async apercu(
+    @Query() cible: CibleSuppressionDto,
+    @AuthCourante() auth: AuthContext,
+  ): Promise<ElementArbreDto[]> {
+    verifierDroitDeSuppression(auth, cible.ressource);
     const { modele, identifiant } = await this.demandes.resoudreRacine(
       cible.ressource,
       cible.identifiant,
@@ -63,7 +72,7 @@ export class DemandeSuppressionController {
 
   @Post()
   @Notifier('SUPPRESSION_DEMANDEE')
-  @RequiertPermissions(PERMISSION_DEMANDER)
+  @RequiertPermissions(PERMISSIONS.suppression.creer)
   @ActionMetier('Demande de suppression')
   @ApiOperation({ summary: 'Demander la suppression d’un élément' })
   @ApiCreatedResponse({ type: DemandeSuppressionDto })
@@ -71,6 +80,7 @@ export class DemandeSuppressionController {
     @Body() corps: CreerDemandeSuppressionDto,
     @AuthCourante() auth: AuthContext,
   ): Promise<DemandeSuppressionDto> {
+    verifierDroitDeSuppression(auth, corps.ressource);
     const racine = await this.demandes.resoudreRacine(corps.ressource, corps.identifiant);
     const demande = await this.demandes.demander({
       ...racine,
@@ -82,6 +92,7 @@ export class DemandeSuppressionController {
   }
 
   @Get()
+  @RequiertPermissions(PERMISSIONS.suppression.lire)
   @ApiOperation({ summary: 'Lister les demandes de suppression' })
   @ApiOkResponse({ type: PageDemandesSuppressionDto })
   async lister(@Query() query: ListeDemandesQueryDto): Promise<PageDemandesSuppressionDto> {
@@ -90,6 +101,7 @@ export class DemandeSuppressionController {
   }
 
   @Get(':id')
+  @RequiertPermissions(PERMISSIONS.suppression.lire)
   @ApiOperation({ summary: 'Détail d’une demande et de tous ses éléments' })
   @ApiOkResponse({ type: DemandeSuppressionDto })
   async detail(@Param('id', ParseIntPipe) id: number): Promise<DemandeSuppressionDto> {
@@ -99,7 +111,7 @@ export class DemandeSuppressionController {
   @Post(':id/approve')
   @Notifier('SUPPRESSION_APPROUVEE')
   @HttpCode(HttpStatus.OK)
-  @RequiertPermissions(PERMISSION_APPROUVER)
+  @RequiertPermissions(PERMISSIONS.suppression.approuver)
   @ActionMetier('Approbation d’une demande de suppression')
   @ApiOperation({ summary: 'Approuver : supprime tous les éléments de la demande' })
   @ApiOkResponse({ type: DemandeSuppressionDto })
@@ -115,7 +127,7 @@ export class DemandeSuppressionController {
   @Post(':id/reject')
   @Notifier('SUPPRESSION_REJETEE')
   @HttpCode(HttpStatus.OK)
-  @RequiertPermissions(PERMISSION_APPROUVER)
+  @RequiertPermissions(PERMISSIONS.suppression.rejeter)
   @ActionMetier('Rejet d’une demande de suppression')
   @ApiOperation({ summary: 'Rejeter : tous les éléments redeviennent actifs' })
   @ApiOkResponse({ type: DemandeSuppressionDto })
@@ -131,7 +143,7 @@ export class DemandeSuppressionController {
   @Post(':id/cancel')
   @Notifier('SUPPRESSION_ANNULEE')
   @HttpCode(HttpStatus.OK)
-  @RequiertPermissions(PERMISSION_DEMANDER)
+  @RequiertPermissions(PERMISSIONS.suppression.creer)
   @ActionMetier('Annulation d’une demande de suppression')
   @ApiOperation({ summary: 'Annuler sa propre demande' })
   @ApiOkResponse({ type: DemandeSuppressionDto })

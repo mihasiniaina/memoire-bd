@@ -39,11 +39,11 @@ L'audit du frontend se trouve dans `memoire-fd/docs/audit/AUDIT_GLOBAL_FRONTEND.
 | ID | Prio | Domaine | Constat |
 |---|---|---|---|
 | B-01 | P0 | Configuration | Secrets et réglages de développement utilisés par défaut en production (clé de chiffrement des sessions, secrets Keycloak, mot de passe de la base, cookie non `Secure`) |
-| B-02 | P0 | Contrôle d'accès | Lectures métier accessibles sans être connecté, y compris les images des cartes professionnelles |
-| B-03 | P0 | Contrôle d'accès | Mutations métier sans contrôle de permission : tout utilisateur connecté peut tout modifier |
+| B-02 | P0 | Contrôle d'accès | Lectures métier accessibles sans être connecté, y compris les images des cartes professionnelles — **corrigé le 17/12/2026** (§ 14) |
+| B-03 | P0 | Contrôle d'accès | Mutations métier sans contrôle de permission : tout utilisateur connecté peut tout modifier — **corrigé pour les routes le 17/12/2026** (§ 14) |
 | B-04 | P0 | Dépendances | 13 vulnérabilités dans les dépendances de production, dont 1 critique et 10 hautes |
 | B-05 | P1 | En-têtes HTTP | Aucun en-tête de sécurité (pas de `helmet`) |
-| B-06 | P1 | Abus | Aucune limitation de débit (connexion, uploads, génération de PDF) |
+| B-06 | P1 | Abus | Aucune limitation de débit (connexion, uploads, génération de PDF) — **partiel** : connexion Keycloak protégée (§ 14) |
 | B-07 | P1 | Exposition | Swagger `/docs` publié sans condition, y compris en production |
 | B-08 | P1 | Performance | Listes sans pagination : 37 `findMany`, seuls 4 modules paginent |
 | B-09 | P1 | Qualité | 11 modules métier sans aucun test |
@@ -422,7 +422,7 @@ Chaque instance du service SSE reçoit **tous** les messages (échange fanout) e
 |---|---|---|---|
 | 1 | B-01 | `devDefault` pour les secrets, `NODE_ENV` obligatoire, cookie `Secure` exigé en production | 2 h |
 | 2 | B-04 | `npm audit fix` + vérification lint, build et tests | 1 h |
-| 3 | B-02, B-03 | Guard *deny by default*, `@Public()`, permissions par route, test de garde | 2 jours |
+| 3 | B-02, B-03 | Guard *deny by default*, `@Public()`, permissions par route, test de garde | **fait** (`80f3170`) |
 | 4 | B-05, B-06, B-07 | helmet, throttler, Swagger limité au développement | une demi-journée |
 | 5 | B-10, B-11 | `.gitignore`, CI, husky, Dependabot npm | une demi-journée |
 | 6 | B-08 | Pagination serveur sur toutes les listes | 1 à 2 jours |
@@ -430,3 +430,40 @@ Chaque instance du service SSE reçoit **tous** les messages (échange fanout) e
 | 8 | B-12 | Routes de santé + Dockerfile de production | 1 jour |
 | 9 | B-13 à B-20 | Dette P2 | 1 sprint |
 | 10 | B-21 à B-23 | Style P3 | au fil de l'eau |
+
+---
+
+## 14. Suivi des corrections
+
+Mis à jour le 19/12/2026, après la deuxième phase de la fonctionnalité « authentification » (`docs/feat/authentification/README.md`, § 5).
+
+### B-02 Lectures métier accessibles sans connexion : corrigé
+
+- **Commit** : `80f3170` feat(securite): lock every route by default and enforce business permissions.
+- **Réalisation** :
+  - `SessionAuthGuard` est un guard global (`APP_GUARD`) : toute route exige une session ;
+  - le décorateur `@RoutePublique()` (l'équivalent du `@Public()` proposé) n'ouvre que les 4 routes OIDC : `/auth/connexion`, `/auth/connexion-url`, `/auth/callback`, `/auth/registration/complete` ;
+  - les images des cartes professionnelles (`GET /agents/:matricule/card`) exigent `agents.lire`.
+- **Preuve** : `src/modules/securite/authorization/routes-protegees.spec.ts` échoue si une autre route devient publique. `GET /agents` sans cookie renvoie 401.
+- **Reste** : ajouter `/health` aux routes publiques quand la route de santé existera (B-12).
+
+### B-03 Mutations métier sans contrôle de permission : corrigé pour les routes
+
+- **Commit** : `80f3170`.
+- **Réalisation** :
+  - codes typés (`permission-codes.ts`, type `PermissionCode`) et catalogue par entité métier : `agents`, `familles_agents`, `beneficiaires`, `attestations` (+ `approuver`, `rejeter`), `prestataires`, `structures`, `lieux`, `categories`, `suppression` (`creer`, `lire`, `approuver`, `rejeter`) ;
+  - `@RequiertPermissions` sur chaque route : `lire` sur la classe, `creer` sur POST, `modifier` sur PATCH. Les listes des référentiels restent ouvertes aux utilisateurs connectés ;
+  - une demande de suppression exige `suppression.creer` et `<module>.supprimer` sur la ressource visée.
+- **Preuve** : `routes-protegees.spec.ts` échoue si une route métier n'a pas de permission ; `permission-catalog.spec.ts`.
+- **Reste** : le **contrôle au niveau de l'objet** (par exemple, une attestation ne doit pas être approuvée par son propre demandeur).
+
+### B-06 Limitation de débit : partiel
+
+- La page de connexion Keycloak est protégée contre la force brute : blocage après 5 échecs, attente croissante jusqu'à 15 min (`keycloak-setup.sh`).
+- L'API n'a toujours pas de `@nestjs/throttler` : uploads, PDF et `/auth/*` restent à limiter.
+
+### Autres apports de la même phase
+
+- **Comptes Gmail uniquement**, vérifiés par le BFF et par le profil utilisateur Keycloak (`4571a99`).
+- **Réglages du realm** : 60 min pour finir une connexion, liens de réinitialisation valables 15 min (`ef66f99`).
+- **Retour de connexion** : le callback ouvre la page demandée avec `?connexion=reussie`, ajouté seulement après la création de la session (`506e403`, `redirection-frontend.ts`, 4 tests).

@@ -13,10 +13,12 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import type { AuthContext } from './auth.types.js';
 import { estGmail, MESSAGE_GMAIL } from '../../common/utils/gmail.js';
 import { KeycloakOidcService } from './keycloak/keycloak-oidc.service.js';
+import { construireUrlApresConnexion } from './redirection-frontend.js';
 import {
   SessionService,
   type SessionCreee,
 } from './session/session.service.js';
+
 
 interface TransactionConnexion {
   state: string;
@@ -284,9 +286,11 @@ export class AuthService {
     return retour;
   }
 
+  /**
+   * Après connexion, la page demandée avec le marqueur « connexion=reussie » :
+   * le front affiche le message de succès, la session étant déjà créée.
+   */
   private construireUrlFrontend(retour?: string): string {
-    return retour === undefined
-      ? env.FRONTEND_BASE_URL
-      : `${env.FRONTEND_BASE_URL}${retour}`;
+    return construireUrlApresConnexion(env.FRONTEND_BASE_URL, retour);
   }
 }
