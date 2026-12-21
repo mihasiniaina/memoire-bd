@@ -5,6 +5,6 @@
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "remoteUser": "node",
   "forwardPorts": [3000, 8080],
-  "postCreateCommand": "npm install",
+  "postCreateCommand": "npm install && npx puppeteer browsers install chrome",
   "postAttachCommand": "echo 'Environnement prêt'"
 }

@@ -1,0 +1,38 @@
+# Seed de l'application
+
+Le seed suit le type d'entité :
+
+| Catégorie | Entités | Méthode |
+|---|---|---|
+| A. Données seules | structures, directions, agences, services, catégories d'agents, lieux, catégories de prestataires | `01-referentiels.sql` (SQL direct) |
+| B. Avec fichier envoyé | agents, conjoints, enfants, prestataires | `02-metier.mjs` (API, multipart) |
+| C. Fichier généré | attestations (PDF à la création) | `02-metier.mjs` (API) |
+| D. En cascade | bénéficiaires et IDP, notifications, journal, demandes de suppression | jamais insérées directement |
+
+Les cartes (PNG) et les conventions (PDF) sont des fichiers fictifs générés par `fixtures.mjs`.
+Les deux scripts sont rejouables.
+
+## 1. Référentiels
+
+```powershell
+Get-Content scripts/seed/01-referentiels.sql | docker exec -i memoire-bd_devcontainer-db-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d cem_db'
+```
+
+## 2. Entités métier (API)
+
+1. Se connecter à l'application avec un compte qui a les droits agents, familles, prestataires et attestations.
+2. Copier la valeur du cookie `cem_session` (outils de développement du navigateur, onglet Application > Cookies).
+3. Lancer, l'API étant démarrée :
+
+```powershell
+$env:SEED_COOKIE = Read-Host 'cem_session'; node scripts/seed/02-metier.mjs; Remove-Item Env:SEED_COOKIE
+```
+
+`SEED_API` change l'URL de l'API (par défaut `http://localhost:3000`).
+
+Le script tourne aussi dans un navigateur connecté, ouvert sur une page de l'API
+(par exemple `http://localhost:3000/auth/me`) : importé comme module, il utilise
+la session du navigateur et n'a pas besoin de `SEED_COOKIE` (`(await import(url)).main()`).
+
+Les attestations ont besoin de Chrome pour Puppeteer (PDF) : le devcontainer
+installe ses bibliothèques système (`Dockerfile`) et Chrome (`postCreateCommand`).

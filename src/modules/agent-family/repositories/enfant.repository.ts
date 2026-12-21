@@ -5,6 +5,7 @@ import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
 import { Sexe } from '../../personne/personne.types.js';
 import type { ReadEnfant, CreateEnfant } from '../types/enfant.types.js';
+import { prochainNumeroFamille } from './numero-famille.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 
 type EnfantWithFamilyPerson = Prisma.EnfantGetPayload<{
@@ -54,15 +55,19 @@ export class EnfantRepository {
     };
   }
 
-  /** Crée l'enfant et son membre de famille, avec les champs d'audit de création. */
+  /** Crée l'enfant et son membre de famille, numéroté au rang suivant dans la famille de l'agent. À appeler dans une transaction. */
   async create(
     enfant: CreateEnfantRecord,
     tx?: DbClient,
   ): Promise<CreatedEnfantWithFamily> {
     const { id, agentMatricule, carteSocialePath } = enfant;
 
-    return this.client(tx).enfant.create({
+    const client = this.client(tx);
+    const numEnfant = await prochainNumeroFamille(client, 'enfant', agentMatricule);
+
+    return client.enfant.create({
       data: {
+        numEnfant,
         familleAgent: {
           create: {
             id,

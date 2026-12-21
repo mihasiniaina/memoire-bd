@@ -27,7 +27,8 @@ model FamilleAgent {
 
 model Conjoint {
   id                Int                @id
-  numConjoint       Int                @unique @default(autoincrement()) @map("num_conjoint")
+  /// Rang du conjoint dans la famille de l'agent (1, 2…), repris dans l'IDP.
+  numConjoint       Int                @map("num_conjoint")
   suppressionStatut SuppressionStatut?
   causeSuppression  String?            @map("cause_suppression")
 
@@ -47,7 +48,8 @@ model Conjoint {
 
 model Enfant {
   id                Int                @id
-  numEnfant         Int                @unique @default(autoincrement()) @map("num_enfant")
+  /// Rang de l'enfant dans la famille de l'agent (1, 2…), repris dans l'IDP.
+  numEnfant         Int                @map("num_enfant")
   suppressionStatut SuppressionStatut?
   causeSuppression  String?            @map("cause_suppression")
 
