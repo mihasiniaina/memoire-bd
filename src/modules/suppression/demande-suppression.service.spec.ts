@@ -24,10 +24,6 @@ import {
   MotifObligatoireError,
 } from './domain/suppression.errors.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
 const DEMANDEUR = 7;
 const APPROBATEUR = 8;

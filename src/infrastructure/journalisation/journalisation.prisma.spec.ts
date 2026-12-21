@@ -12,10 +12,6 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 import { DemandeSuppressionService } from '../../modules/suppression/demande-suppression.service.js';
 import { DemandeDejaTraiteeError } from '../../modules/suppression/domain/suppression.errors.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 /**
  * Chaîne complète : client Prisma avec les extensions de l'application
  * (journal, audit, soft-delete) → set_config → trigger PostgreSQL → journal.

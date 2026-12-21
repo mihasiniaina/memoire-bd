@@ -11,10 +11,6 @@ import { NotificationLectureService } from './notification-lecture.service.js';
 import { NotificationRelaisService, type MessageNotification } from './notification-relais.service.js';
 import { NotificationService } from './notification.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 /**
  * Bout à bout sur PostgreSQL (PGlite, toutes les migrations) : résolution des
  * destinataires par rôle et par groupe, lecture paginée, marquage, relais.

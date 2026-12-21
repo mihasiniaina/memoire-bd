@@ -8,10 +8,6 @@ import {
   INTERVALLE_VERIFICATION_SESSION_MS,
 } from './flux-notifications.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 function message(id: number, destinataires: number[] = [7]): MessageNotification {
   return {
     id: String(id),

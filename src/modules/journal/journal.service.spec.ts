@@ -10,10 +10,6 @@ import { installerExtensions } from '../../infrastructure/prisma/prisma.service.
 import { JournalService } from './journal.service.js';
 import { JournalPdfService } from './services/journal-pdf.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
 const cls = ClsServiceManager.getClsService();
 const audit = new AuditContextService(cls);

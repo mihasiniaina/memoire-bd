@@ -2,10 +2,6 @@ import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { NOTIFIER_METADATA, SANS_NOTIFICATION_METADATA } from './notifier.decorator.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 const MUTATIONS = new Set([
   RequestMethod.POST,
   RequestMethod.PUT,

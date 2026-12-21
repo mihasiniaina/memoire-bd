@@ -10,10 +10,6 @@ import { StatutInvitation } from '../../generated/prisma/enums.js';
 import { CreerUtilisateurDto } from './dtos/utilisateur.dto.js';
 import { UtilisateurService } from './utilisateur.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 describe('UtilisateurService', () => {
   it('normalise et valide les identifiants de création', async () => {
     const dto = plainToInstance(CreerUtilisateurDto, {
