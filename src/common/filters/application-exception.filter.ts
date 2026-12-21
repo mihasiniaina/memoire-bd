@@ -20,11 +20,18 @@ import {
 import { UnsupportedImageTypeException } from '../errors/unsupported-image-type.exception.js';
 import { env } from '../settings/env.validator.js';
 
+/** Filtre global : convertit toute exception en réponse HTTP sans fuite de détails internes. */
 @Catch()
 export class ApplicationExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApplicationExceptionFilter.name);
 
-  /** Logs server-side details and returns a sanitized HTTP response to clients. */
+  /**
+ * Journalise les détails côté serveur (en développement) et renvoie au client
+ * une réponse HTTP nettoyée.
+ *
+ * @param exception - Exception levée.
+ * @param host - Contexte d'exécution Nest.
+ */
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const status = this.getStatus(exception);
@@ -51,7 +58,7 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
     });
   }
 
-  /** Maps application, database and upload exceptions to HTTP status codes. */
+  /** Associe un code HTTP aux exceptions applicatives, de base de données et d'upload. */
   private getStatus(exception: unknown): number {
     if (exception instanceof HttpException) return exception.getStatus();
     if (
@@ -82,7 +89,7 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
     return HttpStatus.INTERNAL_SERVER_ERROR;
   }
 
-  /** Hides internal database details while preserving safe domain messages. */
+  /** Masque les détails internes de la base tout en gardant les messages métier sûrs. */
   private getClientMessage(exception: DatabaseError): string {
     if (
       exception instanceof UnknownDatabaseError ||
@@ -93,14 +100,17 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
     return exception.message;
   }
 
+  /** Nom de l'exception, pour les logs. */
   private getExceptionName(exception: unknown): string {
     return exception instanceof Error ? exception.name : 'UnknownException';
   }
 
+  /** Message de l'exception, pour les logs. */
   private getExceptionMessage(exception: unknown): string {
     return exception instanceof Error ? exception.message : String(exception);
   }
 
+  /** Libellé HTTP standard du code de statut. */
   private getErrorName(status: number): string {
     switch (status) {
       case HttpStatus.BAD_REQUEST:

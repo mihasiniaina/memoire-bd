@@ -108,14 +108,18 @@ type Node = Record<string, unknown>;
 const PRISMA_CODE_PATTERN = /^P\d{4}$/;
 const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
 
-/** Narrow unknown adapter payloads to indexable objects before inspecting them. */
+/** Vérifie qu'une valeur inconnue est un objet indexable avant de l'inspecter. */
 function isNode(value: unknown): value is Node {
   return typeof value === 'object' && value !== null;
 }
 
 /**
- * Traverse Prisma and adapter error wrappers without looping on cyclic causes.
- * A depth bound prevents unexpectedly large driver payloads from being scanned.
+ * Parcourt en largeur les enveloppes d'erreur Prisma et de l'adaptateur
+ * (`meta`, `driverAdapterError`, `cause`, `originalError`) sans boucler sur
+ * les causes cycliques. La profondeur maximale évite d'analyser des charges trop grandes.
+ *
+ * @param root - Erreur de départ.
+ * @param maxDepth - Profondeur maximale de parcours.
  */
 function* walk(root: unknown, maxDepth = 6): Generator<Node> {
   const seen = new Set<unknown>();
@@ -137,7 +141,7 @@ function* walk(root: unknown, maxDepth = 6): Generator<Node> {
   }
 }
 
-/** Finds PostgreSQL's SQLSTATE while avoiding Prisma's own Pxxxx `code`. */
+/** Cherche le SQLSTATE PostgreSQL en ignorant le `code` Pxxxx propre à Prisma. */
 function extractSqlState(root: unknown): string | undefined {
   for (const node of walk(root)) {
     for (const key of ['originalCode', 'sqlState', 'code']) {
@@ -155,7 +159,7 @@ function extractSqlState(root: unknown): string | undefined {
   return undefined;
 }
 
-/** Reads the adapter-specific error kind from nested driver metadata. */
+/** Lit le `kind` d'erreur propre à l'adaptateur dans les métadonnées imbriquées. */
 function extractAdapterKind(root: unknown): string | undefined {
   for (const node of walk(root)) {
     if (typeof node.kind === 'string') return node.kind;
@@ -163,7 +167,7 @@ function extractAdapterKind(root: unknown): string | undefined {
   return undefined;
 }
 
-/** Returns a Prisma code only for error classes that define one reliably. */
+/** Renvoie le code Prisma uniquement pour les classes d'erreur qui en ont un fiable. */
 function extractPrismaCode(error: unknown): string | undefined {
   if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code;
   if (error instanceof Prisma.PrismaClientInitializationError) {
@@ -172,7 +176,7 @@ function extractPrismaCode(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Finds constraint names from structured metadata or PostgreSQL messages. */
+/** Trouve le nom de la contrainte dans les métadonnées, sinon dans les messages PostgreSQL. */
 function extractConstraintName(root: unknown): string | undefined {
   for (const node of walk(root)) {
     const constraint = node.constraint;
@@ -195,7 +199,7 @@ function extractConstraintName(root: unknown): string | undefined {
   return undefined;
 }
 
-/** Extracts affected columns across Prisma, adapter and PostgreSQL error shapes. */
+/** Extrait les colonnes concernées, quelle que soit la forme d'erreur (Prisma, adaptateur, PostgreSQL). */
 function extractFields(root: unknown): string[] {
   for (const node of walk(root)) {
     const constraint = node.constraint;
@@ -221,7 +225,13 @@ function extractFields(root: unknown): string[] {
   return [];
 }
 
-/** Creates the domain error matching the normalized database failure concept. */
+/**
+ * Construit l'erreur applicative correspondant au concept d'échec normalisé.
+ *
+ * @param concept - Catégorie d'échec déduite du SQLSTATE, du `kind` ou du code Prisma.
+ * @param entity - Nom de l'entité, pour les messages.
+ * @param error - Erreur d'origine, conservée en `cause`.
+ */
 function build(
   concept: Concept,
   entity: string,
@@ -272,7 +282,7 @@ function build(
   }
 }
 
-/** Checks known Prisma error classes, excluding validation and application errors. */
+/** Indique si l'erreur est une erreur Prisma connue (hors erreurs de validation et applicatives). */
 export function isPrismaError(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError ||
@@ -282,16 +292,19 @@ export function isPrismaError(error: unknown): boolean {
 }
 
 /**
- * Converts a Prisma error into an application error.
+ * Convertit une erreur Prisma en erreur applicative.
  *
- * - Existing `DatabaseError`: returned as-is (prevents duplicate translation
- *   when one repository calls another).
- * - Not a Prisma error (code bug, `PrismaClientValidationError`, domain error, etc.):
- *   returned as-is.
- * - Unrecognized Prisma error: `UnknownDatabaseError` (the original error remains in `cause`).
+ * Ordre de résolution : SQLSTATE PostgreSQL, puis `kind` de l'adaptateur pg,
+ * puis code Prisma Pxxxx.
+ * - `DatabaseError` déjà traduite : renvoyée telle quelle (évite une double
+ *   traduction quand un repository en appelle un autre).
+ * - Erreur non Prisma (bug, `PrismaClientValidationError`, erreur métier…) :
+ *   renvoyée telle quelle.
+ * - Erreur Prisma non reconnue : `UnknownDatabaseError` (l'originale reste en `cause`).
  *
- * @param error  the intercepted error
- * @param entity repository entity name (e.g. "Agent"), for specific messages
+ * @param error - Erreur interceptée.
+ * @param entity - Nom de l'entité du repository (ex. « Agent »), pour les messages.
+ * @returns L'erreur à relancer.
  */
 export function translatePrismaError(error: unknown, entity: string): unknown {
   if (error instanceof DatabaseError) return error;

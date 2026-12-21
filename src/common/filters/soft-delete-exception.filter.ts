@@ -14,11 +14,18 @@ import {
   SoftDeleteError,
 } from '../errors/soft-delete.errors.js';
 
+/** Convertit les erreurs de suppression logique en réponse HTTP avec un `code` stable. */
 @Catch(SoftDeleteError)
 export class SoftDeleteExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SoftDeleteExceptionFilter.name);
 
-  /** Logs soft-delete violations and serializes their stable API error shape. */
+  /**
+ * Journalise la violation et renvoie la forme d'erreur stable de l'API
+ * (`code`, `model`, `message`, `details` éventuels).
+ *
+ * @param exception - Erreur de suppression logique.
+ * @param host - Contexte d'exécution Nest.
+ */
   catch(exception: SoftDeleteError, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const status = this.getStatus(exception);
@@ -40,7 +47,7 @@ export class SoftDeleteExceptionFilter implements ExceptionFilter {
     });
   }
 
-  /** Assigns HTTP status codes according to the soft-delete failure category. */
+  /** Associe un code HTTP selon la catégorie d'erreur (statut explicite prioritaire). */
   private getStatus(exception: SoftDeleteError): number {
     if ('status' in exception && typeof exception.status === 'number') {
       return exception.status;
@@ -58,6 +65,7 @@ export class SoftDeleteExceptionFilter implements ExceptionFilter {
     }
   }
 
+  /** Libellé HTTP standard du code de statut. */
   private getErrorName(status: number): string {
     switch (status) {
       case HttpStatus.BAD_REQUEST:

@@ -14,6 +14,7 @@ export const PDF_CATEGORIES = [
 ] as const;
 export type PdfCategory = (typeof PDF_CATEGORIES)[number];
 
+/** Réglages du stockage des fichiers (racine, tailles maximales, sous-dossiers par catégorie). */
 export const STORAGE_SETTINGS = {
   root: resolve(process.cwd(), env.STORAGE_ROOT),
   maxImageSize: env.UPLOAD_MAX_IMAGE_SIZE,
@@ -39,6 +40,7 @@ export const IMAGE_EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
   'image/webp': '.webp',
 };
 
+/** Expression régulière des types MIME d'image acceptés. */
 export const IMAGE_MIME_REGEX = new RegExp(
   `^(${Object.keys(IMAGE_EXTENSION_BY_MIME).join('|')})$`,
 );

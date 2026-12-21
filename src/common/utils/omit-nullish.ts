@@ -1,4 +1,4 @@
-/** Removes only null and undefined values; valid falsy values are preserved. */
+/** Retire uniquement les valeurs null et undefined ; les autres valeurs « falsy » sont conservées. */
 export function omitNullish<T extends object>(
   obj: T,
 ): { [K in keyof T]?: NonNullable<T[K]> } {

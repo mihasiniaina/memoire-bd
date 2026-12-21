@@ -13,6 +13,7 @@ export const GMAIL_REGEX =
 export const MESSAGE_GMAIL =
   'L’adresse doit être un compte Gmail valide (exemple@gmail.com).';
 
+/** Indique si l'adresse (normalisée en minuscules, sans espaces) est une adresse Gmail valide. */
 export function estGmail(email: string): boolean {
   return GMAIL_REGEX.test(email.trim().toLowerCase());
 }

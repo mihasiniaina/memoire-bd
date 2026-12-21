@@ -6,11 +6,15 @@ import {
 
 const logger = new Logger('HandlePrismaErrors');
 
+/** Options du décorateur de méthode {@link HandlePrismaError}. */
 export interface HandlePrismaErrorsOptions {
+  /** Nom de l'entité dans les messages d'erreur ; déduit du nom de la classe sinon. */
   entity?: string;
 }
 
+/** Options du décorateur de classe {@link HandlePrismaErrors}. */
 export interface HandlePrismaErrorsClassOptions extends HandlePrismaErrorsOptions {
+  /** Méthodes à ne pas envelopper (helpers de mapping, par exemple). */
   exclude?: string[];
 }
 
@@ -18,13 +22,13 @@ const WRAPPED = Symbol.for('cem.handlePrismaErrors.wrapped');
 
 type AnyFunction = (this: object, ...args: unknown[]) => unknown;
 
-/** Derives a user-facing entity name unless the caller supplied one explicitly. */
+/** Déduit le nom d'entité affiché (« AgentRepository » → « Agent ») sauf s'il est fourni explicitement. */
 function resolveEntity(className: string, explicit?: string): string {
   if (explicit) return explicit;
   return className.replace(/Repository$/, '') || className;
 }
 
-/** Detects thenables so the wrapper can translate both sync and async failures. */
+/** Détecte les objets « thenable » pour traduire aussi bien les erreurs synchrones qu'asynchrones. */
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     typeof value === 'object' &&
@@ -34,8 +38,13 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 }
 
 /**
- * Wraps a method while preserving its receiver and translating Prisma failures
- * from both synchronous throws and rejected promises.
+ * Enveloppe une méthode en conservant son `this` et traduit les erreurs Prisma,
+ * qu'elles soient levées de façon synchrone ou via une promesse rejetée.
+ * Les erreurs Prisma sont journalisées avant traduction.
+ *
+ * @param original - Méthode d'origine.
+ * @param getEntity - Fournit le nom d'entité à partir de l'instance appelante.
+ * @returns La méthode enveloppée, marquée pour éviter un double enveloppement.
  */
 function wrap(
   original: AnyFunction,
@@ -76,12 +85,17 @@ function wrap(
   return wrapped;
 }
 
-/** Marks methods already wrapped so nested decorator application stays idempotent. */
+/** Indique si la méthode est déjà enveloppée, pour que le décorateur reste idempotent. */
 function isWrapped(fn: AnyFunction): boolean {
   return (fn as unknown as Record<symbol, unknown>)[WRAPPED] === true;
 }
 
-/** Wraps all class methods except explicitly excluded mapping/helper methods. */
+/**
+ * Décorateur de classe : traduit les erreurs Prisma de toutes les méthodes
+ * en erreurs applicatives ({@link translatePrismaError}).
+ *
+ * @param options - Nom d'entité et méthodes à exclure.
+ */
 export function HandlePrismaErrors(
   options: HandlePrismaErrorsClassOptions = {},
 ): ClassDecorator {
@@ -108,7 +122,12 @@ export function HandlePrismaErrors(
   };
 }
 
-/** Applies the same error translation to one method instead of a whole class. */
+/**
+ * Décorateur de méthode : même traduction d'erreurs que {@link HandlePrismaErrors},
+ * pour une seule méthode.
+ *
+ * @param options - Nom d'entité à utiliser dans les messages.
+ */
 export function HandlePrismaError(
   options: HandlePrismaErrorsOptions = {},
 ): MethodDecorator {

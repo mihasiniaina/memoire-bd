@@ -1,3 +1,4 @@
+/** Renvoie la date du jour à Antananarivo au format AAAA-MM-JJ. */
 export function dateAujourdhuiAntananarivo(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Indian/Antananarivo',
