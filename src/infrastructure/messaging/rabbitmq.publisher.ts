@@ -14,6 +14,13 @@ export class RabbitMqPublisher extends EventPublisher implements OnModuleDestroy
   private connexion?: ChannelModel;
   private canal?: Promise<ConfirmChannel>;
 
+  /**
+   * Publie un message persistant sur l'échange et attend la confirmation du broker.
+   *
+   * @param echange - Nom de l'échange.
+   * @param message - Contenu, sérialisé en JSON.
+   * @param options - Identifiant et type du message.
+   */
   async publier(
     echange: string,
     message: unknown,
@@ -30,6 +37,7 @@ export class RabbitMqPublisher extends EventPublisher implements OnModuleDestroy
     await canal.waitForConfirms();
   }
 
+  /** Renvoie le canal ouvert, ou l'ouvre ; un échec d'ouverture est oublié pour réessayer au prochain appel. */
   private canalOuvert(): Promise<ConfirmChannel> {
     this.canal ??= this.ouvrir().catch((erreur: unknown) => {
       this.canal = undefined;
@@ -38,6 +46,7 @@ export class RabbitMqPublisher extends EventPublisher implements OnModuleDestroy
     return this.canal;
   }
 
+  /** Ouvre la connexion et un canal à confirmations, et déclare l'échange des notifications. */
   private async ouvrir(): Promise<ConfirmChannel> {
     const connexion = await connect(env.RABBITMQ_URL);
     const oublier = () => {
@@ -55,6 +64,7 @@ export class RabbitMqPublisher extends EventPublisher implements OnModuleDestroy
     return canal;
   }
 
+  /** Ferme la connexion RabbitMQ à l'arrêt du module. */
   async onModuleDestroy(): Promise<void> {
     await this.connexion?.close().catch(() => undefined);
   }

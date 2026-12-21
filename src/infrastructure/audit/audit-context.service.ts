@@ -2,11 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { AUDIT_ACTOR_KEY, JOURNAL_ACTION_KEY } from './audit.constants.js';
 
+/** Champs d'audit d'une création. */
 export interface AuditCreation {
   createdBy: number;
   updatedBy: number;
 }
 
+/** Champs d'audit d'une modification. */
 export interface AuditModification {
   updatedBy: number;
 }
@@ -22,6 +24,7 @@ export interface ContexteJournal {
 export class AuditContextService {
   constructor(private readonly cls: ClsService) {}
 
+  /** Enregistre l'acteur de la requête dans le contexte CLS. */
   setActorId(actorId: number): void {
     this.cls.set(AUDIT_ACTOR_KEY, actorId);
   }
@@ -49,10 +52,12 @@ export class AuditContextService {
     return actorId === undefined ? {} : { updatedBy: actorId };
   }
 
+  /** Enregistre le libellé métier de la requête, transmis au journal des actions. */
   setAction(libelle: string): void {
     this.cls.set(JOURNAL_ACTION_KEY, libelle);
   }
 
+  /** Libellé métier de la requête, ou `undefined` hors requête. */
   getAction(): string | undefined {
     if (!this.cls.isActive()) return undefined;
     return this.cls.get<string | undefined>(JOURNAL_ACTION_KEY);

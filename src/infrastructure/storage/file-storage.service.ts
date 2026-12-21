@@ -14,9 +14,10 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 
+/** Stockage des fichiers (images et PDF) sous STORAGE_ROOT, sans jamais sortir de cette racine. */
 @Injectable()
 export class FileStorageService {
-  /** Validates the MIME type and stores the image under a generated safe name. */
+  /** Vérifie le type MIME et enregistre l'image sous un nom sûr généré. */
   async saveImage(
     file: StorableImage,
     category: ImageCategory,
@@ -33,11 +34,12 @@ export class FileStorageService {
     return relativePath;
   }
 
+  /** Supprime une image ; un fichier déjà absent est ignoré. */
   async deleteImage(relativePath: string): Promise<void> {
     await this.remove(relativePath);
   }
 
-  /** Checks that a resolved image stays within storage before opening its stream. */
+  /** Vérifie que l'image reste dans le stockage avant d'ouvrir son flux. */
   async openImage(relativePath: string): Promise<Readable | null> {
     const root = STORAGE_SETTINGS.root;
     const full = resolve(root, relativePath);
@@ -53,7 +55,7 @@ export class FileStorageService {
     return createReadStream(full);
   }
 
-  /** Checks the PDF signature and stores the file with a sanitized optional prefix. */
+  /** Vérifie la signature PDF et enregistre le fichier, avec un préfixe facultatif nettoyé. */
   async savePdf(file: StorablePdf, category: PdfCategory): Promise<string> {
     if (file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
       throw new BadRequestException('The provided file is not a valid PDF');
@@ -68,10 +70,12 @@ export class FileStorageService {
     return relativePath;
   }
 
+  /** Supprime un PDF ; un fichier déjà absent est ignoré. */
   async deletePdf(relativePath: string): Promise<void> {
     await this.remove(relativePath);
   }
 
+  /** Ouvre un fichier du stockage ; `null` si le chemin sort de la racine ou si le fichier est absent. */
   async openStoredFile(relativePath: string): Promise<Readable | null> {
     const full = this.resolveStoredPath(relativePath);
     if (full === null) return null;
@@ -93,6 +97,11 @@ export class FileStorageService {
     return createReadStream(full);
   }
 
+  /**
+   * Supprime un fichier du stockage ; un fichier déjà absent est ignoré.
+   *
+   * @throws BadRequestException si le chemin sort de la racine.
+   */
   async deleteStoredFile(relativePath: string): Promise<void> {
     const full = this.resolveStoredPath(relativePath);
     if (full === null) {
@@ -111,7 +120,7 @@ export class FileStorageService {
     });
   }
 
-  /** Reads only files inside the configured root and verifies their PDF signature. */
+  /** Lit uniquement les fichiers de la racine configurée et vérifie leur signature PDF. */
   async readPdf(relativePath: string): Promise<Buffer | null> {
     const root = resolve(STORAGE_SETTINGS.root);
     const full = resolve(root, relativePath);
@@ -128,7 +137,7 @@ export class FileStorageService {
     }
   }
 
-  /** Creates the category directory before writing the supplied file contents. */
+  /** Crée le dossier de la catégorie avant d'écrire le contenu du fichier. */
   private async write(
     directory: string,
     relativePath: string,
@@ -142,7 +151,7 @@ export class FileStorageService {
     await writeFile(full, buffer);
   }
 
-  /** Removes a stored file; missing paths are treated as already-cleaned files. */
+  /** Supprime un fichier du stockage ; un chemin absent est considéré comme déjà nettoyé. */
   private async remove(relativePath: string): Promise<void> {
     const full = this.resolveStoredPath(relativePath);
     if (full === null) {
@@ -153,6 +162,7 @@ export class FileStorageService {
     );
   }
 
+  /** Chemin absolu d'un fichier, ou `null` s'il désigne la racine ou en sort. */
   private resolveStoredPath(relativePath: string): string | null {
     const root = resolve(STORAGE_SETTINGS.root);
     const full = resolve(root, relativePath);

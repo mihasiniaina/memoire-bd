@@ -8,32 +8,34 @@ import {
   ParentUnavailableError,
 } from '../../../common/errors/soft-delete.errors.js';
 
+/** Familles d'opérations Prisma auxquelles s'applique la suppression logique. */
 export type SoftDeleteOperation = 'find' | 'create' | 'update' | 'delete';
 
-/** Foreign key towards a parent that is itself soft-deletable. */
+/** Clé étrangère vers un parent lui-même soumis à la suppression logique. */
 export interface SoftDeleteParentRef {
   champ: string;
-  /** Delegate name of the parent model (camelCase). */
+  /** Nom du délégué du modèle parent (camelCase). */
   parent: string;
   cleParent: string;
 }
 
+/** Configuration de l'extension de suppression logique. */
 export interface SoftDeleteConfig {
   operations: readonly SoftDeleteOperation[];
   models?: readonly Prisma.ModelName[];
-  /** Primary key per delegate name, to find a row's deletion request. */
+  /** Clé primaire par nom de délégué, pour retrouver la demande d'une ligne. */
   cles?: Readonly<Record<string, string>>;
-  /** Parent references per delegate name, checked on create and update. */
+  /** Références parentes par nom de délégué, vérifiées à la création et à la modification. */
   parents?: Readonly<Partial<Record<string, readonly SoftDeleteParentRef[]>>>;
 }
 
 const internalQueryContext = new AsyncLocalStorage<boolean>();
 
 /**
- * Runs `fn` with the soft-delete filters and guards switched off, so the
- * deletion-request engine can read and move rows whatever their status.
- * `fn` must await its queries itself: Prisma promises are lazy and would
- * otherwise start outside this context.
+ * Exécute `fn` sans les filtres ni les gardes de suppression logique, pour que
+ * le moteur des demandes de suppression lise et déplace les lignes quel que soit
+ * leur statut. `fn` doit attendre ses requêtes lui-même : les promesses Prisma
+ * sont paresseuses et démarreraient sinon hors de ce contexte.
  */
 export function sansFiltreSuppression<T>(fn: () => Promise<T>): Promise<T> {
   return internalQueryContext.run(true, fn);
@@ -67,22 +69,22 @@ const OPERATION_GROUP: Record<string, SoftDeleteOperation> = {
 const LIST_READS = new Set(['findMany', 'count', 'aggregate', 'groupBy']);
 const BULK_WRITES = new Set(['updateMany', 'updateManyAndReturn']);
 
-/** Only active rows are visible: pending and deleted rows are hidden. */
+/** Seules les lignes actives sont visibles : celles en attente ou supprimées sont masquées. */
 const ACTIVE = { suppressionStatut: null };
 
-/** Normalizes optional Prisma conditions before composing an AND expression. */
+/** Normalise une condition Prisma facultative en tableau, avant de composer un AND. */
 const asArray = (v: unknown): unknown[] =>
   v == null ? [] : Array.isArray(v) ? v : [v];
 
-/** Adds the active-row predicate without replacing caller filters. */
+/** Ajoute le filtre des lignes actives sans remplacer les filtres de l'appelant. */
 const withActive = (where?: Record<string, any>) => ({
   ...where,
   AND: [...asArray(where?.AND), ACTIVE],
 });
 
 /**
- * Relation arguments that only a to-many relation accepts: when one is
- * present, the active filter can go into the query itself.
+ * Arguments de relation acceptés seulement par une relation multiple : si l'un
+ * d'eux est présent, le filtre des lignes actives peut aller dans la requête.
  */
 const LIST_ONLY_KEYS = [
   'where',
@@ -93,32 +95,39 @@ const LIST_ONLY_KEYS = [
   'distinct',
 ];
 
-/** How one loaded relation must be cleaned once the query returns. */
+/** Manière de nettoyer une relation chargée, une fois la requête terminée. */
 type RelationScope = {
-  /** Target model is soft-deletable: hidden rows are removed. */
+  /** Le modèle cible est soumis à la suppression logique : les lignes masquées sont retirées. */
   managed: boolean;
-  /** `suppressionStatut` was added to the selection and must be removed. */
+  /** `suppressionStatut` a été ajouté à la sélection et doit être retiré. */
   injected: boolean;
   nested: Map<string, RelationScope>;
 };
 
+/** Indique si la valeur est un objet simple (ni tableau, ni null). */
 const isPlainObject = (v: unknown): v is Record<string, any> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Nom du délégué Prisma d'un modèle (première lettre en minuscule). */
 const delegateName = (model: string) =>
   model.charAt(0).toLowerCase() + model.slice(1);
 
+/** Indique si l'erreur est un « enregistrement introuvable » Prisma (P2025). */
 const isNotFound = (e: unknown): boolean =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025';
 
-/** Centralizes the hard-delete prohibition for models managed by this extension. */
+/** Centralise l'interdiction de suppression physique pour les modèles gérés par cette extension. */
 function throwHardDeleteForbidden(model: string): never {
   throw new HardDeleteForbiddenError(model);
 }
 
 /**
- * Installs model actions and query filters that treat pending/rejected records
- * consistently while preventing hard deletes and unauthorized validation.
+ * Installe les filtres de requêtes qui traitent de façon cohérente les lignes en
+ * attente ou supprimées, tout en interdisant la suppression physique et l'écriture
+ * directe du statut de suppression.
+ *
+ * @param base - Client Prisma de base, utilisé pour les requêtes internes.
+ * @param config - Opérations filtrées, modèles, clés et références parentes.
  */
 export function createSoftDeleteExtension(
   base: PrismaClient,
@@ -145,10 +154,11 @@ export function createSoftDeleteExtension(
   }
 
   /**
-   * Hides pending and deleted rows inside loaded relations (S4). Prisma
-   * applies no extension to nested reads, so the selection is rewritten:
-   * a to-many relation with list arguments gets the active filter in SQL
-   * (pagination stays exact); any other relation is cleaned after the query.
+   * Masque les lignes en attente ou supprimées dans les relations chargées (S4).
+   * Prisma n'applique aucune extension aux lectures imbriquées, donc la sélection
+   * est réécrite : une relation multiple avec des arguments de liste reçoit le
+   * filtre en SQL (la pagination reste exacte) ; les autres relations sont
+   * nettoyées après la requête.
    */
   function scopeSelection(
     model: string,
@@ -193,6 +203,7 @@ export function createSoftDeleteExtension(
     return { selection: next, scopes };
   }
 
+  /** Retire des relations chargées les lignes masquées, récursivement ; modifie la ligne sur place. */
   function cleanRow(row: any, scopes: Map<string, RelationScope>): any {
     if (!isPlainObject(row)) return row;
     for (const [key, scope] of scopes) {
@@ -212,12 +223,14 @@ export function createSoftDeleteExtension(
     return row;
   }
 
+  /** Nettoie une ligne liée et retire `suppressionStatut` s'il a été ajouté à la sélection. */
   function cleanChild(item: any, scope: RelationScope): any {
     cleanRow(item, scope.nested);
     if (scope.injected && isPlainObject(item)) delete item[SOFT_DELETE_FIELD];
     return item;
   }
 
+  /** Réécrit l'`include` ou le `select` de la requête et renvoie la fonction de nettoyage du résultat ; `null` sans relation concernée. */
   function scopeArgs(model: string, args: any) {
     if (!isPlainObject(args)) return null;
     const key = isPlainObject(args.include)
@@ -237,7 +250,7 @@ export function createSoftDeleteExtension(
     };
   }
 
-  /** Active deletion request holding the given row, if any. */
+  /** Demande de suppression active qui contient la ligne, s'il y en a une. */
   async function pendingRequestOf(
     model: string,
     row: Record<string, any>,
@@ -256,14 +269,14 @@ export function createSoftDeleteExtension(
   }
 
   /**
-   * A singular read or write found nothing among active rows: if the target
-   * is pending deletion, say so (409) instead of answering "not found".
-   * Deleted rows are simply missing.
+   * Une lecture ou écriture unitaire n'a rien trouvé parmi les lignes actives : si
+   * la cible est en attente de suppression, on le signale (409) au lieu de
+   * répondre « introuvable ». Les lignes supprimées sont simplement absentes.
    *
-   * IMPORTANT: Prisma promises are lazy (the query starts only when `.then()` is
-   * called). The `await` must therefore happen INSIDE `run()`, otherwise the
-   * query runs outside the AsyncLocalStorage context and `$allOperations` does
-   * not recognize it as an internal call, causing infinite recursion.
+   * IMPORTANT : les promesses Prisma sont paresseuses (la requête ne démarre qu'à
+   * l'appel de `.then()`). Le `await` doit donc se faire DANS `run()`, sinon la
+   * requête s'exécute hors du contexte AsyncLocalStorage, `$allOperations` ne la
+   * reconnaît pas comme interne et la récursion devient infinie.
    */
   async function assertNotPending(model: string, where?: Record<string, any>) {
     if (!where) return;
@@ -283,9 +296,9 @@ export function createSoftDeleteExtension(
   }
 
   /**
-   * Refuses to create or attach a row under a pending or deleted parent. On a
-   * single update, an unchanged reference is not re-checked: editing an agent
-   * whose service is pending deletion stays possible.
+   * Refuse de créer ou de rattacher une ligne à un parent en attente ou supprimé.
+   * Lors d'une modification unitaire, une référence inchangée n'est pas revérifiée :
+   * on peut encore modifier un agent dont le service est en attente de suppression.
    */
   async function assertParentsAvailable(
     model: string,
@@ -318,7 +331,7 @@ export function createSoftDeleteExtension(
     });
   }
 
-  /** The deletion status is written only by the deletion request engine. */
+  /** Le statut de suppression n'est écrit que par le moteur des demandes de suppression. */
   function guardStatus(model: string, data: any) {
     if (data && SOFT_DELETE_FIELD in data) {
       throw new DeletionValidationRequiredError(model);
@@ -328,15 +341,16 @@ export function createSoftDeleteExtension(
   return base.$extends({
     name: 'soft-delete',
 
-    // ---------- filters and guards for other operations ----------
+    // ---------- filtres et gardes des autres opérations ----------
     query: {
       $allModels: {
         /**
-         * Adds active-record filters and status guards, then distinguishes a
-         * rejected record from a genuinely missing one for singular reads/writes.
+         * Ajoute les filtres des lignes actives et les gardes de statut, puis distingue,
+         * pour les lectures et écritures unitaires, une ligne en attente d'une ligne
+         * réellement absente.
          */
         async $allOperations(params: any) {
-          // Internal query (deletion engine): skip filters and run it as-is.
+          // Requête interne (moteur de suppression) : exécutée telle quelle, sans filtre.
           if (internalQueryContext.getStore()) return params.query(params.args);
           const scoped = blocked.has('find')
             ? scopeArgs(params.model, params.args)
@@ -349,12 +363,13 @@ export function createSoftDeleteExtension(
     },
   });
 
+  /** Applique, selon l'opération, l'interdiction de suppression physique, les filtres et les gardes de statut et de parent. */
   async function handle({ model, operation, args, query }: any) {
     if (!models.has(model)) return query(args);
 
-    // Hard deletes are forbidden for managed models. This is the guard
-    // that actually runs at runtime: model-level overrides do not survive
-    // the `Object.assign` flattening done in PrismaService.
+    // La suppression physique est interdite pour les modèles gérés. C'est cette
+    // garde qui s'exécute réellement : les surcharges au niveau des modèles ne
+    // survivent pas à l'aplatissement par `Object.assign` fait dans PrismaService.
     if (operation === 'delete' || operation === 'deleteMany') {
       return throwHardDeleteForbidden(model);
     }

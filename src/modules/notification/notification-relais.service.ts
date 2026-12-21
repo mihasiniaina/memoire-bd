@@ -68,11 +68,13 @@ export class NotificationRelaisService implements OnModuleInit, OnModuleDestroy 
     private readonly publisher: EventPublisher,
   ) {}
 
+  /** Démarre le relais périodique de l'outbox (minuteur qui n'empêche pas l'arrêt du processus). */
   onModuleInit(): void {
     this.minuteur = setInterval(() => this.declencher(), env.NOTIFICATION_RELAIS_INTERVALLE_MS);
     this.minuteur.unref();
   }
 
+  /** Arrête le relais périodique. */
   onModuleDestroy(): void {
     clearInterval(this.minuteur);
   }
@@ -163,6 +165,7 @@ export class NotificationRelaisService implements OnModuleInit, OnModuleDestroy 
 
 type NotificationSelectionnee = Prisma.NotificationGetPayload<{ select: typeof SELECTION_MESSAGE }>;
 
+/** Convertit une notification de l'outbox en message publié sur le broker. */
 export function versMessage(n: NotificationSelectionnee): MessageNotification {
   return {
     id: n.id.toString(),

@@ -44,11 +44,11 @@ export const SOFT_DELETE_CONFIG: SoftDeleteConfig = {
 };
 
 /**
- * Installs the application extensions on a Prisma client, in place:
- * journal context (set_config read by the PostgreSQL journal trigger), audit
- * stamping (createdBy/updatedBy), then soft-delete hooks. Audit and journal
- * are applied first so that soft-delete status changes are covered too.
- * Exported so tests can apply the same wiring to another driver adapter.
+ * Installe sur place les extensions de l'application sur un client Prisma :
+ * contexte du journal (set_config lu par le trigger PostgreSQL du journal),
+ * champs d'audit (createdBy/updatedBy), puis suppression logique. L'audit et le
+ * journal passent en premier pour couvrir aussi les changements de statut.
+ * Exportée pour que les tests appliquent le même câblage à un autre adaptateur.
  */
 export function installerExtensions<T extends PrismaClient>(
   client: T,
@@ -76,24 +76,25 @@ export function installerExtensions<T extends PrismaClient>(
   return client;
 }
 
+/** Client Prisma de l'application, avec les extensions de journal, d'audit et de suppression logique. */
 @Injectable()
 export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  /** Creates the Prisma client with the PostgreSQL adapter and extensions. */
+  /** Crée le client Prisma avec l'adaptateur PostgreSQL et les extensions. */
   constructor(audit: AuditContextService) {
     const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
     super({ adapter });
     installerExtensions(this as PrismaClient, audit);
   }
 
-  /** Opens the database connection when Nest initializes the module. */
+  /** Ouvre la connexion à la base à l'initialisation du module. */
   async onModuleInit(): Promise<void> {
     await this.$connect();
   }
 
-  /** Closes the database connection during Nest module shutdown. */
+  /** Ferme la connexion à la base à l'arrêt du module. */
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
   }

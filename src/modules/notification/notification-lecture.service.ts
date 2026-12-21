@@ -60,6 +60,7 @@ export class NotificationLectureService {
     };
   }
 
+  /** Compte les notifications non lues de l'utilisateur. */
   async compterNonLues(utilisateurId: number): Promise<number> {
     return this.prisma.notificationDestinataire.count({
       where: { utilisateurId, statut: StatutNotification.NON_LUE },
@@ -109,6 +110,7 @@ export class NotificationLectureService {
   }
 }
 
+/** Convertit une ligne destinataire et sa notification en DTO (identifiant BIGINT en texte). */
 function versDto({ statut, lueLe, notification: n }: Ligne): NotificationDto {
   return {
     id: n.id.toString(),

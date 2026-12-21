@@ -8,6 +8,7 @@ const JOUR_MS = 24 * 60 * 60 * 1000;
 /** Verrou consultatif : une seule instance purge à la fois. */
 const VERROU_PURGE = 7_311_001;
 
+/** Nombre de lignes supprimées par catégorie lors d'une purge. */
 export interface BilanPurge {
   lues: number;
   nonLues: number;
@@ -30,6 +31,7 @@ export class NotificationPurgeService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Lance la purge chaque jour à 3 h 30 ; un échec est journalisé sans être relancé. */
   @Cron('0 30 3 * * *', { name: 'purge-notifications' })
   async purgerPlanifiee(): Promise<void> {
     try {

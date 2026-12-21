@@ -31,6 +31,16 @@ function estChecked(modele: string, donnees: Donnees): boolean {
   return Object.keys(donnees).some((cle) => !scalaires.has(cle));
 }
 
+/**
+ * Ajoute les champs d'audit à des données d'écriture (objet ou tableau), par colonne
+ * ou par `connect` selon le mode de l'entrée Prisma.
+ *
+ * @param modele - Modèle Prisma écrit.
+ * @param donnees - Données de l'écriture.
+ * @param champs - Champs d'audit à renseigner.
+ * @param acteur - Identifiant de l'utilisateur courant.
+ * @param forcerScalaire - Utilise toujours les colonnes (cas `createMany`).
+ */
 function marquer(
   modele: string,
   donnees: unknown,
@@ -71,6 +81,7 @@ export function createAuditExtension<T extends PrismaClient>(
     name: 'audit',
     query: {
       $allModels: {
+        /** Renseigne `createdBy` et `updatedBy` sur les écritures des modèles audités, si un acteur est connu. */
         async $allOperations({ model, operation, args, query }) {
           const acteur = acteurCourant();
           if (acteur === undefined || !MODELES_AUDITES.has(model)) {
