@@ -46,6 +46,10 @@ export type ReadAgent = {
   codeService?: string | null;
   codeAgence?: string | null;
   categorieID?: string | null;
+  /** Date de création de la ligne agent. */
+  dateAjout: Date;
+  /** Nom de l'utilisateur qui a créé l'agent ; nul si inconnu. */
+  ajoutePar: string | null;
 };
 
 export type UpdatePartialAgent = {

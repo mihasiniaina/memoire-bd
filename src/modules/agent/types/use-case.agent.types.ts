@@ -25,6 +25,15 @@ export type AgentUseCaseTypes = {
   categorieID?: string | null;
   structureID?: string | null;
   codeService?: string | null;
+  /** Renseignés en lecture seulement (absents à la création). */
+  dateAjout?: Date;
+  ajoutePar?: string | null;
+};
+
+/** Agent tel que la lecture le renvoie : avec sa date d'ajout et son auteur. */
+export type AgentReadResult = AgentUseCaseTypes & {
+  dateAjout: Date;
+  ajoutePar: string | null;
 };
 
 export type AgentUpdatePartial = {

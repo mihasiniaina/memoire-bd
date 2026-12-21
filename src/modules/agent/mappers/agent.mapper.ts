@@ -13,8 +13,12 @@ export function mapPersonneToRead(personne: Personne): ReadPersonne {
 }
 
 /** Maps Prisma field names and enums to the agent read contract. */
-export function mapAgentToRead(agent: Agent): ReadAgent {
+export function mapAgentToRead(
+  agent: Agent & { createdByUser?: { nom: string } | null },
+): ReadAgent {
   return {
+    dateAjout: agent.createdAt,
+    ajoutePar: agent.createdByUser?.nom ?? null,
     id: agent.id,
     matricule: agent.matricule,
     observationMatricule: agent.observationMatricule,
@@ -31,7 +35,10 @@ export function mapAgentToRead(agent: Agent): ReadAgent {
 
 /** Combines the Personne read contract with the agent loaded by Prisma. */
 export function mapAgentWithPersonneToRead(
-  agentWithPersonne: Agent & { personne: Personne },
+  agentWithPersonne: Agent & {
+    personne: Personne;
+    createdByUser?: { nom: string } | null;
+  },
 ): ReadPersonneAgent {
   const { personne, ...agent } = agentWithPersonne;
   return {

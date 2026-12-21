@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AgentRepository } from '../repositories/agent.repository.js';
 import { AgentType } from '../types/agent.types.js';
 import type {
-  AgentUseCaseTypes,
+  AgentReadResult,
   FilterOptions,
 } from '../types/use-case.agent.types.js';
 import { BackOfficeFrontOffice } from '../types/agent.enum.types.js';
@@ -21,7 +21,7 @@ export class ReadAgentUseCase {
 
   private async fetch(
     query: () => Promise<PersonneAgent[]>,
-  ): Promise<AgentUseCaseTypes[]> {
+  ): Promise<AgentReadResult[]> {
     const agents = await query();
     return Promise.all(agents.map((a) => this.toUseCaseType(a)));
   }
@@ -30,7 +30,7 @@ export class ReadAgentUseCase {
     agent,
     id: _p,
     ...personne
-  }: PersonneAgent): Promise<AgentUseCaseTypes> {
+  }: PersonneAgent): Promise<AgentReadResult> {
     const { structureID, id: _a, agentType, ...resteAgent } = agent;
     const structure =
       structureID && agentType !== AgentType.AGENT_RETRAITE
@@ -59,17 +59,17 @@ export class ReadAgentUseCase {
     return BackOfficeFrontOffice.AGENCE;
   }
 
-  findAll(): Promise<AgentUseCaseTypes[]> {
+  findAll(): Promise<AgentReadResult[]> {
     return this.fetch(() => this.agentRepository.findAllAgents());
   }
 
-  async findByMatricule(matricule: number): Promise<AgentUseCaseTypes> {
+  async findByMatricule(matricule: number): Promise<AgentReadResult> {
     const agent =
       await this.agentRepository.findByMatriculeWithPersonne(matricule);
     return this.toUseCaseType(agent);
   }
 
-  findByFilter(params: FilterOptions): Promise<AgentUseCaseTypes[]> {
+  findByFilter(params: FilterOptions): Promise<AgentReadResult[]> {
     const { backOfficeFrontOffice, codeAgence, codeDirection, codeService } =
       params;
 
@@ -98,13 +98,13 @@ export class ReadAgentUseCase {
     return this.findAll();
   }
 
-  findByLastName(lastName: string): Promise<AgentUseCaseTypes[]> {
+  findByLastName(lastName: string): Promise<AgentReadResult[]> {
     return this.fetch(() =>
       this.agentRepository.findByLastNameWithPersonne(lastName),
     );
   }
 
-  findByFirstName(firstName: string): Promise<AgentUseCaseTypes[]> {
+  findByFirstName(firstName: string): Promise<AgentReadResult[]> {
     return this.fetch(() =>
       this.agentRepository.findByFirstNameWithPersonne(firstName),
     );
