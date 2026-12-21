@@ -2,10 +2,6 @@ import type { EventPublisher } from '../../infrastructure/messaging/event-publis
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { NotificationRelaisService, TAILLE_LOT } from './notification-relais.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 function ligne(id: number) {
   return {
     id: BigInt(id),

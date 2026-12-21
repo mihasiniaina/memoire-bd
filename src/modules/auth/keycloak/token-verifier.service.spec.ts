@@ -18,10 +18,6 @@ let jwks: JSONWebKeySet;
 let indisponible = false;
 
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 describe('TokenVerifierService', () => {
   let cle: CryptoKey;
   let autreCle: CryptoKey;

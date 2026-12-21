@@ -4,10 +4,6 @@ import type { PrismaService } from '../../infrastructure/prisma/prisma.service.j
 import { REGISTRE_NOTIFICATIONS, rendre } from './notification.registry.js';
 import { NotificationService } from './notification.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 function clientFactice(detenteurs: number[]) {
   return {
     utilisateur: {

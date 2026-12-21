@@ -2,10 +2,6 @@ import { BadGatewayException, UnauthorizedException } from '@nestjs/common';
 import type { SessionModel } from '../../../generated/prisma/models.js';
 import { SessionService } from './session.service.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 const session = (surcharges: Partial<SessionModel> = {}): SessionModel =>
   ({
     id: 's1',

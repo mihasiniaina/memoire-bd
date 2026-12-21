@@ -5,10 +5,6 @@ import {
   MODELES_AUDITES,
 } from './audit.extension.js';
 
-vi.hoisted(() => {
-  process.env.NODE_ENV = 'development';
-});
-
 type Hook = (p: {
   model: string;
   operation: string;

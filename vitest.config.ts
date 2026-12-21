@@ -10,5 +10,8 @@ export default defineConfig({
     root: './',
     include: ['test/**/*.spec.ts', 'src/**/*.spec.ts'],
     exclude: ['test/e2e/**'],
+    // `env.validator.ts` n'accepte que development et production : sans cela,
+    // Vitest fixe NODE_ENV à « test » et le chargement de la configuration échoue.
+    env: { NODE_ENV: 'development' },
   },
 });
