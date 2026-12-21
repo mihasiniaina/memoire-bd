@@ -17,6 +17,7 @@ function message(id: number, destinataires: number[] = [7]): MessageNotification
     id: String(id),
     type: 'AGENT_CREE',
     action: 'CREATION',
+    niveau: 'INFORMATION',
     categorie: 'PERMISSION',
     ressourceType: 'agent',
     ressourceId: '1',
