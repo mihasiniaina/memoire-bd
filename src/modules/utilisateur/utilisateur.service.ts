@@ -64,6 +64,7 @@ type RoleAssigne = {
   actif: boolean;
 };
 
+/** Gestion des utilisateurs, synchronisée avec Keycloak ; chaque écriture enregistre une notification. */
 @Injectable()
 export class UtilisateurService {
   private readonly logger = new Logger(UtilisateurService.name);
@@ -76,6 +77,12 @@ export class UtilisateurService {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Liste les utilisateurs, actifs d'abord puis par nom.
+   *
+   * @param filtres - Codes de rôle séparés par des virgules, état actif, recherche sur le nom ou l'e-mail.
+   * @throws BadRequestException si le filtre de rôle est vide ou contient un rôle inconnu ou inactif.
+   */
   async lister(
     filtres: FiltresUtilisateursDto = {},
   ): Promise<UtilisateurResponseDto[]> {
@@ -114,11 +121,28 @@ export class UtilisateurService {
     return utilisateurs.map((utilisateur) => this.versReponse(utilisateur));
   }
 
+  /**
+   * Renvoie un utilisateur avec ses rôles et groupes actifs.
+   *
+   * @throws NotFoundException si l'utilisateur n'existe pas.
+   */
   async obtenir(id: number): Promise<UtilisateurResponseDto> {
     const utilisateur = await this.trouverOuEchouer(id);
     return this.versReponse(utilisateur);
   }
 
+  /**
+   * Crée l'identité Keycloak (ou réutilise celle qui existe), le compte local avec ses
+   * rôles et groupes, puis envoie l'invitation. Enregistre la notification `UTILISATEUR_CREE`.
+   * Si le compte local échoue, l'identité Keycloak tout juste créée est supprimée.
+   * Un échec d'envoi de l'invitation n'annule pas la création : il est signalé dans le message.
+   *
+   * @param donnees - Nom, e-mail, codes de rôle et identifiants de groupe.
+   * @param options - Chemin de l'image de profil et auteur de l'invitation.
+   * @throws BadRequestException si un rôle ou un groupe est inconnu ou inactif.
+   * @throws ConflictException si l'e-mail est déjà utilisé (localement ou dans Keycloak).
+   * @throws BadGatewayException si Keycloak ne répond pas correctement.
+   */
   async creer(
     donnees: CreerUtilisateurDto,
     options: { profil?: string; creeeParId?: number } = {},
@@ -213,6 +237,19 @@ export class UtilisateurService {
     };
   }
 
+  /**
+   * Modifie le nom, l'e-mail ou l'image de profil. Met d'abord à jour Keycloak, puis
+   * le compte local ; si l'écriture locale échoue, Keycloak est restauré.
+   * Enregistre la notification `UTILISATEUR_MODIFIE`.
+   *
+   * @param id - Identifiant de l'utilisateur.
+   * @param donnees - Champs à modifier.
+   * @param options - Chemin de la nouvelle image de profil.
+   * @throws BadRequestException si aucun champ n'est fourni.
+   * @throws NotFoundException si l'utilisateur n'existe pas.
+   * @throws ConflictException si l'e-mail est déjà utilisé.
+   * @throws BadGatewayException si Keycloak ne répond pas correctement.
+   */
   async modifier(
     id: number,
     donnees: ModifierUtilisateurDto,
@@ -337,6 +374,15 @@ export class UtilisateurService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Remplace les rôles directs dans une transaction et enregistre la notification
+   * `UTILISATEUR_MODIFIE`.
+   *
+   * @param id - Identifiant de l'utilisateur.
+   * @param codes - Codes des rôles (insensibles à la casse).
+   * @throws NotFoundException si l'utilisateur n'existe pas.
+   * @throws BadRequestException si un rôle est inconnu ou inactif.
+   */
   async definirRoles(
     id: number,
     codes: string[],
@@ -362,6 +408,15 @@ export class UtilisateurService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Remplace les groupes dans une transaction et enregistre la notification
+   * `UTILISATEUR_MODIFIE`.
+   *
+   * @param id - Identifiant de l'utilisateur.
+   * @param identifiants - Identifiants des groupes.
+   * @throws NotFoundException si l'utilisateur n'existe pas.
+   * @throws BadRequestException si un groupe est inconnu ou inactif.
+   */
   async definirGroupes(
     id: number,
     identifiants: number[],
@@ -388,6 +443,13 @@ export class UtilisateurService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Désactive le compte, enregistre la notification `UTILISATEUR_MODIFIE`, révoque ses
+   * sessions puis désactive l'identité Keycloak et ferme ses sessions. Un échec côté
+   * Keycloak est seulement journalisé. Sans effet si le compte est déjà inactif.
+   *
+   * @throws NotFoundException si l'utilisateur n'existe pas.
+   */
   async desactiver(id: number): Promise<UtilisateurResponseDto> {
     const utilisateur = await this.trouverOuEchouer(id);
     if (!utilisateur.actif) return this.versReponse(utilisateur);
@@ -418,6 +480,13 @@ export class UtilisateurService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Réactive l'identité Keycloak puis le compte local, et enregistre la notification
+   * `UTILISATEUR_MODIFIE`. Sans effet si le compte est déjà actif.
+   *
+   * @throws NotFoundException si l'utilisateur n'existe pas.
+   * @throws BadGatewayException si Keycloak ne répond pas correctement.
+   */
   async reactiver(id: number): Promise<UtilisateurResponseDto> {
     const utilisateur = await this.trouverOuEchouer(id);
     if (utilisateur.actif) return this.versReponse(utilisateur);
@@ -441,6 +510,7 @@ export class UtilisateurService {
     return await this.obtenir(id);
   }
 
+  /** Enregistre la notification `UTILISATEUR_MODIFIE` dans la transaction fournie. */
   private async notifierModification(
     tx: Prisma.TransactionClient,
     id: number,
@@ -456,6 +526,7 @@ export class UtilisateurService {
     );
   }
 
+  /** Charge l'utilisateur avec ses relations, sinon lève `NotFoundException`. */
   private async trouverOuEchouer(
     id: number,
   ): Promise<UtilisateurAvecRelations> {
@@ -469,6 +540,7 @@ export class UtilisateurService {
     return utilisateur;
   }
 
+  /** Vérifie que l'utilisateur existe, sinon lève `NotFoundException`. */
   private async verifierUtilisateur(id: number): Promise<void> {
     const existe = await this.prisma.utilisateur.count({ where: { id } });
     if (existe === 0) {
@@ -476,6 +548,7 @@ export class UtilisateurService {
     }
   }
 
+  /** Charge les rôles par code (dédoublonnés, en majuscules) ; lève `BadRequestException` si l'un est inconnu ou inactif. */
   private async chargerRoles(codes: string[]): Promise<RoleAssigne[]> {
     const uniques = [...new Set(codes.map((code) => code.trim().toUpperCase()))];
     if (uniques.length === 0) return [];
@@ -504,6 +577,7 @@ export class UtilisateurService {
     return roles;
   }
 
+  /** Charge les groupes par identifiant (dédoublonnés) ; lève `BadRequestException` si l'un est inconnu ou inactif. */
   private async chargerGroupes(identifiants: number[]): Promise<
     { id: number }[]
   > {
@@ -530,6 +604,7 @@ export class UtilisateurService {
     return groupes;
   }
 
+  /** Découpe le filtre de rôles (séparés par des virgules) ; lève `BadRequestException` s'il est vide. */
   private analyserRolesFiltre(valeur?: string): string[] | undefined {
     if (valeur === undefined) return undefined;
     const roles = [
@@ -548,6 +623,7 @@ export class UtilisateurService {
     return roles;
   }
 
+  /** Remet dans Keycloak les valeurs d'origine des champs modifiés ; un échec est seulement journalisé. */
   private async restaurerIdentiteKeycloak(
     keycloakId: string,
     existant: { email: string | null; nom: string },
@@ -578,6 +654,7 @@ export class UtilisateurService {
     }
   }
 
+  /** Traduit une erreur Keycloak : 409 donne `ConflictException`, le reste `BadGatewayException`. */
   private traduireErreurKeycloak(erreur: unknown): never {
     if (erreur instanceof KeycloakAdminError) {
       if (erreur.status === 409) {
@@ -592,6 +669,7 @@ export class UtilisateurService {
     throw erreur;
   }
 
+  /** Indique si l'erreur est une erreur Prisma connue portant ce code. */
   private estErreurPrisma(erreur: unknown, code: string): boolean {
     return (
       erreur instanceof Prisma.PrismaClientKnownRequestError &&
@@ -599,6 +677,7 @@ export class UtilisateurService {
     );
   }
 
+  /** Convertit un utilisateur et ses relations en DTO de réponse. */
   private versReponse(
     utilisateur: UtilisateurAvecRelations,
   ): UtilisateurResponseDto {

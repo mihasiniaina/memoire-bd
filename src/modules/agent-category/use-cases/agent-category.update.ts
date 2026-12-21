@@ -6,6 +6,7 @@ import type {
 } from '../types/agent-category.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
+/** Modification d'une catégorie d'agent. */
 @Injectable()
 export class UpdateAgentCategoryUseCase {
   constructor(
@@ -13,6 +14,14 @@ export class UpdateAgentCategoryUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Modifie le code de la catégorie et enregistre la notification
+   * `CATEGORIE_AGENT_MODIFIE`. Sans nouveau code, renvoie la catégorie inchangée.
+   *
+   * @param id - Identifiant de la catégorie.
+   * @param input - Nouveau code.
+   * @throws RecordNotFoundError si la catégorie n'existe pas.
+   */
   async updatePartial(
     id: number,
     input: UpdatePartialAgentCategory,

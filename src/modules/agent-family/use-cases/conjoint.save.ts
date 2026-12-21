@@ -8,6 +8,7 @@ import type { CreateBeneficiary } from '../../beneficiary/types/beneficiary.type
 import { EnfantInputDto } from '../dtos/famille-agent.dto.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'un conjoint d'agent. */
 @Injectable()
 export class SaveConjointUseCase {
   constructor(
@@ -18,6 +19,13 @@ export class SaveConjointUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Crée la personne, le conjoint et son bénéficiaire (famille `CONJOINT`) dans une
+   * transaction, puis enregistre la notification `FAMILLE_AGENT_CREE`.
+   *
+   * @param input - Identité, matricule de l'agent et chemin de la carte sociale.
+   * @returns L'identifiant de la personne créée.
+   */
   async execute(input: CreateConjoint): Promise<number> {
     const { personne, agentMatricule, carteSocialePath } = input;
 

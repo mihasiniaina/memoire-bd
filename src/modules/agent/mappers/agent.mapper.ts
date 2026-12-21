@@ -7,12 +7,12 @@ import {
 } from '../types/agent.types.js';
 import { Sexe, type ReadPersonne } from '../../personne/personne.types.js';
 
-/** Normalizes the Prisma sex value to the public Personne module enum. */
+/** Convertit le sexe Prisma vers l'enum public du module Personne. */
 export function mapPersonneToRead(personne: Personne): ReadPersonne {
   return { ...personne, sexe: Sexe[personne.sexe] };
 }
 
-/** Maps Prisma field names and enums to the agent read contract. */
+/** Convertit un agent Prisma (noms de champs et enums) vers le contrat de lecture, avec la date et l'auteur de l'ajout. */
 export function mapAgentToRead(
   agent: Agent & { createdByUser?: { nom: string } | null },
 ): ReadAgent {
@@ -33,7 +33,7 @@ export function mapAgentToRead(
   };
 }
 
-/** Combines the Personne read contract with the agent loaded by Prisma. */
+/** Combine la personne et l'agent chargés par Prisma dans le contrat de lecture. */
 export function mapAgentWithPersonneToRead(
   agentWithPersonne: Agent & {
     personne: Personne;

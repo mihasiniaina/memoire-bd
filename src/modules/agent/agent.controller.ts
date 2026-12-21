@@ -49,6 +49,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Gestion des agents ; la lecture exige `agents.lire`. */
 @Controller('agents')
 @RequiertPermissions(PERMISSIONS.agents.lire)
 export class AgentController {
@@ -61,6 +62,13 @@ export class AgentController {
     private readonly retireAgentUseCase: RetireAgentUseCase,
   ) {}
 
+  /**
+   * Crée un agent (personne, agent et bénéficiaire) avec sa carte professionnelle.
+   * L'image est enregistrée d'abord, puis supprimée si la création échoue.
+   *
+   * @param dto - Données de l'agent.
+   * @param image - Carte professionnelle (image obligatoire).
+   */
   @Post()
 
   @RequiertPermissions(PERMISSIONS.agents.creer)
@@ -88,6 +96,12 @@ export class AgentController {
     }
   }
 
+  /**
+   * Modifie partiellement un agent et sa personne.
+   *
+   * @param matricule - Matricule de l'agent.
+   * @param dto - Champs à modifier.
+   */
   @Patch(':matricule')
 
   @RequiertPermissions(PERMISSIONS.agents.modifier)
@@ -107,6 +121,7 @@ export class AgentController {
     await this.updateAgentUseCase.updatePartial(inputUseCase);
   }
 
+  /** Met l'agent à la retraite : le détache de sa structure, de son service et de sa fonction. */
   @Patch(':matricule/retire')
 
   @RequiertPermissions(PERMISSIONS.agents.modifier)
@@ -120,6 +135,13 @@ export class AgentController {
     await this.retireAgentUseCase.retireAgent(matricule);
   }
 
+  /**
+   * Remplace la carte professionnelle ; l'ancienne image est supprimée après succès,
+   * la nouvelle est supprimée en cas d'échec.
+   *
+   * @param matricule - Matricule de l'agent.
+   * @param image - Nouvelle carte professionnelle.
+   */
   @Patch(':matricule/card')
 
   @RequiertPermissions(PERMISSIONS.agents.modifier)
@@ -151,6 +173,7 @@ export class AgentController {
     }
   }
 
+  /** Liste tous les agents avec leur personne, triés par nom puis prénom. */
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentResponseDto, isArray: true })
@@ -158,6 +181,10 @@ export class AgentController {
     return await this.readAgentUseCase.findAll();
   }
 
+  /**
+   * Filtre les agents par catégorie (retraite, agence, direction), par agence
+   * ou par direction et service. Sans filtre, renvoie tous les agents.
+   */
   @Get('search')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentResponseDto, isArray: true })
@@ -175,6 +202,7 @@ export class AgentController {
     return await this.readAgentUseCase.findByFilter(filter);
   }
 
+  /** Recherche les agents dont le nom contient la valeur (insensible à la casse). */
   @Get('search/last-name')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentResponseDto, isArray: true })
@@ -190,6 +218,7 @@ export class AgentController {
     return await this.readAgentUseCase.findByLastName(query.value);
   }
 
+  /** Recherche les agents dont le prénom contient la valeur (insensible à la casse). */
   @Get('search/first-name')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentResponseDto, isArray: true })
@@ -205,6 +234,7 @@ export class AgentController {
     return await this.readAgentUseCase.findByFirstName(query.value);
   }
 
+  /** Renvoie un agent par son matricule. */
   @Get(':matricule')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentResponseDto })
@@ -214,6 +244,7 @@ export class AgentController {
     return await this.readAgentUseCase.findByMatricule(matricule);
   }
 
+  /** Diffuse l'image de la carte professionnelle de l'agent. */
   @Get(':matricule/card')
   @HttpCode(HttpStatus.OK)
   @ApiProduces('image/png', 'image/jpeg', 'image/webp')

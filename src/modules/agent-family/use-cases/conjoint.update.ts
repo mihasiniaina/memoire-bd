@@ -7,6 +7,7 @@ import { omitNullish } from '../../../common/utils/omit-nullish.js';
 import type { UpdatePartialConjoint } from '../types/conjoint.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
+/** Modification d'un conjoint d'agent. */
 @Injectable()
 export class UpdateConjointUseCase {
   constructor(
@@ -17,6 +18,14 @@ export class UpdateConjointUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Modifie l'identité du conjoint et enregistre la notification `FAMILLE_AGENT_MODIFIE`.
+   * Ne fait rien si aucun champ n'est renseigné.
+   *
+   * @param id - Identifiant du conjoint.
+   * @param input - Champs d'identité à modifier.
+   * @throws RecordNotFoundError si le conjoint n'existe pas.
+   */
   async updatePartial(id: number, input: UpdatePartialConjoint): Promise<void> {
     const { personne } = input;
     if (!personne || Object.keys(omitNullish(personne)).length === 0) return;
@@ -38,6 +47,12 @@ export class UpdateConjointUseCase {
     this.notifications.publier();
   }
 
+  /**
+   * Remplace le chemin de la carte sociale, enregistre la notification
+   * `FAMILLE_AGENT_MODIFIE`, puis supprime l'ancienne image.
+   *
+   * @throws RecordNotFoundError si le conjoint n'existe pas.
+   */
   async updateCarteSociale(id: number, newCardPath: string): Promise<void> {
     const { carteSocialePath: oldPath, ...reste } =
       await this.conjointRepository.findById(id);

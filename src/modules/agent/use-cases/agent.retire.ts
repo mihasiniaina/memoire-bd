@@ -3,6 +3,7 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js'
 import { AgentRepository } from '../repositories/agent.repository.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Mise à la retraite d'un agent. */
 @Injectable()
 export class RetireAgentUseCase {
     constructor(
@@ -11,6 +12,13 @@ export class RetireAgentUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+    /**
+     * Passe l'agent en retraite dans une transaction et enregistre la notification
+     * `AGENT_MODIFIE`.
+     *
+     * @param matricule - Matricule de l'agent.
+     * @throws RecordNotFoundError si le matricule n'existe pas.
+     */
     async retireAgent(matricule: number): Promise<void> {
         await this.prisma.$transaction(async (tx) => {
             const existingAgent = await this.agentRepository.findByMatricule(

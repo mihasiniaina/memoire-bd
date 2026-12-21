@@ -7,6 +7,7 @@ import { omitNullish } from '../../../common/utils/omit-nullish.js';
 import type { UpdatePartialEnfant } from '../types/enfant.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
+/** Modification d'un enfant d'agent. */
 @Injectable()
 export class UpdateEnfantUseCase {
   constructor(
@@ -17,6 +18,14 @@ export class UpdateEnfantUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Modifie l'identité de l'enfant et enregistre la notification `FAMILLE_AGENT_MODIFIE`.
+   * Ne fait rien si aucun champ n'est renseigné.
+   *
+   * @param id - Identifiant de l'enfant.
+   * @param input - Champs d'identité à modifier.
+   * @throws RecordNotFoundError si l'enfant n'existe pas.
+   */
   async updatePartial(id: number, input: UpdatePartialEnfant): Promise<void> {
     const { personne } = input;
     if (!personne || Object.keys(omitNullish(personne)).length === 0) return;
@@ -38,6 +47,12 @@ export class UpdateEnfantUseCase {
     this.notifications.publier();
   }
 
+  /**
+   * Remplace le chemin de la carte sociale, enregistre la notification
+   * `FAMILLE_AGENT_MODIFIE`, puis supprime l'ancienne image.
+   *
+   * @throws RecordNotFoundError si l'enfant n'existe pas.
+   */
   async updateCarteSociale(id: number, newCardPath: string): Promise<void> {
     const { carteSocialePath: oldPath, ...reste } =
       await this.enfantRepository.findById(id);

@@ -11,6 +11,7 @@ const MIME_BY_EXT: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
+/** Lecture de la carte professionnelle d'un agent sur le disque. */
 @Injectable()
 export class GetAgentCardUseCase {
   constructor(
@@ -18,6 +19,13 @@ export class GetAgentCardUseCase {
     private readonly fileStorage: FileStorageService,
   ) {}
 
+  /**
+   * Ouvre la carte professionnelle de l'agent et en déduit le type MIME.
+   *
+   * @param matricule - Matricule de l'agent.
+   * @returns Le flux, le type MIME et le nom du fichier.
+   * @throws NotFoundException si le fichier est absent du disque.
+   */
   async execute(matricule: number): Promise<AgentCardFile> {
     const carteProfessionnellePath =
       await this.agentRepository.findAgentCard(matricule);

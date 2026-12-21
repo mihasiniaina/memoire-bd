@@ -11,6 +11,7 @@ const MIME_BY_EXT: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
+/** Lecture de la carte sociale d'un membre de la famille sur le disque. */
 @Injectable()
 export class GetFamilleCardUseCase {
   constructor(
@@ -18,6 +19,14 @@ export class GetFamilleCardUseCase {
     private readonly fileStorage: FileStorageService,
   ) {}
 
+  /**
+   * Ouvre la carte sociale et en déduit le type MIME.
+   *
+   * @param id - Identifiant du membre de la famille.
+   * @returns Le flux, le type MIME et le nom du fichier.
+   * @throws RecordNotFoundError si le membre n'existe pas.
+   * @throws NotFoundException si le fichier est absent du disque.
+   */
   async execute(id: number): Promise<AgentCardFile> {
     const cardPath = await this.familleAgentRepository.findCardById(id);
 
