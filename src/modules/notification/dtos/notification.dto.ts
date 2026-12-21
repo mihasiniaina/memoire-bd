@@ -13,6 +13,7 @@ import {
 } from 'class-validator';
 import {
   ActionNotification,
+  NiveauNotification,
   StatutNotification,
 } from '../../../generated/prisma/client.js';
 
@@ -44,6 +45,8 @@ export class NotificationDto {
   @ApiProperty({ description: 'Identifiant (entier en texte).' }) id!: string;
   @ApiProperty() type!: string;
   @ApiProperty({ enum: ActionNotification }) action!: ActionNotification;
+  @ApiProperty({ enum: NiveauNotification, enumName: 'NiveauNotification' })
+  niveau!: NiveauNotification;
   @ApiProperty() ressourceType!: string;
   @ApiProperty({ type: String, nullable: true }) ressourceId!: string | null;
   @ApiProperty() cliquable!: boolean;

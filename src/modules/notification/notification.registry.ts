@@ -2,6 +2,7 @@ import Handlebars from 'handlebars';
 import {
   ActionNotification,
   CategorieNotification,
+  NiveauNotification,
 } from '../../generated/prisma/client.js';
 
 /** Destinataires : détenteurs d'une permission, ou utilisateurs nommés par le service. */
@@ -11,6 +12,8 @@ export type CibleNotification =
 
 export interface DefinitionNotification {
   action: ActionNotification;
+  /** Importance affichée par le frontend (couleur, étiquette). */
+  niveau: NiveauNotification;
   /** Modèle Prisma dont l'écriture capturée fournit `ressourceId` et le libellé. */
   modele: string;
   /** Clé de route côté frontend. */
@@ -51,6 +54,7 @@ function crud<P extends string>(
   return {
     [`${prefixe}_CREE` as const]: {
       action: ActionNotification.CREATION,
+      niveau: NiveauNotification.INFORMATION,
       modele,
       ressourceType,
       cible,
@@ -60,6 +64,7 @@ function crud<P extends string>(
     },
     [`${prefixe}_MODIFIE` as const]: {
       action: ActionNotification.MODIFICATION,
+      niveau: NiveauNotification.INFORMATION,
       modele,
       ressourceType,
       cible,
@@ -87,6 +92,7 @@ export const REGISTRE_NOTIFICATIONS = {
 
   ROLE_SUPPRIME: {
     action: ActionNotification.SUPPRESSION,
+    niveau: NiveauNotification.CRITIQUE,
     modele: 'Role',
     ressourceType: 'role',
     cible: parPermission(P.securite),
@@ -96,6 +102,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   GROUPE_SUPPRIME: {
     action: ActionNotification.SUPPRESSION,
+    niveau: NiveauNotification.CRITIQUE,
     modele: 'Groupe',
     ressourceType: 'groupe',
     cible: parPermission(P.securite),
@@ -105,6 +112,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   INVITATION_RENVOYEE: {
     action: ActionNotification.MODIFICATION,
+    niveau: NiveauNotification.INFORMATION,
     modele: 'Invitation',
     ressourceType: 'invitation',
     cible: parPermission(P.securite),
@@ -114,6 +122,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   INVITATION_ANNULEE: {
     action: ActionNotification.MODIFICATION,
+    niveau: NiveauNotification.INFORMATION,
     modele: 'Invitation',
     ressourceType: 'invitation',
     cible: parPermission(P.securite),
@@ -124,6 +133,7 @@ export const REGISTRE_NOTIFICATIONS = {
 
   ATTESTATION_DEMANDEE: {
     action: ActionNotification.DEMANDE_ATTESTATION,
+    niveau: NiveauNotification.ACTION_REQUISE,
     modele: 'Attestation',
     ressourceType: 'attestation',
     cible: parPermission(P.priseEnCharge),
@@ -133,6 +143,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   ATTESTATION_MODIFIEE: {
     action: ActionNotification.MODIFICATION,
+    niveau: NiveauNotification.INFORMATION,
     modele: 'Attestation',
     ressourceType: 'attestation',
     cible: parPermission(P.priseEnCharge),
@@ -142,6 +153,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   ATTESTATION_VALIDEE: {
     action: ActionNotification.DECISION_ATTESTATION,
+    niveau: NiveauNotification.REPONSE,
     modele: 'Attestation',
     ressourceType: 'attestation',
     cible: ciblee,
@@ -151,6 +163,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   ATTESTATION_REFUSEE: {
     action: ActionNotification.DECISION_ATTESTATION,
+    niveau: NiveauNotification.REPONSE,
     modele: 'Attestation',
     ressourceType: 'attestation',
     cible: ciblee,
@@ -161,6 +174,7 @@ export const REGISTRE_NOTIFICATIONS = {
 
   SUPPRESSION_DEMANDEE: {
     action: ActionNotification.DEMANDE_SUPPRESSION,
+    niveau: NiveauNotification.CRITIQUE,
     modele: 'DemandeSuppression',
     ressourceType: 'demande-suppression',
     cible: parPermission('suppression.approuver'),
@@ -170,6 +184,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   SUPPRESSION_APPROUVEE: {
     action: ActionNotification.SUPPRESSION_APPROUVEE,
+    niveau: NiveauNotification.REPONSE,
     modele: 'DemandeSuppression',
     ressourceType: 'demande-suppression',
     cible: ciblee,
@@ -180,6 +195,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   SUPPRESSION_REJETEE: {
     action: ActionNotification.SUPPRESSION_REJETEE,
+    niveau: NiveauNotification.REPONSE,
     modele: 'DemandeSuppression',
     ressourceType: 'demande-suppression',
     cible: ciblee,
@@ -189,6 +205,7 @@ export const REGISTRE_NOTIFICATIONS = {
   },
   SUPPRESSION_ANNULEE: {
     action: ActionNotification.SUPPRESSION_ANNULEE,
+    niveau: NiveauNotification.REPONSE,
     modele: 'DemandeSuppression',
     ressourceType: 'demande-suppression',
     cible: parPermission('suppression.approuver'),

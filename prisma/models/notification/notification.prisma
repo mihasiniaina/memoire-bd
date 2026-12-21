@@ -26,6 +26,22 @@ enum ActionNotification {
   @@schema("notification")
 }
 
+/// Importance d'une notification, fixée par le registre et figée à l'écriture :
+/// le frontend en tire la couleur et l'étiquette, sans connaître les règles.
+enum NiveauNotification {
+  /// Simple information : ajout, modification.
+  INFORMATION    @map("information")
+  /// Une décision est attendue du destinataire (demande d'attestation).
+  ACTION_REQUISE @map("action_requise")
+  /// Réponse à une demande du destinataire (attestation validée, suppression rejetée…).
+  REPONSE        @map("reponse")
+  /// Action dangereuse ou irréversible (demande de suppression, suppression définitive).
+  CRITIQUE       @map("critique")
+
+  @@map("niveau_notification")
+  @@schema("notification")
+}
+
 enum StatutNotification {
   NON_LUE @map("non_lue")
   LUE     @map("lue")
@@ -42,6 +58,7 @@ model Notification {
   /// Clé du registre des notifications (gabarit, ciblage, règle cliquable).
   type            String                @db.VarChar(100)
   action          ActionNotification
+  niveau          NiveauNotification
   categorie       CategorieNotification
   /// Code de permission ciblé quand `categorie` vaut PERMISSION, nul sinon.
   permissionCible String?               @map("permission_cible") @db.VarChar(150)

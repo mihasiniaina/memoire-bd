@@ -19,6 +19,7 @@ export interface MessageNotification {
   ressourceType: string;
   ressourceId: string | null;
   cliquable: boolean;
+  niveau: string;
   titre: string;
   message: string;
   payload: Prisma.JsonValue;
@@ -35,6 +36,7 @@ export const SELECTION_MESSAGE = {
   ressourceType: true,
   ressourceId: true,
   cliquable: true,
+  niveau: true,
   titre: true,
   message: true,
   payload: true,
@@ -170,6 +172,7 @@ export function versMessage(n: NotificationSelectionnee): MessageNotification {
     ressourceType: n.ressourceType,
     ressourceId: n.ressourceId,
     cliquable: n.cliquable,
+    niveau: n.niveau,
     titre: n.titre,
     message: n.message,
     payload: n.payload,

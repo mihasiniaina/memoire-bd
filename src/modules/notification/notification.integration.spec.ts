@@ -169,7 +169,7 @@ describe('notifications sur PostgreSQL', () => {
     const creer = (destinataires: { statut: 'LUE' | 'NON_LUE'; lueLe?: Date; creeeLe: Date }[]) =>
       prisma.notification.create({
         data: {
-          type: 'AGENT_CREE', action: 'CREATION', categorie: 'PERMISSION', ressourceType: 'agent',
+          type: 'AGENT_CREE', action: 'CREATION', niveau: 'INFORMATION', categorie: 'PERMISSION', ressourceType: 'agent',
           cliquable: true, titre: 't', message: 'm', publieeLe: new Date(),
           destinataires: {
             create: destinataires.map((d, i) => ({ ...d, utilisateurId: [PAR_ROLE, PAR_GROUPE][i] })),

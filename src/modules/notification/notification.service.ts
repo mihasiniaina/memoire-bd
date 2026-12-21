@@ -92,6 +92,7 @@ export class NotificationService {
       data: {
         type: evenement.type,
         action: def.action,
+        niveau: def.niveau,
         categorie: def.cible.categorie,
         permissionCible:
           def.cible.categorie === CategorieNotification.PERMISSION
