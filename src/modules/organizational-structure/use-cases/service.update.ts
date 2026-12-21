@@ -8,6 +8,7 @@ import type {
 } from '../types/use-case.structure-orga.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Modification d'un service. */
 @Injectable()
 export class UpdateServiceUseCase {
   constructor(
@@ -17,6 +18,11 @@ export class UpdateServiceUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Renomme le service et enregistre la notification `STRUCTURE_MODIFIE`.
+   *
+   * @throws RecordNotFoundError si le service n'existe pas.
+   */
   async updateNom(input: UpdateServiceNomUseCaseInput): Promise<void> {
     await this.notifications.executerEtNotifier(
       (tx) => this.serviceRepository.update(input.codeService, { nom: input.nomService }, tx),
@@ -29,6 +35,13 @@ export class UpdateServiceUseCase {
     );
   }
 
+  /**
+   * Rattache le service à une autre direction et y rattache aussi ses agents, dans une
+   * transaction ; enregistre la notification `STRUCTURE_MODIFIE`.
+   *
+   * @throws RecordNotFoundError si le service n'existe pas.
+   * @throws ForeignKeyError si la direction n'existe pas.
+   */
   async updateCodeDirection(
     input: UpdateServiceCodeDirectionUseCaseInput,
   ): Promise<void> {

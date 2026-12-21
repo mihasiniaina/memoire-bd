@@ -6,6 +6,7 @@ import type {
 } from '../types/beneficiary.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Modification d'un bénéficiaire. */
 @Injectable()
 export class UpdateBeneficiaryUseCase {
   constructor(
@@ -13,6 +14,14 @@ export class UpdateBeneficiaryUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Remplace l'observation de l'IDP (absente devient `null`) et enregistre la
+   * notification `BENEFICIAIRE_MODIFIE`.
+   *
+   * @param idp - IDP du bénéficiaire.
+   * @param input - Nouvelle observation.
+   * @throws RecordNotFoundError si l'IDP n'existe pas.
+   */
   async updateObservation(
     idp: string,
     input: UpdateObservationBeneficiary,

@@ -21,6 +21,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Référentiel des catégories de prestataire : lecture ouverte aux utilisateurs connectés, écriture protégée. */
 @Controller('provider-categories')
 export class ProviderCategoryController {
   constructor(
@@ -29,6 +30,7 @@ export class ProviderCategoryController {
     private readonly readProviderCategoryUseCase: ReadProviderCategoryUseCase,
   ) {}
 
+  /** Crée une catégorie de prestataire. */
   @Post()
 
   @RequiertPermissions(PERMISSIONS.categories.creer)
@@ -41,12 +43,14 @@ export class ProviderCategoryController {
     return this.saveProviderCategoryUseCase.execute(body);
   }
 
+  /** Liste les catégories de prestataire par nom. */
   @Get()
   @ApiOkResponse({ type: ProviderCategoryResponseDto, isArray: true })
   async findAll(): Promise<ProviderCategoryResponseDto[]> {
     return this.readProviderCategoryUseCase.findAll();
   }
 
+  /** Renomme une catégorie de prestataire. */
   @Patch(':id')
 
   @RequiertPermissions(PERMISSIONS.categories.modifier)

@@ -4,6 +4,7 @@ import { ProviderRepository } from '../repositories/provider.repository.js';
 import type { ReadProvider } from '../types/provider.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Remplacement de la convention d'un prestataire. */
 @Injectable()
 export class UpdateProviderConventionUseCase {
   constructor(
@@ -12,6 +13,14 @@ export class UpdateProviderConventionUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Enregistre le nouveau chemin de la convention et la notification
+   * `PRESTATAIRE_MODIFIE`, puis supprime l'ancien PDF.
+   *
+   * @param idProvider - Identifiant du prestataire.
+   * @param newPath - Chemin du nouveau PDF.
+   * @throws RecordNotFoundError si le prestataire n'existe pas.
+   */
   async execute(idProvider: number, newPath: string): Promise<ReadProvider> {
     const oldPath =
       await this.providerRepository.findConventionPath(idProvider);

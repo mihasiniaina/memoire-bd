@@ -16,6 +16,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Consultation des bénéficiaires (agents, conjoints, enfants) ; la lecture exige `beneficiaires.lire`. */
 @Controller('beneficiaries')
 @RequiertPermissions(PERMISSIONS.beneficiaires.lire)
 export class BeneficiaryController {
@@ -24,12 +25,14 @@ export class BeneficiaryController {
     private readonly updateBeneficiaryUseCase: UpdateBeneficiaryUseCase,
   ) {}
 
+  /** Liste tous les bénéficiaires, triés par nom puis prénom. */
   @Get()
   @ApiOkResponse({ type: BeneficiaryResponseDto, isArray: true })
   async findAll(): Promise<BeneficiaryResponseDto[]> {
     return this.readBeneficiaryUseCase.listAll();
   }
 
+  /** Liste l'agent et les membres de sa famille bénéficiaires. */
   @Get('by-matricule/:matricule')
   @ApiOkResponse({ type: BeneficiaryResponseDto, isArray: true })
   async findByMatricule(
@@ -38,12 +41,14 @@ export class BeneficiaryController {
     return this.readBeneficiaryUseCase.findByMatricule(matricule);
   }
 
+  /** Renvoie un bénéficiaire par son IDP. */
   @Get(':idp')
   @ApiOkResponse({ type: BeneficiaryResponseDto })
   async findByIdp(@Param('idp') idp: string): Promise<BeneficiaryResponseDto> {
     return this.readBeneficiaryUseCase.findByIdp(idp);
   }
 
+  /** Modifie l'observation de l'IDP d'un bénéficiaire. */
   @Patch(':idp/observation')
 
   @RequiertPermissions(PERMISSIONS.beneficiaires.modifier)

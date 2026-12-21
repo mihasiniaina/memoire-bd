@@ -41,6 +41,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Gestion des prestataires et de leur convention PDF ; la lecture exige `prestataires.lire`. */
 @Controller('providers')
 @RequiertPermissions(PERMISSIONS.prestataires.lire)
 @ApiExtraModels(CreateProviderDto)
@@ -53,6 +54,14 @@ export class ProviderController {
     private readonly updateProviderConventionUseCase: UpdateProviderConventionUseCase,
   ) {}
 
+  /**
+   * Crée un prestataire avec sa convention PDF (obligatoire). Le PDF est enregistré
+   * d'abord, puis supprimé si la création échoue.
+   *
+   * @param body - Données du prestataire.
+   * @param file - Convention au format PDF.
+   * @throws BadRequestException si le PDF est absent ou d'un autre type.
+   */
   @Post()
 
   @RequiertPermissions(PERMISSIONS.prestataires.creer)
@@ -105,12 +114,19 @@ export class ProviderController {
     }
   }
 
+  /** Liste les prestataires par nom. */
   @Get()
   @ApiOkResponse({ type: ProviderResponseDto, isArray: true })
   async findAll(): Promise<ProviderResponseDto[]> {
     return this.readProviderUseCase.findAll();
   }
 
+  /**
+   * Filtre les prestataires par lieu et par catégorie.
+   *
+   * @param lieuID - Identifiant du lieu (facultatif).
+   * @param categorieID - Identifiant de la catégorie (facultatif).
+   */
   @Get('search')
   @ApiOkResponse({ type: ProviderResponseDto, isArray: true })
   async search(
@@ -121,6 +137,7 @@ export class ProviderController {
     return this.readProviderUseCase.findByFilter({ lieuID, categorieID });
   }
 
+  /** Diffuse la convention PDF du prestataire. */
   @Get(':id/convention')
   @ApiProduces('application/pdf')
   @ApiOkResponse({
@@ -138,6 +155,7 @@ export class ProviderController {
     });
   }
 
+  /** Modifie les champs fournis d'un prestataire. */
   @Patch(':id')
 
   @RequiertPermissions(PERMISSIONS.prestataires.modifier)
@@ -151,6 +169,12 @@ export class ProviderController {
     return this.updateProviderUseCase.updatePartial(idProvider, body);
   }
 
+  /**
+   * Remplace la convention PDF ; l'ancienne est supprimée après succès, la nouvelle
+   * en cas d'échec.
+   *
+   * @throws BadRequestException si le PDF est absent ou d'un autre type.
+   */
   @Patch(':id/convention')
 
   @RequiertPermissions(PERMISSIONS.prestataires.modifier)

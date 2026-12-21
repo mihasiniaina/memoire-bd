@@ -6,6 +6,7 @@ import type {
 } from '../types/provider.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
+/** Modification d'un prestataire. */
 @Injectable()
 export class UpdateProviderUseCase {
   constructor(
@@ -13,11 +14,17 @@ export class UpdateProviderUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Modifie les champs fournis et enregistre la notification `PRESTATAIRE_MODIFIE`.
+   * Sans champ fourni, renvoie le prestataire inchangé.
+   *
+   * @throws RecordNotFoundError si le prestataire n'existe pas.
+   */
   async updatePartial(
     id: number,
     input: UpdatePartialProvider,
   ): Promise<ReadProvider> {
-    // No fields were provided: skip an unnecessary UPDATE and return the existing record.
+    // Aucun champ fourni : on évite un UPDATE inutile et on renvoie l'enregistrement existant.
     if (Object.values(input).every((value) => value === undefined)) {
       return this.providerRepository.findById(id);
     }

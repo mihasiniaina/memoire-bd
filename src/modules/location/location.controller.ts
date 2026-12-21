@@ -18,6 +18,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Référentiel des lieux : lecture ouverte aux utilisateurs connectés, écriture protégée. */
 @Controller('locations')
 export class LieuController {
   constructor(
@@ -26,6 +27,7 @@ export class LieuController {
     private readonly readLieuUseCase: ReadLieuUseCase,
   ) {}
 
+  /** Crée un lieu. */
   @Post()
 
   @RequiertPermissions(PERMISSIONS.lieux.creer)
@@ -36,12 +38,14 @@ export class LieuController {
     return this.saveLieuUseCase.execute(body);
   }
 
+  /** Liste les lieux par nom. */
   @Get()
   @ApiOkResponse({ type: LocationResponseDto, isArray: true })
   async findAll(): Promise<LocationResponseDto[]> {
     return this.readLieuUseCase.findAll();
   }
 
+  /** Renomme un lieu. */
   @Patch(':id')
 
   @RequiertPermissions(PERMISSIONS.lieux.modifier)

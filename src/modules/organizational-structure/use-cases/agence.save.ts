@@ -8,6 +8,7 @@ import type { CreateAgence } from '../types/agence.types.js';
 import type { CreateAgenceUseCaseInput } from '../types/use-case.structure-orga.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'une agence. */
 @Injectable()
 export class CreateAgenceUseCase {
   constructor(
@@ -17,6 +18,7 @@ export class CreateAgenceUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Sépare l'entrée en structure organisationnelle (type agence) et agence, partageant le même code. */
   private splitInput(input: CreateAgenceUseCaseInput): {
     structure: CreateStructureOrganisationnelle;
     agence: CreateAgence;
@@ -34,6 +36,12 @@ export class CreateAgenceUseCase {
     return { structure, agence };
   }
 
+  /**
+   * Crée la structure et l'agence dans une transaction, puis enregistre la
+   * notification `STRUCTURE_CREE`.
+   *
+   * @throws UniqueConstraintError si le code existe déjà.
+   */
   async execute(input: CreateAgenceUseCaseInput): Promise<void> {
     const { structure, agence } = this.splitInput(input);
 

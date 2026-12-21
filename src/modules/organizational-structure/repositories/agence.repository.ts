@@ -9,15 +9,23 @@ import type {
 } from '../types/agence.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 
+/**
+ * Accès aux données de la table `agence`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadAgence'] })
 export class AgenceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Convertit une agence Prisma vers le contrat de lecture. */
   private toReadAgence(agence: Agence): ReadAgence {
     return {
       codeAgence: agence.codeAgence,
@@ -25,11 +33,13 @@ export class AgenceRepository {
     };
   }
 
+  /** Liste les agences, sans tri. */
   async findAll(tx?: DbClient): Promise<ReadAgence[]> {
     const agences = await this.client(tx).agence.findMany();
     return agences.map((agence) => this.toReadAgence(agence));
   }
 
+  /** Renvoie l'agence par code, ou `null` si elle n'existe pas. */
   async findById(
     codeAgence: string,
     tx?: DbClient,
@@ -40,11 +50,13 @@ export class AgenceRepository {
     return agence ? this.toReadAgence(agence) : null;
   }
 
+  /** Crée l'agence. */
   async create(agence: CreateAgence, tx?: DbClient): Promise<ReadAgence> {
     const created = await this.client(tx).agence.create({ data: agence });
     return this.toReadAgence(created);
   }
 
+  /** Met à jour l'agence. */
   async update(
     codeAgence: string,
     agence: UpdateAgence,
@@ -57,6 +69,7 @@ export class AgenceRepository {
     return this.toReadAgence(updated);
   }
 
+  /** Supprime l'agence. */
   async delete(codeAgence: string, tx?: DbClient): Promise<void> {
     await this.client(tx).agence.delete({ where: { codeAgence } });
   }
