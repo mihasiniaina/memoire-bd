@@ -24,15 +24,23 @@ type AttestationWithBeneficiary = Prisma.AttestationGetPayload<{
   include: typeof ATTESTATION_INCLUDE;
 }>;
 
+/**
+ * Accès aux données de la table `attestation`, chargée avec son bénéficiaire et ses
+ * relations. Le paramètre `tx` optionnel permet d'exécuter chaque méthode dans une
+ * transaction en cours. Les erreurs Prisma sont traduites par `@HandlePrismaErrors`
+ * (ex. `RecordNotFoundError` pour les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadAttestation'] })
 export class AttestationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Convertit une attestation et son bénéficiaire vers le contrat de lecture. */
   private toReadAttestation(
     attestation: AttestationWithBeneficiary,
   ): ReadAttestation {
@@ -52,6 +60,7 @@ export class AttestationRepository {
     };
   }
 
+  /** Crée l'attestation (au statut par défaut de la base). */
   async create(
     attestation: CreateAttestation,
     tx?: DbClient,
@@ -70,6 +79,7 @@ export class AttestationRepository {
     return this.toReadAttestation(created);
   }
 
+  /** Renvoie l'attestation par identifiant. */
   async findById(id: number, tx?: DbClient): Promise<ReadAttestation> {
     const attestation = await this.client(tx).attestation.findFirstOrThrow({
       where: { id },
@@ -78,6 +88,7 @@ export class AttestationRepository {
     return this.toReadAttestation(attestation);
   }
 
+  /** Met à jour les champs renseignés (les valeurs null ou undefined sont ignorées). */
   async updateById(
     id: number,
     attestation: UpdatePartialAttestation,
@@ -98,6 +109,7 @@ export class AttestationRepository {
     return this.toReadAttestation(updated);
   }
 
+  /** Enregistre la décision ; la date de validation n'est renseignée que pour une validation. */
   async updateStatus(
     id: number,
     decision: DecisionAttestation,
@@ -115,6 +127,11 @@ export class AttestationRepository {
     return this.toReadAttestation(updated);
   }
 
+  /**
+   * Supprime l'attestation.
+   *
+   * @returns Le chemin de son PDF, à supprimer du disque par l'appelant.
+   */
   async delete(id: number, tx?: DbClient): Promise<string | null> {
     const pathAttestation = await this.client(tx).attestation.findFirstOrThrow({
       where: {
@@ -125,6 +142,7 @@ export class AttestationRepository {
     return pathAttestation.attestationPath;
   }
 
+  /** Liste les attestations, les plus récentes d'abord. */
   async findAll(tx?: DbClient): Promise<ReadAttestation[]> {
     const attestations = await this.client(tx).attestation.findMany({
       orderBy: { createdAt: 'desc' },
@@ -133,6 +151,7 @@ export class AttestationRepository {
     return attestations.map((a) => this.toReadAttestation(a));
   }
 
+  /** Liste les attestations du bénéficiaire, sans tri. */
   async findByBeneficiaryIdp(
     beneficiaryIdp: string,
     tx?: DbClient,

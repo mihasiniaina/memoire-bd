@@ -20,11 +20,13 @@ export class JournalPdfService implements OnModuleDestroy {
   private template?: Handlebars.TemplateDelegate;
   private browser: Browser | null = null;
 
+  /** Ferme le navigateur Puppeteer à l'arrêt du module. */
   async onModuleDestroy(): Promise<void> {
     await this.browser?.close().catch(() => undefined);
     this.browser = null;
   }
 
+  /** Produit le HTML du journal (gabarit compilé au premier appel), avec la date d'édition et le logo. */
   async rendreHtml(periode: PeriodeLisibleDto, actions: ActionLisibleDto[]): Promise<string> {
     this.template ??= this.hbs.compile(
       await readFile(join(TEMPLATES, 'journal.hbs'), 'utf-8'),
@@ -38,6 +40,7 @@ export class JournalPdfService implements OnModuleDestroy {
     });
   }
 
+  /** Imprime le journal en PDF A4 avec la pagination en pied de page ; la page est toujours fermée. */
   async generer(periode: PeriodeLisibleDto, actions: ActionLisibleDto[]): Promise<Buffer> {
     const html = await this.rendreHtml(periode, actions);
     const navigateur = await this.navigateur();
@@ -60,6 +63,7 @@ export class JournalPdfService implements OnModuleDestroy {
     }
   }
 
+  /** Charge le logo CEM en data URI, ou `null` s'il est introuvable. */
   private async logo(): Promise<string | null> {
     try {
       return `data:image/jpeg;base64,${(await readFile(LOGO)).toString('base64')}`;
@@ -68,6 +72,7 @@ export class JournalPdfService implements OnModuleDestroy {
     }
   }
 
+  /** Renvoie le navigateur Puppeteer, relancé s'il n'est plus connecté. */
   private async navigateur(): Promise<Browser> {
     if (this.browser?.connected) return this.browser;
     this.browser = await puppeteer.launch({

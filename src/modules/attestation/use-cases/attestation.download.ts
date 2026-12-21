@@ -8,9 +8,9 @@ import { FileStorageService } from '../../../infrastructure/storage/file-storage
 import { AttestationRepository } from '../repositories/attestation.repository.js';
 
 /**
- * Returns the PDF of an attestation, for download or printing. Only a
- * validated attestation leaves the application: a pending or refused one
- * is not a valid care authorisation.
+ * Renvoie le PDF d'une attestation, à télécharger ou imprimer. Seule une
+ * attestation validée sort de l'application : une attestation en attente ou
+ * refusée n'est pas une prise en charge valable.
  */
 @Injectable()
 export class DownloadAttestationUseCase {
@@ -19,6 +19,14 @@ export class DownloadAttestationUseCase {
     private readonly fileStorage: FileStorageService,
   ) {}
 
+  /**
+   * Lit le PDF d'une attestation validée et calcule sa référence (`AAAA-NNN`).
+   *
+   * @param id - Identifiant de l'attestation.
+   * @throws RecordNotFoundError si l'attestation n'existe pas.
+   * @throws ConflictException si l'attestation n'est pas validée.
+   * @throws NotFoundException si le PDF est absent.
+   */
   async execute(id: number): Promise<{ pdf: Buffer; reference: string }> {
     const attestation = await this.attestationRepository.findById(id);
 

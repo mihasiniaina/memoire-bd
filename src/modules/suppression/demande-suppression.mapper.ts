@@ -9,6 +9,7 @@ import type {
   ElementArbreDto,
 } from './dtos/demande-suppression.dto.js';
 
+/** Nom lisible du type d'un modèle, ou le nom du modèle s'il est inconnu du graphe. */
 const typeDe = (modele: string) =>
   estModeleSuppression(modele) ? GRAPHE_SUPPRESSION[modele].type : modele;
 
@@ -27,6 +28,7 @@ type DemandeLue = {
   commentaireDecision: string | null;
 };
 
+/** Convertit une demande en résumé, avec son nombre d'éléments. */
 export function versResume(
   demande: DemandeLue & { _count?: { elements: number }; elements?: unknown[] },
 ): DemandeSuppressionResumeDto {
@@ -47,6 +49,7 @@ export function versResume(
   };
 }
 
+/** Convertit une demande et ses éléments en DTO détaillé. */
 export function versDetail(
   demande: DemandeLue & {
     elements: {
@@ -72,6 +75,7 @@ export function versDetail(
   };
 }
 
+/** Convertit un élément de l'arbre calculé en DTO. */
 export const versElementArbre = (element: ElementArbre): ElementArbreDto => ({
   modele: element.modele,
   type: element.type,

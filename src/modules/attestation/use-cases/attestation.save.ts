@@ -21,6 +21,7 @@ import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { AttestationRepository } from '../repositories/attestation.repository.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'une attestation de prise en charge. */
 @Injectable()
 export class SaveAttestationUseCase {
   constructor(
@@ -35,6 +36,16 @@ export class SaveAttestationUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Dans une transaction : charge le bénéficiaire, le prestataire et l'agent, crée
+   * l'attestation, enregistre la notification `ATTESTATION_DEMANDEE`, génère le PDF
+   * et enregistre son chemin. Si la transaction échoue, le PDF généré est supprimé.
+   * L'attestation n'est créée que pour un agent retraité, ou pour un agent actif qui a
+   * une fonction et une structure.
+   *
+   * @param input - IDP du bénéficiaire, prestataire, nature de la prestation et date de prise en charge.
+   * @throws RecordNotFoundError si le bénéficiaire, le prestataire, le lieu ou l'agent n'existe pas.
+   */
   async execute(input: CreateAttestationUseCaseType): Promise<void> {
     let attestationPath: string | null = null;
     const actualYear = new Date().getFullYear();

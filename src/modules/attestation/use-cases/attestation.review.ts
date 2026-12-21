@@ -7,6 +7,7 @@ import {
   type ReadAttestation,
 } from '../types/attestation.types.js';
 
+/** Décision sur une attestation : validation ou refus. */
 @Injectable()
 export class ReviewAttestationUseCase {
   constructor(
@@ -15,10 +16,21 @@ export class ReviewAttestationUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Valide l'attestation, date la validation et notifie le demandeur
+   * (`ATTESTATION_VALIDEE`).
+   *
+   * @throws RecordNotFoundError si l'attestation n'existe pas.
+   */
   async approve(attestationId: number): Promise<ReadAttestation> {
     return this.decider(attestationId, StatutAttestation.VALIDEE);
   }
 
+  /**
+   * Refuse l'attestation et notifie le demandeur (`ATTESTATION_REFUSEE`).
+   *
+   * @throws RecordNotFoundError si l'attestation n'existe pas.
+   */
   async reject(attestationId: number): Promise<ReadAttestation> {
     return this.decider(attestationId, StatutAttestation.REFUSEE);
   }
