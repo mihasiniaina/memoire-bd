@@ -53,6 +53,11 @@ function verifierDroitDeSuppression(auth: AuthContext, ressource: RacineSuppress
 export class DemandeSuppressionController {
   constructor(private readonly demandes: DemandeSuppressionService) {}
 
+  /**
+   * Calcule l'arbre des éléments qu'entraînerait une demande, sans rien écrire.
+   *
+   * @throws ForbiddenException si l'utilisateur n'a pas le droit de supprimer ce type d'élément.
+   */
   @Get('preview')
   @RequiertPermissions(PERMISSIONS.suppression.creer)
   @ApiOperation({ summary: 'Aperçu des éléments qu’entraînerait une demande' })
@@ -70,6 +75,11 @@ export class DemandeSuppressionController {
     return arbre.map(versElementArbre);
   }
 
+  /**
+   * Crée une demande de suppression ; tous ses éléments passent en attente.
+   *
+   * @throws ForbiddenException si l'utilisateur n'a pas le droit de supprimer ce type d'élément.
+   */
   @Post()
   @Notifier('SUPPRESSION_DEMANDEE')
   @RequiertPermissions(PERMISSIONS.suppression.creer)
@@ -91,6 +101,7 @@ export class DemandeSuppressionController {
     return versDetail(await this.demandes.detail(demande.id));
   }
 
+  /** Liste les demandes par page, les plus récentes d'abord, filtrées par statut. */
   @Get()
   @RequiertPermissions(PERMISSIONS.suppression.lire)
   @ApiOperation({ summary: 'Lister les demandes de suppression' })
@@ -100,6 +111,7 @@ export class DemandeSuppressionController {
     return { ...page, demandes: page.demandes.map(versResume) };
   }
 
+  /** Renvoie une demande et tous ses éléments. */
   @Get(':id')
   @RequiertPermissions(PERMISSIONS.suppression.lire)
   @ApiOperation({ summary: 'Détail d’une demande et de tous ses éléments' })
@@ -108,6 +120,7 @@ export class DemandeSuppressionController {
     return versDetail(await this.demandes.detail(id));
   }
 
+  /** Approuve une demande d'un autre utilisateur : tous ses éléments sont supprimés. */
   @Post(':id/approve')
   @Notifier('SUPPRESSION_APPROUVEE')
   @HttpCode(HttpStatus.OK)
@@ -124,6 +137,7 @@ export class DemandeSuppressionController {
     return versDetail(await this.demandes.detail(id));
   }
 
+  /** Rejette une demande d'un autre utilisateur : tous ses éléments redeviennent actifs. */
   @Post(':id/reject')
   @Notifier('SUPPRESSION_REJETEE')
   @HttpCode(HttpStatus.OK)
@@ -140,6 +154,7 @@ export class DemandeSuppressionController {
     return versDetail(await this.demandes.detail(id));
   }
 
+  /** Annule sa propre demande : tous ses éléments redeviennent actifs. */
   @Post(':id/cancel')
   @Notifier('SUPPRESSION_ANNULEE')
   @HttpCode(HttpStatus.OK)

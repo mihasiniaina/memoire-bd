@@ -19,6 +19,12 @@ type CreateConjointRecord = Omit<CreateConjoint, 'personne'> & {
   id: number;
 };
 
+/**
+ * Accès aux données de la table `conjoint`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors()
 export class ConjointRepository {
@@ -27,10 +33,12 @@ export class ConjointRepository {
     private readonly audit: AuditContextService,
   ) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Aplatit le conjoint, son membre de famille et sa personne. */
   private toReadConjoint(conjoint: ConjointWithFamilyPerson): ReadConjoint {
     const { familleAgent } = conjoint;
     const { personne } = familleAgent;
@@ -46,6 +54,7 @@ export class ConjointRepository {
     };
   }
 
+  /** Crée le conjoint et son membre de famille, avec les champs d'audit de création. */
   async create(
     conjoint: CreateConjointRecord,
     tx?: DbClient,
@@ -67,6 +76,7 @@ export class ConjointRepository {
     });
   }
 
+  /** Remplace le chemin de la carte sociale, avec les champs d'audit de modification. */
   async updateCarteSociale(
     id: number,
     newCardPath: string,
@@ -85,6 +95,7 @@ export class ConjointRepository {
     });
   }
 
+  /** Renvoie le conjoint avec sa personne. */
   async findById(id: number, tx?: DbClient): Promise<ReadConjoint> {
     const conjoint = await this.client(tx).conjoint.findFirstOrThrow({
       where: { id },

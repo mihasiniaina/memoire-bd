@@ -43,6 +43,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Référentiel de la structure organisationnelle : agences, directions et services. */
 @Controller('organizational-structures')
 export class StructureOrganisationnelleController {
   constructor(
@@ -57,6 +58,7 @@ export class StructureOrganisationnelleController {
     private readonly readServiceUseCase: ReadServiceUseCase,
   ) {}
 
+  /** Crée une agence et sa structure organisationnelle. */
   @Post('agencies')
 
   @RequiertPermissions(PERMISSIONS.structures.creer)
@@ -68,12 +70,14 @@ export class StructureOrganisationnelleController {
     await this.createAgenceUseCase.execute(dto);
   }
 
+  /** Liste les agences. */
   @Get('agencies')
   @ApiOkResponse({ type: AgenceResponseDto, isArray: true })
   async findAllAgencies(): Promise<AgenceResponseDto[]> {
     return this.readAllAgencesUseCase.findAll();
   }
 
+  /** Renvoie une agence par son code. */
   @Get('agencies/:code-agence')
   @ApiOkResponse({ type: AgenceResponseDto })
   @ApiNotFoundResponse({ description: 'Agence introuvable.' })
@@ -83,6 +87,7 @@ export class StructureOrganisationnelleController {
     return this.readAllAgencesUseCase.findById(codeAgence);
   }
 
+  /** Renomme une agence. */
   @Patch('agencies/:code-agence')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
@@ -100,6 +105,7 @@ export class StructureOrganisationnelleController {
     });
   }
 
+  /** Crée une direction et sa structure organisationnelle. */
   @Post('directions')
 
   @RequiertPermissions(PERMISSIONS.structures.creer)
@@ -111,12 +117,14 @@ export class StructureOrganisationnelleController {
     await this.createDirectionUseCase.execute(dto);
   }
 
+  /** Liste les directions avec leurs services. */
   @Get('directions')
   @ApiOkResponse({ type: DirectionAvecServicesResponseDto, isArray: true })
   async findAllDirections(): Promise<DirectionAvecServicesResponseDto[]> {
     return this.readAllDirectionsUseCase.findAll();
   }
 
+  /** Renvoie une direction avec ses services. */
   @Get('directions/:code-direction')
   @ApiOkResponse({ type: DirectionAvecServicesResponseDto })
   @ApiNotFoundResponse({ description: 'Direction introuvable.' })
@@ -126,6 +134,7 @@ export class StructureOrganisationnelleController {
     return this.readAllDirectionsUseCase.findById(codeDirection);
   }
 
+  /** Renomme une direction. */
   @Patch('directions/:code-direction')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
@@ -143,6 +152,7 @@ export class StructureOrganisationnelleController {
     });
   }
 
+  /** Liste les services d'une direction. */
   @Get('directions/:code-direction/services')
   @ApiOkResponse({ type: ServiceResponseDto, isArray: true })
   async findServicesByDirection(
@@ -151,6 +161,7 @@ export class StructureOrganisationnelleController {
     return this.readServiceUseCase.findByDirection({ codeDirection });
   }
 
+  /** Crée un service dans une direction. */
   @Post('services')
 
   @RequiertPermissions(PERMISSIONS.structures.creer)
@@ -162,12 +173,14 @@ export class StructureOrganisationnelleController {
     await this.createServiceUseCase.execute(dto);
   }
 
+  /** Liste les services par direction puis par nom. */
   @Get('services')
   @ApiOkResponse({ type: ServiceResponseDto, isArray: true })
   async findAllServices(): Promise<ServiceResponseDto[]> {
     return this.readServiceUseCase.findAll();
   }
 
+  /** Renvoie un service par son code. */
   @Get('services/:code-service')
   @ApiOkResponse({ type: ServiceResponseDto })
   @ApiNotFoundResponse({ description: 'Service introuvable.' })
@@ -177,6 +190,7 @@ export class StructureOrganisationnelleController {
     return this.readServiceUseCase.findById(codeService);
   }
 
+  /** Renomme un service. */
   @Patch('services/:code-service/name')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
@@ -194,6 +208,7 @@ export class StructureOrganisationnelleController {
     });
   }
 
+  /** Rattache un service à une autre direction, ainsi que ses agents. */
   @Patch('services/:code-service/direction')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)

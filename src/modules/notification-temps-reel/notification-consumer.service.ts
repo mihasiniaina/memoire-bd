@@ -29,15 +29,21 @@ export class NotificationConsumerService
 
   constructor(private readonly diffuseur: DiffuseurService) {}
 
+  /** Démarre la consommation au lancement de l'application, sans bloquer le démarrage. */
   onApplicationBootstrap(): void {
     void this.demarrer();
   }
 
+  /** Arrête les reconnexions et ferme la connexion RabbitMQ. */
   async onApplicationShutdown(): Promise<void> {
     this.arret = true;
     await this.connexion?.close().catch(() => undefined);
   }
 
+  /**
+   * Se connecte à RabbitMQ et consomme l'échange des notifications via une file
+   * exclusive propre à l'instance ; en cas d'échec, planifie une reconnexion.
+   */
   private async demarrer(): Promise<void> {
     if (this.arret) return;
     try {
@@ -66,6 +72,7 @@ export class NotificationConsumerService
     }
   }
 
+  /** Planifie une reconnexion avec un délai qui double à chaque échec, jusqu'à un maximum. */
   private planifierReconnexion(): void {
     if (this.arret) return;
     const delai = this.delai;

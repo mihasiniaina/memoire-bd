@@ -6,6 +6,7 @@ import type {
 } from '../types/provider-category.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'une catégorie de prestataire. */
 @Injectable()
 export class SaveProviderCategoryUseCase {
   constructor(
@@ -13,6 +14,7 @@ export class SaveProviderCategoryUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Crée la catégorie et enregistre la notification `CATEGORIE_PRESTATAIRE_CREE`. */
   async execute(input: CreateProviderCategory): Promise<ReadProviderCategory> {
     return this.notifications.executerEtNotifier(
       (tx) => this.providerCategoryRepository.create(input, tx),

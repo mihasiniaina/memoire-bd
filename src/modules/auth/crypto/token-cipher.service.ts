@@ -11,6 +11,7 @@ import { env } from '../../../common/settings/env.validator.js';
 const ALGORITHME = 'aes-256-gcm';
 const LONGUEUR_IV = 12;
 
+/** Primitives cryptographiques des sessions : chiffrement AES-256-GCM, hachage, jetons aléatoires. */
 @Injectable()
 export class TokenCipherService {
   private readonly cle = Buffer.from(env.SESSION_ENCRYPTION_KEY, 'base64url');

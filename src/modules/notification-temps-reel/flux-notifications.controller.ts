@@ -12,6 +12,7 @@ import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { FluxNotificationsService } from './flux-notifications.service.js';
 
+/** Flux SSE des notifications de l'utilisateur connecté. */
 @ApiTags('notifications')
 @Controller('notifications')
 export class FluxNotificationsController {

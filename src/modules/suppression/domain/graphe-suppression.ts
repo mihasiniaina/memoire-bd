@@ -30,20 +30,24 @@ export type ModeleSuppression =
   | 'lieu'
   | 'categoriePrestataire';
 
+/** Ligne Prisma chargée dynamiquement, quel que soit son modèle. */
 export type Ligne = Record<string, any>;
 
+/** Lien vers les lignes d'un autre modèle. */
 export interface Lien {
   modele: ModeleSuppression;
   /** Filtre Prisma des lignes liées à `ligne`. */
   ou: (ligne: Ligne) => Record<string, unknown>;
 }
 
+/** Référence facultative remise à NULL lors de l'approbation. */
 export interface Detachement {
   modele: ModeleSuppression;
   champ: string;
   valeur: (ligne: Ligne) => unknown;
 }
 
+/** Description d'un modèle dans le graphe de suppression. */
 export interface DefinitionModele {
   /** Nom lisible du type, pour l'affichage des demandes. */
   type: string;
@@ -59,16 +63,19 @@ export interface DefinitionModele {
   fichiers?: (ligne: Ligne) => (string | null | undefined)[];
 }
 
+/** Nom et prénom d'une personne, ou une chaîne vide. */
 const nomComplet = (personne?: Ligne | null): string =>
   personne ? `${personne.nom ?? ''} ${personne.prenom ?? ''}`.trim() : '';
 
 const avecPersonne = { personne: true };
 const membre = { familleAgent: { include: { personne: true } } };
+/** Lien vers le bénéficiaire qui partage l'identifiant de la ligne. */
 const beneficiaireDe = (ligne: Ligne): Lien => ({
   modele: 'beneficiaire',
   ou: () => ({ id: ligne.id }),
 });
 
+/** Graphe de suppression de chaque modèle soumis à la suppression logique. */
 export const GRAPHE_SUPPRESSION: Readonly<
   Record<ModeleSuppression, DefinitionModele>
 > = {
@@ -241,6 +248,7 @@ export function cleDe(
   };
 }
 
+/** Indique si le nom de modèle fait partie du graphe de suppression. */
 export const estModeleSuppression = (
   valeur: string,
 ): valeur is ModeleSuppression => valeur in GRAPHE_SUPPRESSION;
@@ -256,6 +264,7 @@ export interface ReferenceParente {
   cleParent: string;
 }
 
+/** Clés étrangères vers un parent soumis à la suppression logique, par modèle. */
 export const REFERENCES_PARENTES: Readonly<
   Partial<Record<ModeleSuppression, ReferenceParente[]>>
 > = {
@@ -333,8 +342,10 @@ export const RACINES_SUPPRESSION = {
   { modele: ModeleSuppression; champ: string; numerique: boolean }
 >;
 
+/** Ressource qu'une demande peut viser. */
 export type RacineSuppression = keyof typeof RACINES_SUPPRESSION;
 
+/** Liste des ressources qu'une demande peut viser. */
 export const RESSOURCES_RACINES = Object.keys(
   RACINES_SUPPRESSION,
 ) as RacineSuppression[];

@@ -21,6 +21,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Référentiel des catégories d'agent : lecture ouverte aux utilisateurs connectés, écriture protégée. */
 @Controller('agent-categories')
 export class AgentCategoryController {
   constructor(
@@ -29,6 +30,7 @@ export class AgentCategoryController {
     private readonly readAgentCategoryUseCase: ReadAgentCategoryUseCase,
   ) {}
 
+  /** Crée une catégorie d'agent. */
   @Post()
 
   @RequiertPermissions(PERMISSIONS.categories.creer)
@@ -41,12 +43,14 @@ export class AgentCategoryController {
     return this.saveAgentCategoryUseCase.execute(body);
   }
 
+  /** Liste les catégories d'agent par code. */
   @Get()
   @ApiOkResponse({ type: AgentCategoryResponseDto, isArray: true })
   async findAll(): Promise<AgentCategoryResponseDto[]> {
     return this.readAgentCategoryUseCase.findAll();
   }
 
+  /** Renvoie une catégorie d'agent. */
   @Get(':id')
   @ApiOkResponse({ type: AgentCategoryResponseDto })
   async findById(
@@ -55,6 +59,7 @@ export class AgentCategoryController {
     return this.readAgentCategoryUseCase.findById(id);
   }
 
+  /** Modifie le code d'une catégorie d'agent. */
   @Patch(':id')
 
   @RequiertPermissions(PERMISSIONS.categories.modifier)

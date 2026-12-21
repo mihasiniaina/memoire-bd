@@ -10,6 +10,7 @@ import type { CreatePersonne } from '../../personne/personne.types.js';
 import type { CreateBeneficiary } from '../../beneficiary/types/beneficiary.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'un agent. */
 @Injectable()
 export class SaveAgentUseCase {
   constructor(
@@ -20,6 +21,7 @@ export class SaveAgentUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Sépare l'entrée en données de personne et d'agent ; déduit le type d'agent de la catégorie. */
   private splitInput(input: AgentUseCaseTypes): {
     personne: CreatePersonne;
     agent: Omit<CreateAgent, 'id'>;
@@ -50,7 +52,13 @@ export class SaveAgentUseCase {
     return { personne, agent };
   }
 
-  /** Creates the person, agent, and beneficiary in the same transaction. */
+  /**
+   * Crée la personne, l'agent et son bénéficiaire (famille `AGENT`) dans une même
+   * transaction, puis enregistre la notification `AGENT_CREE`.
+   *
+   * @param input - Données de l'agent, avec le chemin de la carte professionnelle.
+   * @returns L'entrée reçue.
+   */
   async execute(input: AgentUseCaseTypes): Promise<AgentUseCaseTypes> {
     const { personne, agent } = this.splitInput(input);
 

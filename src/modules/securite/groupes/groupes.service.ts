@@ -45,6 +45,7 @@ type GroupeAvecMembres = Prisma.GroupeGetPayload<{
   include: typeof GROUPE_DETAIL_INCLUDE;
 }>;
 
+/** Gestion des groupes métier ; chaque écriture enregistre une notification. */
 @Injectable()
 export class GroupesService {
   constructor(
@@ -52,6 +53,7 @@ export class GroupesService {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Liste les groupes avec leurs rôles et leur nombre de membres. */
   async lister(): Promise<GroupeResponseDto[]> {
     const groupes = await this.prisma.groupe.findMany({
       include: GROUPE_INCLUDE,
@@ -60,6 +62,11 @@ export class GroupesService {
     return groupes.map((groupe) => this.versReponse(groupe));
   }
 
+  /**
+   * Renvoie un groupe avec ses rôles et ses membres triés par nom.
+   *
+   * @throws NotFoundException si le groupe n'existe pas.
+   */
   async obtenir(id: number): Promise<GroupeDetailResponseDto> {
     const groupe = await this.prisma.groupe.findUnique({
       where: { id },
@@ -71,6 +78,12 @@ export class GroupesService {
     return this.versDetail(groupe);
   }
 
+  /**
+   * Crée un groupe et enregistre la notification `GROUPE_CREE`.
+   *
+   * @param donnees - Code, nom, description et type.
+   * @throws ConflictException si le code existe déjà.
+   */
   async creer(donnees: CreerGroupeDto): Promise<GroupeDetailResponseDto> {
     try {
       const groupe = await this.notifications.executerEtNotifier(
@@ -101,6 +114,14 @@ export class GroupesService {
     }
   }
 
+  /**
+   * Modifie un groupe et enregistre la notification `GROUPE_MODIFIE` avec les champs fournis.
+   *
+   * @param id - Identifiant du groupe.
+   * @param donnees - Champs à modifier (au moins un).
+   * @throws BadRequestException si aucun champ n'est fourni.
+   * @throws NotFoundException si le groupe n'existe pas.
+   */
   async modifier(
     id: number,
     donnees: ModifierGroupeDto,
@@ -144,6 +165,15 @@ export class GroupesService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Remplace tous les rôles du groupe dans une transaction et enregistre
+   * la notification `GROUPE_MODIFIE`.
+   *
+   * @param id - Identifiant du groupe.
+   * @param donnees - Codes des rôles à attribuer.
+   * @throws NotFoundException si le groupe n'existe pas.
+   * @throws BadRequestException si un rôle est inconnu ou inactif.
+   */
   async definirRoles(
     id: number,
     donnees: DefinirRolesGroupeDto,
@@ -195,6 +225,15 @@ export class GroupesService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Remplace tous les membres du groupe dans une transaction et enregistre
+   * la notification `GROUPE_MODIFIE`.
+   *
+   * @param id - Identifiant du groupe.
+   * @param donnees - Identifiants des utilisateurs membres.
+   * @throws NotFoundException si le groupe n'existe pas.
+   * @throws BadRequestException si un utilisateur est inconnu.
+   */
   async definirMembres(
     id: number,
     donnees: DefinirMembresGroupeDto,
@@ -243,6 +282,12 @@ export class GroupesService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Supprime un groupe et enregistre la notification `GROUPE_SUPPRIME`.
+   *
+   * @throws NotFoundException si le groupe n'existe pas.
+   * @throws ConflictException s'il contient encore des membres.
+   */
   async supprimer(id: number): Promise<void> {
     const groupe = await this.prisma.groupe.findUnique({
       where: { id },
@@ -266,6 +311,7 @@ export class GroupesService {
     );
   }
 
+  /** Vérifie que le groupe existe, sinon lève `NotFoundException`. */
   private async verifierGroupe(id: number): Promise<void> {
     const existe = await this.prisma.groupe.count({ where: { id } });
     if (existe === 0) {
@@ -273,6 +319,7 @@ export class GroupesService {
     }
   }
 
+  /** Convertit un groupe en DTO de réponse résumé. */
   private versReponse(groupe: GroupeAvecDetails): GroupeResponseDto {
     return {
       id: groupe.id,
@@ -288,12 +335,14 @@ export class GroupesService {
     };
   }
 
+  /** Convertit un groupe en DTO détaillé avec ses membres. */
   private versDetail(groupe: GroupeAvecMembres): GroupeDetailResponseDto {
     return Object.assign(this.versReponse(groupe), {
       membres: groupe.membres.map(({ utilisateur }) => utilisateur),
     });
   }
 
+  /** Indique si l'erreur est une erreur Prisma connue portant ce code. */
   private estErreurPrisma(erreur: unknown, code: string): boolean {
     return (
       erreur instanceof Prisma.PrismaClientKnownRequestError &&

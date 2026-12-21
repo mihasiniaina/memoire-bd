@@ -17,6 +17,12 @@ import { ROUTE_PUBLIQUE } from '../decorators/route-publique.decorator.js';
 export class SessionAuthGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
+  /**
+   * Autorise la route si elle est publique ou si `req.auth` est renseigné.
+   *
+   * @param contexte - Contexte d'exécution Nest.
+   * @throws UnauthorizedException si la session est absente, expirée ou invalide.
+   */
   canActivate(contexte: ExecutionContext): boolean {
     if (contexte.getType() !== 'http') return true;
     const publique = this.reflector.getAllAndOverride<boolean>(ROUTE_PUBLIQUE, [

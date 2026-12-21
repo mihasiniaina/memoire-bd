@@ -59,6 +59,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.webp': 'image/webp',
 };
 
+/** Administration des comptes utilisateurs (compte local et identité Keycloak). */
 @ApiTags('Utilisateurs')
 @Controller('utilisateurs')
 @UseGuards(CsrfGuard)
@@ -68,6 +69,7 @@ export class UtilisateurController {
     private readonly fileStorage: FileStorageService,
   ) {}
 
+  /** Liste les utilisateurs selon les filtres (rôles, état actif, recherche sur le nom ou l'e-mail). */
   @Get()
   @RequiertPermissions('utilisateurs.lire')
   @ApiOkResponse({ type: UtilisateurResponseDto, isArray: true })
@@ -82,6 +84,7 @@ export class UtilisateurController {
     return this.utilisateurs.lister(filtres);
   }
 
+  /** Renvoie un utilisateur avec ses rôles et groupes actifs. */
   @Get(':id')
   @RequiertPermissions('utilisateurs.lire')
   @ApiOkResponse({ type: UtilisateurResponseDto })
@@ -95,6 +98,14 @@ export class UtilisateurController {
     return this.utilisateurs.obtenir(id);
   }
 
+  /**
+   * Crée l'utilisateur et envoie son invitation. L'image de profil facultative est
+   * supprimée si la création échoue.
+   *
+   * @param donnees - Nom, e-mail, rôles et groupes.
+   * @param contexte - Utilisateur courant, enregistré comme auteur de l'invitation.
+   * @param image - Image de profil facultative.
+   */
   @Post()
   @Notifier('UTILISATEUR_CREE')
   @RequiertPermissions('utilisateurs.inviter')
@@ -147,6 +158,10 @@ export class UtilisateurController {
     }
   }
 
+  /**
+   * Modifie l'utilisateur. Une nouvelle image de profil remplace l'ancienne,
+   * qui est supprimée après succès ; la nouvelle est supprimée en cas d'échec.
+   */
   @Patch(':id')
   @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.modifier')
@@ -204,6 +219,7 @@ export class UtilisateurController {
     };
   }
 
+  /** Remplace les rôles directs de l'utilisateur. */
   @Put(':id/roles')
   @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.roles.gerer')
@@ -216,6 +232,7 @@ export class UtilisateurController {
     return this.utilisateurs.definirRoles(id, donnees.roles);
   }
 
+  /** Remplace les groupes de l'utilisateur. */
   @Put(':id/groupes')
   @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.groupes.gerer')
@@ -228,6 +245,7 @@ export class UtilisateurController {
     return this.utilisateurs.definirGroupes(id, donnees.groupes);
   }
 
+  /** Désactive l'utilisateur, révoque ses sessions et désactive son identité Keycloak. */
   @Post(':id/desactiver')
   @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.supprimer')
@@ -248,6 +266,7 @@ export class UtilisateurController {
     };
   }
 
+  /** Réactive l'utilisateur et son identité Keycloak. */
   @Post(':id/reactiver')
   @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.modifier')
@@ -267,6 +286,11 @@ export class UtilisateurController {
     };
   }
 
+  /**
+   * Diffuse l'image de profil de l'utilisateur.
+   *
+   * @throws NotFoundException si l'utilisateur n'a pas d'image, si son type est invalide ou si le fichier est absent.
+   */
   @Get(':id/profil')
   @RequiertPermissions('utilisateurs.lire')
   @ApiProduces('image/png', 'image/jpeg', 'image/webp')

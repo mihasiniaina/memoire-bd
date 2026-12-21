@@ -42,6 +42,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Gestion de la famille des agents (conjoints et enfants) et de leurs cartes sociales. */
 @Controller('agent-families')
 @RequiertPermissions(PERMISSIONS.famillesAgents.lire)
 export class AgentFamilyController {
@@ -55,6 +56,10 @@ export class AgentFamilyController {
     private readonly getFamilleCardUseCase: GetFamilleCardUseCase,
   ) {}
 
+  /**
+   * Crée un conjoint (personne, membre de famille et bénéficiaire) avec sa carte sociale.
+   * L'image est supprimée si la création échoue.
+   */
   @Post('spouses')
 
   @RequiertPermissions(PERMISSIONS.famillesAgents.creer)
@@ -87,6 +92,7 @@ export class AgentFamilyController {
     }
   }
 
+  /** Modifie l'identité d'un conjoint. */
   @Patch('spouses/:id')
 
   @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
@@ -104,6 +110,7 @@ export class AgentFamilyController {
     });
   }
 
+  /** Remplace la carte sociale d'un conjoint ; la nouvelle image est supprimée en cas d'échec. */
   @Patch('spouses/:id/card')
 
   @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
@@ -128,6 +135,10 @@ export class AgentFamilyController {
     }
   }
 
+  /**
+   * Crée un enfant (personne, membre de famille et bénéficiaire) avec sa carte sociale.
+   * L'image est supprimée si la création échoue.
+   */
   @Post('children')
 
   @RequiertPermissions(PERMISSIONS.famillesAgents.creer)
@@ -160,6 +171,7 @@ export class AgentFamilyController {
     }
   }
 
+  /** Modifie l'identité d'un enfant. */
   @Patch('children/:id')
 
   @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
@@ -177,6 +189,7 @@ export class AgentFamilyController {
     });
   }
 
+  /** Remplace la carte sociale d'un enfant ; la nouvelle image est supprimée en cas d'échec. */
   @Patch('children/:id/card')
 
   @RequiertPermissions(PERMISSIONS.famillesAgents.modifier)
@@ -201,6 +214,7 @@ export class AgentFamilyController {
     }
   }
 
+  /** Liste les membres de la famille d'un agent. */
   @Get('agents/:matricule')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AgentFamilyResponseDto, isArray: true })
@@ -210,6 +224,7 @@ export class AgentFamilyController {
     return this.readFamilleUseCase.findByMatricule(matricule);
   }
 
+  /** Diffuse l'image de la carte sociale d'un membre de la famille. */
   @Get('family-members/:id/card')
   @HttpCode(HttpStatus.OK)
   @ApiProduces('image/png', 'image/jpeg', 'image/webp')

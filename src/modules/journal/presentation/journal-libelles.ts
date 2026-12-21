@@ -45,6 +45,7 @@ export const REFERENCES: Readonly<Record<string, string>> = {
                   FROM utilisateur.utilisateur WHERE id::text = ANY($1)`,
 };
 
+/** Description métier d'une table journalisée. */
 export interface DefinitionTable {
   /** Nom de l'élément au singulier, avec majuscule. */
   libelle: string;
@@ -56,15 +57,19 @@ export interface DefinitionTable {
   clesEtrangeres?: Readonly<Record<string, string>>;
 }
 
+/** Convertit une valeur en texte ; vide si elle est absente. */
 const texte = (valeur: unknown): string =>
   valeur === null || valeur === undefined ? '' : String(valeur);
 
+/** Libellé résolu d'une clé dans une référence, ou `undefined`. */
 const ref = (refs: References, nom: string, cle: unknown): string | undefined =>
   cle === null || cle === undefined ? undefined : refs.get(nom)?.get(String(cle));
 
+/** Nom de la personne portant le même identifiant que la ligne, sinon la valeur par défaut. */
 const personneDe = (ligne: Instantane, refs: References, defaut: string) =>
   ref(refs, 'personne', ligne.id) ?? defaut;
 
+/** Définitions des tables journalisées, indexées par `schema.table`. */
 export const TABLES: Readonly<Record<string, DefinitionTable>> = {
   'identifiant.personnes': {
     libelle: 'Personne',
@@ -245,11 +250,13 @@ export const COLONNES: Readonly<Record<string, string>> = {
   creee_par_id: 'Créée par',
 };
 
+/** Fuseau horaire d'affichage des dates du journal. */
 export const FUSEAU_HORAIRE = 'Indian/Antananarivo';
 
 const DATE_SEULE = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?(Z|\+00:00)?)?$/;
 const DATE_HEURE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
+/** Libellé d'une colonne : celui de `COLONNES`, sinon le nom mis en forme (« date_entree » → « Date entree »). */
 export function libelleColonne(colonne: string): string {
   if (COLONNES[colonne]) return COLONNES[colonne];
   const mots = colonne

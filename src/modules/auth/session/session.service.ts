@@ -24,9 +24,11 @@ import {
 /** Marge avant expiration à partir de laquelle on rafraîchit de façon proactive. */
 const MARGE_RAFRAICHISSEMENT_MS = 60_000;
 
+/** Réponse du point de terminaison de jetons de Keycloak. */
 export type ReponseJetons = TokenEndpointResponse &
   TokenEndpointResponseHelpers;
 
+/** Jetons et durées de vie à stocker dans la session. */
 export interface JetonsSession {
   accessToken: string;
   refreshToken: string;
@@ -35,12 +37,14 @@ export interface JetonsSession {
   refreshExpiresIn?: number;
 }
 
+/** Résultat de la création : cookie opaque, jeton CSRF et identifiant haché. */
 export interface SessionCreee {
   cookie: string;
   csrfToken: string;
   sessionId: string;
 }
 
+/** Jetons déchiffrés nécessaires à la déconnexion. */
 export interface SessionDeconnexion {
   id: string;
   utilisateurId: number;
@@ -48,6 +52,10 @@ export interface SessionDeconnexion {
   idToken?: string;
 }
 
+/**
+ * Sessions BFF côté serveur : jetons Keycloak chiffrés en base, cookie opaque
+ * côté navigateur (stocké haché), expirations d'inactivité et absolue.
+ */
 @Injectable()
 export class SessionService {
   private readonly logger = new Logger(SessionService.name);
@@ -195,6 +203,7 @@ export class SessionService {
     };
   }
 
+  /** Révoque la session si elle ne l'est pas déjà. */
   async revoquerSession(sessionId: string): Promise<void> {
     await this.prisma.session.updateMany({
       where: { id: sessionId, revoqueeLe: null },
@@ -202,6 +211,7 @@ export class SessionService {
     });
   }
 
+  /** Révoque toutes les sessions actives de l'utilisateur. */
   async revoquerToutesSessions(utilisateurId: number): Promise<void> {
     await this.prisma.session.updateMany({
       where: { utilisateurId, revoqueeLe: null },
@@ -244,6 +254,7 @@ export class SessionService {
     };
   }
 
+  /** Retrouve la session par l'empreinte du cookie. */
   private async trouverSession(cookie: string): Promise<SessionModel | null> {
     if (cookie.length === 0) return null;
     return this.prisma.session.findUnique({
@@ -251,6 +262,7 @@ export class SessionService {
     });
   }
 
+  /** Valide la session puis la rafraîchit si le jeton d'accès expire dans moins d'une minute. */
   private async validerEtRafraichir(
     session: SessionModel,
   ): Promise<SessionModel | null> {
@@ -266,6 +278,7 @@ export class SessionService {
     return valide;
   }
 
+  /** Révoque et écarte une session révoquée ou expirée (absolue ou inactivité). */
   private async validerSession(
     session: SessionModel,
   ): Promise<SessionModel | null> {
@@ -334,6 +347,11 @@ export class SessionService {
     return promesse;
   }
 
+  /**
+   * Rafraîchit les jetons auprès de Keycloak et les enregistre. Réutilise la session
+   * si une autre requête vient de la rafraîchir. Une réponse 401 révoque la session ;
+   * une panne de Keycloak (502) est relancée sans révoquer.
+   */
   private async executerRafraichissement(
     session: SessionModel,
   ): Promise<SessionModel | null> {
@@ -406,6 +424,7 @@ export class SessionService {
     }
   }
 
+  /** Charge l'utilisateur et le jeton CSRF ; révoque la session si l'utilisateur est inactif ou absent. */
   private async construireContexte(
     session: SessionModel,
     jeton: JetonAccesVerifie,
@@ -429,6 +448,7 @@ export class SessionService {
     return { sessionId: session.id, utilisateur, csrfToken, jeton };
   }
 
+  /** Repousse l'expiration d'inactivité si elle avance. */
   private async mettreAJourActivite(session: SessionModel): Promise<void> {
     const maintenant = Date.now();
     const nouvelleInactivite = this.calculerInactivite(
@@ -449,6 +469,7 @@ export class SessionService {
     }
   }
 
+  /** Expiration d'inactivité : la plus proche entre le délai d'inactivité, l'expiration absolue et celle du refresh token. */
   private calculerInactivite(
     maintenant: number,
     refreshExpireLe: Date | null,

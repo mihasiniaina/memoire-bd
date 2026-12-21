@@ -42,6 +42,7 @@ export interface ElementArbre {
   libelle: string;
 }
 
+/** Données de création d'une demande de suppression. */
 export interface NouvelleDemande {
   modele: ModeleSuppression;
   identifiant: string;
@@ -60,33 +61,34 @@ interface DelegueSuppression {
   updateMany(args: object): Promise<{ count: number }>;
 }
 
+/** Délégué Prisma d'un modèle, à partir de son nom. */
 const delegue = (client: Client, modele: string): DelegueSuppression =>
   (client as unknown as Record<string, DelegueSuppression>)[modele];
 
+/** Clé `modele:identifiant` d'un élément de l'arbre. */
 const cleElement = (modele: string, identifiant: string) =>
   `${modele}:${identifiant}`;
 
+/** Délais des transactions des demandes, issus de la configuration. */
 const OPTIONS_TRANSACTION = {
   maxWait: env.TRANSACTION_MAX_WAIT,
   timeout: env.TRANSACTION_TIMEOUT,
 };
 
-/**
- * Cycle de vie des demandes de suppression : une demande couvre une racine,
- * ses tables de regroupement et, sur choix, ses filles ; elle est approuvée,
- * rejetée ou annulée en une seule fois pour toutes ses lignes.
- */
+/** Auteur et décideur de la demande, réduits à leur identifiant et leur nom. */
 const INCLURE_ACTEURS = {
   demandeePar: { select: { id: true, nom: true } },
   decideePar: { select: { id: true, nom: true } },
 } as const;
 
+/** Filtre et pagination de la liste des demandes. */
 export interface FiltreDemandes {
   statut?: StatutDemandeSuppression;
   page: number;
   taille: number;
 }
 
+/** Type de notification enregistré pour chaque issue d'une demande. */
 const NOTIFICATION_DE_DECISION: Record<StatutDemandeSuppression, TypeNotification> = {
   [StatutDemandeSuppression.APPROUVEE]: 'SUPPRESSION_APPROUVEE',
   [StatutDemandeSuppression.REJETEE]: 'SUPPRESSION_REJETEE',
@@ -95,6 +97,11 @@ const NOTIFICATION_DE_DECISION: Record<StatutDemandeSuppression, TypeNotificatio
   [StatutDemandeSuppression.EN_ATTENTE]: 'SUPPRESSION_DEMANDEE',
 };
 
+/**
+ * Cycle de vie des demandes de suppression : une demande couvre une racine,
+ * ses tables de regroupement et, sur choix, ses filles ; elle est approuvée,
+ * rejetée ou annulée en une seule fois pour toutes ses lignes.
+ */
 @Injectable()
 export class DemandeSuppressionService {
   private readonly logger = new Logger(DemandeSuppressionService.name);
@@ -108,6 +115,10 @@ export class DemandeSuppressionService {
   /**
    * Traduit l'identifiant connu de l'interface (matricule, code…) en clé de
    * la ligne. Une ligne absente ou supprimée est introuvable.
+   *
+   * @param ressource - Type d'élément visé.
+   * @param identifiant - Identifiant connu de l'interface.
+   * @throws LigneIntrouvableError si la ligne n'existe pas ou est supprimée.
    */
   resoudreRacine(
     ressource: RacineSuppression,
@@ -155,7 +166,11 @@ export class DemandeSuppressionService {
     return { total, page, taille, demandes };
   }
 
-  /** Une demande avec tout son arbre. */
+  /**
+   * Une demande avec tout son arbre.
+   *
+   * @throws DemandeIntrouvableError si la demande n'existe pas.
+   */
   async detail(demandeId: number) {
     const demande = await this.prisma.demandeSuppression.findUnique({
       where: { id: demandeId },
@@ -181,7 +196,16 @@ export class DemandeSuppressionService {
     );
   }
 
-  /** Crée la demande et passe toutes ses lignes en attente de suppression. */
+  /**
+   * Crée la demande et passe toutes ses lignes en attente de suppression, dans une
+   * transaction ; enregistre la notification `SUPPRESSION_DEMANDEE`.
+   *
+   * @param entree - Racine visée, choix des filles, motif et demandeur.
+   * @throws MotifObligatoireError si le motif est vide.
+   * @throws LigneIntrouvableError si la racine n'existe pas ou est supprimée.
+   * @throws DejaEnDemandeError si une ligne de l'arbre est déjà en demande.
+   * @throws FillesActivesError si des filles existent et ne sont pas incluses.
+   */
   async demander(entree: NouvelleDemande) {
     const motif = entree.motif?.trim();
     const avecFilles = entree.avecFilles ?? true;
@@ -263,7 +287,17 @@ export class DemandeSuppressionService {
     }
   }
 
-  /** Supprime toutes les lignes de la demande. Le demandeur ne peut pas approuver. */
+  /**
+   * Supprime toutes les lignes de la demande. Le demandeur ne peut pas approuver.
+   * Détache les références facultatives, puis efface les fichiers liés une fois la
+   * transaction validée.
+   *
+   * @param demandeId - Identifiant de la demande.
+   * @param acteurId - Utilisateur qui décide.
+   * @param commentaire - Commentaire facultatif de la décision.
+   * @throws DecisionInterditeError si l'acteur est le demandeur.
+   * @throws DemandePerimeeError si de nouvelles lignes dépendantes sont apparues.
+   */
   async approuver(demandeId: number, acteurId: number, commentaire?: string) {
     const fichiers: string[] = [];
     const resultat = await this.decider(
@@ -297,7 +331,11 @@ export class DemandeSuppressionService {
     return resultat;
   }
 
-  /** Refuse la demande : toutes ses lignes redeviennent actives. */
+  /**
+   * Refuse la demande : toutes ses lignes redeviennent actives.
+   *
+   * @throws DecisionInterditeError si l'acteur est le demandeur (il doit annuler).
+   */
   rejeter(demandeId: number, acteurId: number, commentaire?: string) {
     return this.decider(demandeId, acteurId, async (client, demande) => {
       if (demande.demandeeParId === acteurId) {
@@ -310,7 +348,11 @@ export class DemandeSuppressionService {
     });
   }
 
-  /** Retire la demande : réservé à son auteur. */
+  /**
+   * Retire la demande : réservé à son auteur. Toutes ses lignes redeviennent actives.
+   *
+   * @throws DecisionInterditeError si l'acteur n'est pas le demandeur.
+   */
   annuler(demandeId: number, acteurId: number) {
     return this.decider(demandeId, acteurId, async (client, demande) => {
       if (demande.demandeeParId !== acteurId) {
@@ -325,6 +367,7 @@ export class DemandeSuppressionService {
 
   // ---------------------------------------------------------------------------
 
+  /** Chemins des fichiers stockés de l'élément, à effacer après l'approbation. */
   private async fichiersDe(
     client: Client,
     element: { modele: string; identifiant: string },
@@ -357,7 +400,13 @@ export class DemandeSuppressionService {
     }
   }
 
-  /** Charge la demande en attente, applique `regle`, puis clôt la demande. */
+  /**
+   * Charge la demande en attente, applique `regle`, puis clôt la demande et
+   * enregistre la notification de la décision, dans une transaction.
+   *
+   * @throws DemandeIntrouvableError si la demande n'existe pas.
+   * @throws DemandeDejaTraiteeError si elle n'est plus en attente.
+   */
   private async decider(
     demandeId: number,
     acteurId: number,
@@ -422,6 +471,7 @@ export class DemandeSuppressionService {
     return resultat;
   }
 
+  /** Remet actives toutes les lignes en attente de la demande. */
   private async reactiver(client: Client, demande: DemandeChargee) {
     for (const element of demande.elements) {
       await this.changerStatut(
@@ -539,6 +589,7 @@ export class DemandeSuppressionService {
     });
   }
 
+  /** Charge une ligne du modèle avec les relations nécessaires à son libellé. */
   private charger(
     client: Client,
     modele: ModeleSuppression,
@@ -550,6 +601,7 @@ export class DemandeSuppressionService {
     });
   }
 
+  /** Identifiant de la demande active qui contient la ligne, ou `null`. */
   private async demandeActiveDe(
     client: Client,
     modele: string,

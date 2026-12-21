@@ -12,6 +12,7 @@ export abstract class DemandeSuppressionError extends SoftDeleteError {
   }
 }
 
+/** La ligne visée n'existe pas ou est déjà supprimée (404). */
 export class LigneIntrouvableError extends DemandeSuppressionError {
   readonly code = 'LIGNE_INTROUVABLE';
   readonly status = 404;
@@ -53,6 +54,7 @@ export class FillesActivesError extends DemandeSuppressionError {
   }
 }
 
+/** La demande de suppression n'existe pas (404). */
 export class DemandeIntrouvableError extends DemandeSuppressionError {
   readonly code = 'DEMANDE_INTROUVABLE';
   readonly status = 404;
@@ -61,6 +63,7 @@ export class DemandeIntrouvableError extends DemandeSuppressionError {
   }
 }
 
+/** La demande n'est plus en attente (409). */
 export class DemandeDejaTraiteeError extends DemandeSuppressionError {
   readonly code = 'DEMANDE_DEJA_TRAITEE';
   readonly status = 409;
@@ -85,6 +88,7 @@ export class DemandePerimeeError extends DemandeSuppressionError {
   }
 }
 
+/** L'utilisateur ne peut pas prendre cette décision sur la demande (403). */
 export class DecisionInterditeError extends DemandeSuppressionError {
   readonly code = 'DECISION_INTERDITE';
   readonly status = 403;
@@ -93,6 +97,7 @@ export class DecisionInterditeError extends DemandeSuppressionError {
   }
 }
 
+/** Le motif de la demande est vide. */
 export class MotifObligatoireError extends DemandeSuppressionError {
   readonly code = 'MOTIF_OBLIGATOIRE';
   readonly status = 400;

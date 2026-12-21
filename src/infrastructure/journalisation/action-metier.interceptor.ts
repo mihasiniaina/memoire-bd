@@ -22,6 +22,7 @@ export class ActionMetierInterceptor implements NestInterceptor {
     private readonly audit: AuditContextService,
   ) {}
 
+  /** Enregistre le libellé métier des requêtes HTTP avant d'exécuter la route. */
   intercept(contexte: ExecutionContext, suivant: CallHandler): Observable<unknown> {
     if (contexte.getType() === 'http') {
       const cibles = [contexte.getHandler(), contexte.getClass()];

@@ -9,19 +9,28 @@ import type {
 } from '../types/agent-category.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 
+/**
+ * Accès aux données de la table `categorie_agent`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadAgentCategory'] })
 export class AgentCategoryRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Convertit une catégorie Prisma vers le contrat de lecture. */
   private toReadAgentCategory(category: CategorieAgent): ReadAgentCategory {
     return { id: category.id, codeCategory: category.codeCategory };
   }
 
+  /** Liste les catégories triées par code. */
   async findAll(tx?: DbClient): Promise<ReadAgentCategory[]> {
     const categories = await this.client(tx).categorieAgent.findMany({
       orderBy: { codeCategory: 'asc' },
@@ -29,6 +38,7 @@ export class AgentCategoryRepository {
     return categories.map((c) => this.toReadAgentCategory(c));
   }
 
+  /** Renvoie la catégorie par identifiant. */
   async findById(id: number, tx?: DbClient): Promise<ReadAgentCategory> {
     const category = await this.client(tx).categorieAgent.findFirstOrThrow({
       where: { id },
@@ -36,6 +46,7 @@ export class AgentCategoryRepository {
     return this.toReadAgentCategory(category);
   }
 
+  /** Crée la catégorie. */
   async create(
     category: CreateAgentCategory,
     tx?: DbClient,
@@ -46,6 +57,7 @@ export class AgentCategoryRepository {
     return this.toReadAgentCategory(created);
   }
 
+  /** Met à jour le code s'il est fourni. */
   async updatePartial(
     id: number,
     category: UpdatePartialAgentCategory,
@@ -58,6 +70,7 @@ export class AgentCategoryRepository {
     return this.toReadAgentCategory(updated);
   }
 
+  /** Renvoie les matricules des agents de la catégorie. */
   async findAgentMatricules(id: number, tx?: DbClient): Promise<number[]> {
     const category = await this.client(tx).categorieAgent.findFirstOrThrow({
       where: { id },

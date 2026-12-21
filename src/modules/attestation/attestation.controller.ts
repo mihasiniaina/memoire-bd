@@ -31,6 +31,7 @@ import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 
+/** Attestations de prise en charge : demande, modification, validation, aperçu et PDF. */
 @Controller('attestations')
 @RequiertPermissions(PERMISSIONS.attestations.lire)
 export class AttestationController {
@@ -43,6 +44,7 @@ export class AttestationController {
     private readonly attestationDownloadUseCase: DownloadAttestationUseCase,
   ) {}
 
+  /** Crée une attestation et génère son PDF. */
   @Post()
   @RequiertPermissions(PERMISSIONS.attestations.creer)
   @Notifier('ATTESTATION_DEMANDEE')
@@ -53,6 +55,7 @@ export class AttestationController {
     await this.attestationSaveUseCase.execute(dto);
   }
 
+  /** Modifie une attestation et régénère son PDF. */
   @Patch(':id')
   @RequiertPermissions(PERMISSIONS.attestations.modifier)
   @Notifier('ATTESTATION_MODIFIEE')
@@ -66,6 +69,7 @@ export class AttestationController {
     await this.attestationUpdateUseCase.execute(id, dto);
   }
 
+  /** Valide une attestation et prévient son demandeur. */
   @Patch(':id/approval')
   @RequiertPermissions(PERMISSIONS.attestations.approuver)
   @Notifier('ATTESTATION_VALIDEE')
@@ -81,6 +85,7 @@ export class AttestationController {
     return this.attestationReviewUseCase.approve(id);
   }
 
+  /** Refuse une attestation et prévient son demandeur. */
   @Patch(':id/rejection')
   @RequiertPermissions(PERMISSIONS.attestations.rejeter)
   @Notifier('ATTESTATION_REFUSEE')
@@ -96,6 +101,7 @@ export class AttestationController {
     return this.attestationReviewUseCase.reject(id);
   }
 
+  /** Liste les attestations, les plus récentes d'abord. */
   @Get('/')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AttestationResponseDto, isArray: true })
@@ -103,6 +109,7 @@ export class AttestationController {
     return await this.attestationReadUseCase.findAll();
   }
 
+  /** Liste les attestations d'un bénéficiaire. */
   @Get('beneficiaries/:idp')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AttestationResponseDto, isArray: true })
@@ -112,6 +119,7 @@ export class AttestationController {
     return await this.attestationReadUseCase.findByBeneficiaryIdp(idp);
   }
 
+  /** Renvoie la première page du PDF de l'attestation en image PNG. */
   @Get(':id/preview')
   @HttpCode(HttpStatus.OK)
   @ApiProduces('image/png')
@@ -129,6 +137,11 @@ export class AttestationController {
     });
   }
 
+  /**
+   * Télécharge le PDF d'une attestation validée, nommé d'après sa référence.
+   *
+   * @throws ConflictException si l'attestation n'est pas validée.
+   */
   @Get(':id/pdf')
   @HttpCode(HttpStatus.OK)
   @ApiProduces('application/pdf')

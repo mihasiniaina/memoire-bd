@@ -12,6 +12,7 @@ type PersonneAgent = Awaited<
   ReturnType<AgentRepository['findAllAgents']>
 >[number];
 
+/** Lecture des agents, enrichis de leur catégorie (agence, direction, retraite). */
 @Injectable()
 export class ReadAgentUseCase {
   constructor(
@@ -19,6 +20,7 @@ export class ReadAgentUseCase {
     private readonly structureRepository: StructureOrganisationnelleRepository,
   ) {}
 
+  /** Exécute la requête puis convertit chaque résultat au format du cas d'usage. */
   private async fetch(
     query: () => Promise<PersonneAgent[]>,
   ): Promise<AgentReadResult[]> {
@@ -26,6 +28,7 @@ export class ReadAgentUseCase {
     return Promise.all(agents.map((a) => this.toUseCaseType(a)));
   }
 
+  /** Aplatit personne et agent, et calcule la catégorie à partir de la structure. */
   private async toUseCaseType({
     agent,
     id: _p,
@@ -45,6 +48,7 @@ export class ReadAgentUseCase {
     };
   }
 
+  /** Catégorie de l'agent : retraite, sinon agence ou direction selon la structure (agence par défaut). */
   private resolveBackOffice(
     agentType: AgentType,
     structure: Awaited<
@@ -59,16 +63,28 @@ export class ReadAgentUseCase {
     return BackOfficeFrontOffice.AGENCE;
   }
 
+  /** Liste tous les agents. */
   findAll(): Promise<AgentReadResult[]> {
     return this.fetch(() => this.agentRepository.findAllAgents());
   }
 
+  /**
+   * Renvoie un agent par son matricule.
+   *
+   * @throws RecordNotFoundError si le matricule n'existe pas.
+   */
   async findByMatricule(matricule: number): Promise<AgentReadResult> {
     const agent =
       await this.agentRepository.findByMatriculeWithPersonne(matricule);
     return this.toUseCaseType(agent);
   }
 
+  /**
+   * Applique le premier filtre renseigné, dans cet ordre : catégorie, code d'agence,
+   * code de direction (avec service facultatif). Sans filtre, renvoie tous les agents.
+   *
+   * @param params - Filtres de recherche.
+   */
   findByFilter(params: FilterOptions): Promise<AgentReadResult[]> {
     const { backOfficeFrontOffice, codeAgence, codeDirection, codeService } =
       params;
@@ -98,12 +114,14 @@ export class ReadAgentUseCase {
     return this.findAll();
   }
 
+  /** Recherche les agents par nom (contient, insensible à la casse). */
   findByLastName(lastName: string): Promise<AgentReadResult[]> {
     return this.fetch(() =>
       this.agentRepository.findByLastNameWithPersonne(lastName),
     );
   }
 
+  /** Recherche les agents par prénom (contient, insensible à la casse). */
   findByFirstName(firstName: string): Promise<AgentReadResult[]> {
     return this.fetch(() =>
       this.agentRepository.findByFirstNameWithPersonne(firstName),

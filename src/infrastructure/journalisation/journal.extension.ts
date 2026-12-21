@@ -52,6 +52,7 @@ export function createJournalExtension<T extends PrismaClient>(
     name: 'journal',
     query: {
       $allModels: {
+        /** Transmet à PostgreSQL le contexte du journal (action, acteur) pour les écritures des modèles audités. */
         async $allOperations({ model, operation, args, query }) {
           if (!ECRITURES.has(operation) || !MODELES_AUDITES.has(model)) {
             return query(args);

@@ -4,6 +4,7 @@ import type { UpdateDirection } from '../types/direction.types.js';
 import type { UpdateDirectionUseCaseInput } from '../types/use-case.structure-orga.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
+/** Modification d'une direction. */
 @Injectable()
 export class UpdateDirectionUseCase {
   constructor(
@@ -11,12 +12,18 @@ export class UpdateDirectionUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Extrait les champs modifiables de la direction. */
   private toUpdateDirection(
     input: UpdateDirectionUseCaseInput,
   ): UpdateDirection {
     return { nom: input.nomDirection };
   }
 
+  /**
+   * Renomme la direction et enregistre la notification `STRUCTURE_MODIFIE`.
+   *
+   * @throws RecordNotFoundError si la direction n'existe pas.
+   */
   async execute(input: UpdateDirectionUseCaseInput): Promise<void> {
     const modification = this.toUpdateDirection(input);
     await this.notifications.executerEtNotifier(

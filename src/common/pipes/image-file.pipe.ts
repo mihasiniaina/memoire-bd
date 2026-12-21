@@ -8,6 +8,7 @@ import {
   STORAGE_SETTINGS,
 } from '../settings/storage.settings.js';
 
+/** Pipe de validation d'une image obligatoire (taille maximale et type MIME autorisé). */
 export const createImageFilePipe = () =>
   new ParseFilePipe({
     fileIsRequired: true,
@@ -17,6 +18,7 @@ export const createImageFilePipe = () =>
     ],
   });
 
+/** Comme {@link createImageFilePipe}, mais l'image est facultative. */
 export const createOptionalImageFilePipe = () =>
   new ParseFilePipe({
     fileIsRequired: false,

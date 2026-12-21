@@ -1,6 +1,7 @@
 import { applyDecorators, SetMetadata } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 
+/** Clé de métadonnée lue par `ActionMetierInterceptor`. */
 export const ACTION_METIER_METADATA = 'journal:actionMetier';
 
 /**

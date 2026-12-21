@@ -15,17 +15,25 @@ export const MOIS_MAXIMUM = 12;
 /** Nombre maximal d'actions dans un export PDF. */
 export const ACTIONS_MAXIMUM_PDF = 2000;
 
+/** Bornes d'une période (début inclus, fin exclue) et son libellé lisible. */
 export interface Periode {
   debut: Date;
   fin: Date;
   lisible: PeriodeLisibleDto;
 }
 
+/** Lecture du journal des actions, regroupé par transaction et traduit en langage métier. */
 @Injectable()
 export class JournalService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Du premier jour de `du` (inclus) au premier jour suivant `au` (exclu). */
+  /**
+   * Du premier jour de `du` (inclus) au premier jour suivant `au` (exclu).
+   *
+   * @param du - Mois de début, au format `AAAA-MM`.
+   * @param au - Mois de fin, au format `AAAA-MM`.
+   * @throws BadRequestException si la fin précède le début ou si la période dépasse 12 mois.
+   */
   periode(du: string, au: string): Periode {
     const [anneeDu, moisDu] = du.split('-').map(Number);
     const [anneeAu, moisAu] = au.split('-').map(Number);
@@ -56,6 +64,15 @@ export class JournalService {
     };
   }
 
+  /**
+   * Renvoie une page d'actions de la période, des plus récentes aux plus anciennes.
+   *
+   * @param du - Mois de début (`AAAA-MM`).
+   * @param au - Mois de fin (`AAAA-MM`).
+   * @param page - Numéro de page, à partir de 1.
+   * @param taille - Nombre d'actions par page.
+   * @throws BadRequestException si la période est invalide.
+   */
   async lister(du: string, au: string, page: number, taille: number): Promise<JournalPageDto> {
     const periode = this.periode(du, au);
     const total = await this.compterActions(periode);
@@ -82,6 +99,7 @@ export class JournalService {
     return { periode: periode.lisible, actions: await this.actions(transactions) };
   }
 
+  /** Compte les transactions distinctes de la période. */
   private async compterActions({ debut, fin }: Periode): Promise<number> {
     const [{ total }] = await this.prisma.$queryRaw<{ total: number }[]>`
       SELECT count(DISTINCT transaction_id)::int AS total
@@ -104,6 +122,7 @@ export class JournalService {
     return groupes.map((g) => g.transactionId);
   }
 
+  /** Charge les lignes des transactions, les remet dans l'ordre des transactions et les regroupe en actions lisibles. */
   private async actions(transactions: bigint[]): Promise<ActionLisibleDto[]> {
     if (transactions.length === 0) return [];
     const lignes = await this.prisma.journalAction.findMany({

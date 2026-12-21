@@ -25,12 +25,14 @@ export interface EntreeJournal {
   utilisateurNom: string;
 }
 
+/** Changement d'un champ, avec ses valeurs avant et après mise en forme. */
 export interface ModificationLisible {
   champ: string;
   avant: string | null;
   apres: string | null;
 }
 
+/** Écriture sur une ligne : opération, élément, désignation et champs modifiés. */
 export interface DetailLisible {
   operation: string;
   element: string;
@@ -38,6 +40,7 @@ export interface DetailLisible {
   modifications: ModificationLisible[];
 }
 
+/** Action métier : date, auteur, libellé et détail des écritures. */
 export interface ActionLisible {
   date: string;
   utilisateur: string;
@@ -45,15 +48,18 @@ export interface ActionLisible {
   details: DetailLisible[];
 }
 
+/** Opérations de suppression dont le changement de statut est déjà exprimé par l'opération. */
 const OPERATIONS_STATUT = new Set<OperationJournal>([
   'DEMANDE_SUPPRESSION',
   'SUPPRESSION_APPROUVEE',
   'SUPPRESSION_REFUSEE',
 ]);
 
+/** Renvoie l'objet des valeurs, ou un objet vide si elles sont absentes. */
 const instantane = (valeur: unknown): Instantane =>
   valeur !== null && typeof valeur === 'object' ? (valeur as Instantane) : {};
 
+/** Clé `schema.table` de l'entrée, utilisée dans `TABLES`. */
 const cleTable = (e: Pick<EntreeJournal, 'schemaCible' | 'tableCible'>) =>
   `${e.schemaCible}.${e.tableCible}`;
 
@@ -84,6 +90,7 @@ export function referencesNecessaires(
   return besoins;
 }
 
+/** Affiche une clé étrangère par son libellé résolu, sinon la valeur mise en forme. */
 function valeurLisible(
   table: string,
   colonne: string,
@@ -102,6 +109,11 @@ function valeurLisible(
 const ORDRE_COLONNES = new Map(Object.keys(COLONNES).map((c, i) => [c, i]));
 const rang = (colonne: string) => ORDRE_COLONNES.get(colonne) ?? Number.MAX_SAFE_INTEGER;
 
+/**
+ * Liste les champs à afficher : tous les champs renseignés pour une création, aucun
+ * pour une suppression physique, sinon les champs modifiés. Les colonnes masquées
+ * sont retirées et l'ordre suit `COLONNES`.
+ */
 function modifications(e: EntreeJournal, refs: References): ModificationLisible[] {
   const table = cleTable(e);
   const ancien = instantane(e.anciennesValeurs);
@@ -126,6 +138,7 @@ function modifications(e: EntreeJournal, refs: References): ModificationLisible[
     }));
 }
 
+/** Traduit une entrée du journal en détail lisible (opération, élément, désignation, modifications). */
 export function detailLisible(e: EntreeJournal, refs: References): DetailLisible {
   const definition = TABLES[cleTable(e)];
   const ligne = {
@@ -140,6 +153,7 @@ export function detailLisible(e: EntreeJournal, refs: References): DetailLisible
   };
 }
 
+/** Formate une date courte en français, dans le fuseau d'Antananarivo. */
 export const formaterDate = (date: Date): string =>
   date.toLocaleString('fr-FR', {
     timeZone: FUSEAU_HORAIRE,

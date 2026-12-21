@@ -32,12 +32,14 @@ import {
 import { GroupesService } from './groupes.service.js';
 import { Notifier } from '../../notification/notifier.decorator.js';
 
+/** Administration des groupes métier, de leurs rôles et de leurs membres. */
 @ApiTags('Sécurité - Groupes')
 @Controller('groupes')
 @UseGuards(CsrfGuard)
 export class GroupesController {
   constructor(private readonly groupes: GroupesService) {}
 
+  /** Liste les groupes par type puis par code. */
   @Get()
   @RequiertPermissions('groupes.lire')
   @ApiOperation({ summary: 'Lister les groupes métier' })
@@ -46,6 +48,7 @@ export class GroupesController {
     return this.groupes.lister();
   }
 
+  /** Renvoie un groupe avec ses rôles et ses membres. */
   @Get(':id')
   @RequiertPermissions('groupes.lire')
   @ApiOperation({ summary: 'Consulter un groupe, ses rôles et ses membres' })
@@ -56,6 +59,7 @@ export class GroupesController {
     return this.groupes.obtenir(id);
   }
 
+  /** Crée un groupe métier. */
   @Post()
   @Notifier('GROUPE_CREE')
   @RequiertPermissions('groupes.creer')
@@ -65,6 +69,7 @@ export class GroupesController {
     return this.groupes.creer(donnees);
   }
 
+  /** Modifie le nom, la description, le type ou l'état actif d'un groupe. */
   @Patch(':id')
   @Notifier('GROUPE_MODIFIE')
   @RequiertPermissions('groupes.modifier')
@@ -77,6 +82,7 @@ export class GroupesController {
     return this.groupes.modifier(id, donnees);
   }
 
+  /** Remplace l'ensemble des rôles portés par un groupe. */
   @Put(':id/roles')
   @Notifier('GROUPE_MODIFIE')
   @RequiertPermissions('groupes.roles.gerer')
@@ -89,6 +95,7 @@ export class GroupesController {
     return this.groupes.definirRoles(id, donnees);
   }
 
+  /** Remplace l'ensemble des membres d'un groupe. */
   @Put(':id/membres')
   @Notifier('GROUPE_MODIFIE')
   @RequiertPermissions('groupes.membres.gerer')
@@ -101,6 +108,7 @@ export class GroupesController {
     return this.groupes.definirMembres(id, donnees);
   }
 
+  /** Supprime un groupe qui ne contient plus de membres. */
   @Delete(':id')
   @Notifier('GROUPE_SUPPRIME')
   @RequiertPermissions('groupes.supprimer')

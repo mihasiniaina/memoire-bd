@@ -3,6 +3,7 @@ import { ProviderRepository } from '../repositories/provider.repository.js';
 import type { CreateProvider, ReadProvider } from '../types/provider.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'un prestataire. */
 @Injectable()
 export class SaveProviderUseCase {
   constructor(
@@ -10,6 +11,12 @@ export class SaveProviderUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Crée le prestataire et enregistre la notification `PRESTATAIRE_CREE`.
+   *
+   * @param input - Données du prestataire.
+   * @param conventionPath - Chemin du PDF de convention déjà enregistré.
+   */
   async execute(
     input: Omit<CreateProvider, 'conventionPath'>,
     conventionPath: string,

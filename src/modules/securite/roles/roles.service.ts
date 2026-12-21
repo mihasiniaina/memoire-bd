@@ -40,6 +40,7 @@ const ROLE_INCLUDE = {
 
 type RoleAvecDetails = Prisma.RoleGetPayload<{ include: typeof ROLE_INCLUDE }>;
 
+/** Gestion des rôles métier ; chaque écriture enregistre une notification. */
 @Injectable()
 export class RolesService {
   constructor(
@@ -47,6 +48,7 @@ export class RolesService {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Liste les rôles, rôles système en premier puis par code. */
   async lister(): Promise<RoleResponseDto[]> {
     const roles = await this.prisma.role.findMany({
       include: ROLE_INCLUDE,
@@ -55,6 +57,11 @@ export class RolesService {
     return roles.map((role) => this.versReponse(role));
   }
 
+  /**
+   * Renvoie un rôle avec ses permissions et ses compteurs d'attribution.
+   *
+   * @throws NotFoundException si le rôle n'existe pas.
+   */
   async obtenir(id: number): Promise<RoleResponseDto> {
     const role = await this.prisma.role.findUnique({
       where: { id },
@@ -66,6 +73,12 @@ export class RolesService {
     return this.versReponse(role);
   }
 
+  /**
+   * Crée un rôle et enregistre la notification `ROLE_CREE`.
+   *
+   * @param donnees - Code, nom et description.
+   * @throws ConflictException si le code existe déjà.
+   */
   async creer(donnees: CreerRoleDto): Promise<RoleResponseDto> {
     try {
       const role = await this.notifications.executerEtNotifier(
@@ -95,6 +108,15 @@ export class RolesService {
     }
   }
 
+  /**
+   * Modifie un rôle et enregistre la notification `ROLE_MODIFIE` avec les champs fournis.
+   *
+   * @param id - Identifiant du rôle.
+   * @param donnees - Champs à modifier (au moins un).
+   * @throws BadRequestException si aucun champ n'est fourni.
+   * @throws NotFoundException si le rôle n'existe pas.
+   * @throws ForbiddenException pour une tentative de désactivation d'un rôle système.
+   */
   async modifier(
     id: number,
     donnees: ModifierRoleDto,
@@ -141,6 +163,16 @@ export class RolesService {
     return await this.obtenir(role.id);
   }
 
+  /**
+   * Remplace toutes les permissions du rôle dans une transaction et enregistre
+   * la notification `ROLE_MODIFIE`.
+   *
+   * @param id - Identifiant du rôle.
+   * @param donnees - Codes des permissions à attribuer.
+   * @throws NotFoundException si le rôle n'existe pas.
+   * @throws ForbiddenException si le rôle est un rôle système.
+   * @throws BadRequestException si un code de permission est inconnu.
+   */
   async definirPermissions(
     id: number,
     donnees: DefinirPermissionsRoleDto,
@@ -197,6 +229,13 @@ export class RolesService {
     return await this.obtenir(id);
   }
 
+  /**
+   * Supprime un rôle et enregistre la notification `ROLE_SUPPRIME`.
+   *
+   * @throws NotFoundException si le rôle n'existe pas.
+   * @throws ForbiddenException si le rôle est un rôle système.
+   * @throws ConflictException s'il est encore attribué à des utilisateurs ou à des groupes.
+   */
   async supprimer(id: number): Promise<void> {
     const role = await this.prisma.role.findUnique({
       where: { id },
@@ -227,6 +266,7 @@ export class RolesService {
     );
   }
 
+  /** Convertit un rôle chargé avec ses détails en DTO de réponse. */
   private versReponse(role: RoleAvecDetails): RoleResponseDto {
     return {
       id: role.id,
@@ -243,6 +283,7 @@ export class RolesService {
     };
   }
 
+  /** Indique si l'erreur est une erreur Prisma connue portant ce code. */
   private estErreurPrisma(erreur: unknown, code: string): boolean {
     return (
       erreur instanceof Prisma.PrismaClientKnownRequestError &&

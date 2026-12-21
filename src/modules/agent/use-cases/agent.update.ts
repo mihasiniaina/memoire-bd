@@ -13,6 +13,7 @@ import type { UpdatePartialPersonne } from '../../personne/personne.types.js';
 import { FileStorageService } from '../../../infrastructure/storage/file-storage.service.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
+/** Modification d'un agent et de sa carte professionnelle. */
 @Injectable()
 export class UpdateAgentUseCase {
   constructor(
@@ -23,6 +24,7 @@ export class UpdateAgentUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /** Sépare l'entrée en champs de personne et d'agent ; le type d'agent n'est calculé que si la catégorie est fournie. */
   private splitPartialInput(input: AgentUpdatePartial): {
     personne: UpdatePartialPersonne;
     agent: UpdatePartialAgent;
@@ -54,6 +56,13 @@ export class UpdateAgentUseCase {
     return { personne, agent };
   }
 
+  /**
+   * Modifie l'agent et sa personne dans une transaction, puis enregistre la
+   * notification `AGENT_MODIFIE` avec les champs fournis.
+   *
+   * @param input - Matricule et champs à modifier.
+   * @throws RecordNotFoundError si l'agent ou la personne n'existe pas.
+   */
   async updatePartial(input: AgentUpdatePartial): Promise<void> {
     const { personne, agent } = this.splitPartialInput(input);
 
@@ -85,6 +94,13 @@ export class UpdateAgentUseCase {
     this.notifications.publier();
   }
 
+  /**
+   * Enregistre le nouveau chemin de la carte et la notification `AGENT_MODIFIE`,
+   * puis supprime l'ancienne image du disque.
+   *
+   * @param input - Matricule et chemin de la nouvelle carte.
+   * @throws RecordNotFoundError si l'agent n'existe pas.
+   */
   async updateProfessionalCard(input: AgentUpdateProfCard): Promise<void> {
     const oldPath = await this.prisma.$transaction(async (tx) => {
       const existingAgent = await this.agentRepository.findByMatricule(

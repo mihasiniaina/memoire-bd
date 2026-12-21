@@ -27,6 +27,7 @@ const STATUTS_RENVOYABLES: readonly StatutInvitation[] = [
   StatutInvitation.ECHEC,
 ];
 
+/** Données nécessaires à la création d'une invitation. */
 export interface ParametresInvitation {
   utilisateurId: number;
   email: string;
@@ -34,11 +35,13 @@ export interface ParametresInvitation {
   creeeParId?: number;
 }
 
+/** Filtres de la liste des invitations. */
 export interface FiltresInvitations {
   statut?: StatutInvitation;
   email?: string;
 }
 
+/** Gestion des invitations : trace locale et envoi de l'e-mail d'actions par Keycloak. */
 @Injectable()
 export class InvitationsService {
   constructor(
@@ -68,6 +71,12 @@ export class InvitationsService {
     return this.tenterEnvoi(invitation);
   }
 
+  /**
+   * Liste les invitations, les plus récentes d'abord. Marque d'abord comme expirées
+   * celles dont la date est dépassée.
+   *
+   * @param filtres - Statut exact et recherche partielle sur l'e-mail (insensible à la casse).
+   */
   async lister(filtres: FiltresInvitations = {}): Promise<InvitationResponseDto[]> {
     await this.marquerExpirees();
     const invitations = await this.prisma.invitation.findMany({
@@ -83,6 +92,16 @@ export class InvitationsService {
     return invitations.map((invitation) => this.versReponse(invitation));
   }
 
+  /**
+   * Remet l'invitation en attente avec une nouvelle expiration, puis renvoie l'e-mail.
+   * Enregistre la notification `INVITATION_RENVOYEE`.
+   *
+   * @param id - Identifiant de l'invitation.
+   * @returns L'invitation après la tentative d'envoi.
+   * @throws NotFoundException si l'invitation n'existe pas.
+   * @throws ConflictException si elle est acceptée ou dans un état non renvoyable.
+   * @throws BadGatewayException si Keycloak n'a pas pu envoyer l'e-mail.
+   */
   async renvoyer(id: number): Promise<InvitationResponseDto> {
     const invitation = await this.prisma.invitation.findUnique({
       where: { id },
@@ -120,6 +139,13 @@ export class InvitationsService {
     return this.versReponse(resultat);
   }
 
+  /**
+   * Annule une invitation et enregistre la notification `INVITATION_ANNULEE`.
+   *
+   * @param id - Identifiant de l'invitation.
+   * @throws NotFoundException si l'invitation n'existe pas.
+   * @throws ConflictException si elle est déjà acceptée.
+   */
   async annuler(id: number): Promise<InvitationResponseDto> {
     const invitation = await this.prisma.invitation.findUnique({
       where: { id },
@@ -158,6 +184,10 @@ export class InvitationsService {
     });
   }
 
+  /**
+   * Demande à Keycloak d'envoyer l'e-mail d'actions et enregistre le résultat
+   * (`ENVOYEE` ou `ECHEC` avec le message d'erreur) ; ne lève jamais.
+   */
   private async tenterEnvoi(
     invitation: InvitationModel,
   ): Promise<InvitationModel> {
@@ -201,6 +231,7 @@ export class InvitationsService {
     }
   }
 
+  /** Passe en `EXPIREE` les invitations en attente ou envoyées dont la date est dépassée. */
   private async marquerExpirees(): Promise<void> {
     await this.prisma.invitation.updateMany({
       where: {
@@ -211,12 +242,14 @@ export class InvitationsService {
     });
   }
 
+  /** Date d'expiration d'une invitation envoyée maintenant. */
   private prochaineExpiration(): Date {
     return new Date(
       Date.now() + env.KEYCLOAK_INVITATION_TTL_SECONDS * 1000,
     );
   }
 
+  /** Convertit une invitation en DTO de réponse. */
   versReponse(invitation: InvitationModel): InvitationResponseDto {
     return {
       id: invitation.id,

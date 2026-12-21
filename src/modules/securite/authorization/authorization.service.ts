@@ -50,6 +50,7 @@ const UTILISATEUR_AUTHENTIFIE_SELECT = {
   },
 } as const;
 
+/** Calcule les permissions effectives des utilisateurs à partir de leurs rôles et groupes. */
 @Injectable()
 export class AuthorizationService {
   constructor(private readonly prisma: PrismaService) {}

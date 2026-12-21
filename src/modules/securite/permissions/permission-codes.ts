@@ -15,6 +15,7 @@ const crud = <M extends string>(module: M) =>
     supprimer: `${module}.supprimer`,
   }) as const;
 
+/** Codes de permission regroupés par module. */
 export const PERMISSIONS = {
   // Entités métier
   agents: crud('agents'),

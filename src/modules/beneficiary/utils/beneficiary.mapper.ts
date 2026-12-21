@@ -3,7 +3,7 @@ import { Sexe } from '../../personne/personne.types.js';
 import { CodeFamille } from '../types/idp.types.js';
 import type { ReadBeneficiary } from '../types/beneficiary.types.js';
 
-/** Relations required to build the beneficiary read contract. */
+/** Relations nécessaires pour construire le contrat de lecture d'un bénéficiaire. */
 export const BENEFICIARY_INCLUDE = {
   personne: {
     include: {
@@ -15,11 +15,12 @@ export const BENEFICIARY_INCLUDE = {
   },
 } satisfies Prisma.BeneficiaireInclude;
 
+/** Bénéficiaire chargé avec {@link BENEFICIARY_INCLUDE}. */
 export type BeneficiaryWithRelations = Prisma.BeneficiaireGetPayload<{
   include: typeof BENEFICIARY_INCLUDE;
 }>;
 
-/** Identifies the family category from the person's only populated relation. */
+/** Déduit la catégorie familiale de la seule relation renseignée de la personne (agent, conjoint ou enfant). */
 function resolveCodeFamille(
   personne: BeneficiaryWithRelations['personne'],
 ): CodeFamille {
@@ -29,7 +30,7 @@ function resolveCodeFamille(
   throw new Error(`Person ${personne.id} is not an agent, spouse, or child`);
 }
 
-/** Finds the agent linked to the beneficiary directly or through their family. */
+/** Renvoie le matricule de l'agent lié au bénéficiaire, directement ou par sa famille. */
 function resolveMatricule(
   personne: BeneficiaryWithRelations['personne'],
 ): number {
@@ -41,7 +42,11 @@ function resolveMatricule(
   return matricule;
 }
 
-/** Builds the read contract from the beneficiary and its relations. */
+/**
+ * Construit le contrat de lecture à partir du bénéficiaire et de ses relations.
+ *
+ * @throws Error si la personne n'est ni agent, ni conjoint, ni enfant, ou n'est liée à aucun agent.
+ */
 export function toReadBeneficiary(
   beneficiary: BeneficiaryWithRelations,
 ): ReadBeneficiary {

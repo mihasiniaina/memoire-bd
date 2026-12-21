@@ -14,6 +14,12 @@ type DirectionWithServices = Prisma.DirectionGetPayload<{
   include: { services: true };
 }>;
 
+/**
+ * Accès aux données de la table `direction`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors({
   exclude: ['toReadDirection', 'toReadDirectionWithServices'],
@@ -21,10 +27,12 @@ type DirectionWithServices = Prisma.DirectionGetPayload<{
 export class DirectionRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Convertit une direction Prisma vers le contrat de lecture. */
   private toReadDirection(direction: Direction): ReadDirection {
     return {
       codeDirection: direction.codeDirection,
@@ -32,6 +40,7 @@ export class DirectionRepository {
     };
   }
 
+  /** Convertit une direction et ses services vers le contrat de lecture. */
   private toReadDirectionWithServices(
     direction: DirectionWithServices,
   ): ReadDirectionWithServices {
@@ -45,6 +54,7 @@ export class DirectionRepository {
     };
   }
 
+  /** Liste les directions triées par nom. */
   async findAll(tx?: DbClient): Promise<ReadDirection[]> {
     const directions = await this.client(tx).direction.findMany({
       orderBy: { nom: 'asc' },
@@ -52,6 +62,7 @@ export class DirectionRepository {
     return directions.map((direction) => this.toReadDirection(direction));
   }
 
+  /** Renvoie la direction par code. */
   async findById(codeDirection: string, tx?: DbClient): Promise<ReadDirection> {
     const direction = await this.client(tx).direction.findFirstOrThrow({
       where: { codeDirection },
@@ -59,6 +70,7 @@ export class DirectionRepository {
     return this.toReadDirection(direction);
   }
 
+  /** Renvoie la direction par code avec ses services triés par nom. */
   async findByIdWithServices(
     codeDirection: string,
     tx?: DbClient,
@@ -70,6 +82,7 @@ export class DirectionRepository {
     return this.toReadDirectionWithServices(direction);
   }
 
+  /** Liste les directions triées par nom avec leurs services triés par nom. */
   async findAllWithServices(
     tx?: DbClient,
   ): Promise<ReadDirectionWithServices[]> {
@@ -82,6 +95,7 @@ export class DirectionRepository {
     );
   }
 
+  /** Crée la direction. */
   async create(
     direction: CreateDirection,
     tx?: DbClient,
@@ -92,6 +106,7 @@ export class DirectionRepository {
     return this.toReadDirection(created);
   }
 
+  /** Met à jour la direction. */
   async update(
     codeDirection: string,
     direction: UpdateDirection,
@@ -104,6 +119,7 @@ export class DirectionRepository {
     return this.toReadDirection(updated);
   }
 
+  /** Supprime la direction. */
   async delete(codeDirection: string, tx?: DbClient): Promise<void> {
     await this.client(tx).direction.delete({ where: { codeDirection } });
   }

@@ -12,6 +12,7 @@ import { AuditContextService } from './audit-context.service.js';
 export class AuditActorMiddleware implements NestMiddleware {
   constructor(private readonly audit: AuditContextService) {}
 
+  /** Enregistre l'acteur de la requête s'il est authentifié, puis passe au middleware suivant. */
   use(requete: RequeteAuthentifiee, _reponse: Response, suivant: NextFunction) {
     const utilisateurId = requete.auth?.utilisateur.id;
     if (utilisateurId !== undefined) {

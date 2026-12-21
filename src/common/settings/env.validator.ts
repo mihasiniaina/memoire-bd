@@ -21,7 +21,7 @@ const DEFAULT_MAX_IMAGE_SIZE = 2 * 1024 * 1024;
 
 const SAFE_DIR_NAME = /^[A-Za-z0-9_-]+$/;
 
-/** Restricts configurable storage subdirectories to safe single path segments. */
+/** Limite les sous-dossiers de stockage configurables à un seul segment de chemin sûr. */
 const dirName = makeValidator<string>((input) => {
   if (!SAFE_DIR_NAME.test(input)) {
     throw new InvalidDirNameError(input);
@@ -29,7 +29,7 @@ const dirName = makeValidator<string>((input) => {
   return input;
 });
 
-/** Requires a base64url secret that decodes to exactly 32 bytes. */
+/** Exige un secret base64url qui se décode en exactement 32 octets. */
 const cle32Octets = makeValidator<string>((input) => {
   let decoded: Buffer;
   try {
@@ -102,7 +102,7 @@ const validators = {
   NOTIFICATION_RETENTION_NON_LUES_JOURS: num({ default: 45 }),
 };
 
-/** Converts envalid failures to application-specific startup errors. */
+/** Convertit les erreurs envalid en erreurs de démarrage propres à l'application. */
 const toError = (key: string, err: unknown): Error => {
   if (err instanceof EnvMissingError) return new EnvMissingKeyError(key);
   if (err instanceof InvalidDirNameError) {
@@ -123,7 +123,7 @@ const toError = (key: string, err: unknown): Error => {
 };
 
 const cleaned = cleanEnv(process.env, validators, {
-  /** Aggregates invalid variables into one explicit startup failure. */
+  /** Regroupe les variables invalides en une seule erreur de démarrage explicite. */
   reporter: ({ errors }) => {
     const list = Object.entries(errors).map(([key, err]) => toError(key, err));
     if (list.length === 0) return;
@@ -142,6 +142,7 @@ const DATABASE_URL =
   `postgresql://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}` +
   `@${DB_HOST}:${DB_PORT}/${DB_NAME}`;
 
+/** Retire les « / » finaux d'une URL. */
 const withoutTrailingSlash = (value: string): string => value.replace(/\/+$/, '');
 
 const KEYCLOAK_ISSUER =
@@ -170,6 +171,7 @@ if (cleaned.NODE_ENV === 'production') {
   }
 }
 
+/** Configuration validée et figée, enrichie des URL dérivées (base, Keycloak, callbacks). */
 export const env = Object.freeze({
   ...cleaned,
   DATABASE_URL,

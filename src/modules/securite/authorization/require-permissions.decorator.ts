@@ -1,5 +1,6 @@
 import { SetMetadata } from '@nestjs/common';
 
+/** Clé de métadonnée lue par `PermissionsGuard`. */
 export const PERMISSIONS_METADATA = 'securite:permissions';
 
 /**

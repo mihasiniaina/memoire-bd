@@ -2,10 +2,11 @@
 /* Base class                                                                 */
 /* ========================================================================== */
 
+/** Base des erreurs de base de données traduites depuis Prisma ; `cause` conserve l'erreur d'origine. */
 export abstract class DatabaseError extends Error {
   constructor(message: string, cause?: unknown) {
     super(message, { cause });
-    // The subclass name (e.g. "UniqueConstraintError") is used in logs and responses.
+    // Le nom de la sous-classe (ex. « UniqueConstraintError ») sert dans les logs et les réponses.
     this.name = this.constructor.name;
   }
 }
@@ -15,30 +16,31 @@ export abstract class DatabaseError extends Error {
 /*    Never expose technical details to clients; only log them.               */
 /* ========================================================================== */
 
+/** Erreurs de connexion ou d'infrastructure (5xx) : détails jamais exposés au client. */
 export abstract class DatabaseConnectionError extends DatabaseError {}
 
-/** Database unreachable or connection closed. Prisma: P1001, P1017. */
+/** Base injoignable ou connexion fermée. Prisma : P1001, P1017. */
 export class DatabaseUnavailableError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
     super('Database unavailable', cause);
   }
 }
 
-/** Connection or operation timed out. Prisma: P1002, P1008. */
+/** Délai dépassé pour la connexion ou l'opération. Prisma : P1002, P1008. */
 export class DatabaseTimeoutError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
     super('Database connection or operation timed out', cause);
   }
 }
 
-/** Connection pool exhausted. Prisma: P2024. */
+/** Pool de connexions épuisé. Prisma : P2024. */
 export class ConnectionPoolExhaustedError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
     super('Too many concurrent database connections', cause);
   }
 }
 
-/** Database credentials rejected. Prisma: P1000, SQLSTATE 28P01. */
+/** Identifiants de la base refusés. Prisma : P1000, SQLSTATE 28P01. */
 export class DatabaseAuthenticationError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
     super('Database authentication failed', cause);
@@ -49,9 +51,10 @@ export class DatabaseAuthenticationError extends DatabaseConnectionError {
 /* 2. Transaction errors                                                      */
 /* ========================================================================== */
 
+/** Erreurs liées aux transactions (HTTP 409). */
 export abstract class TransactionError extends DatabaseError {}
 
-/** Interactive transaction exceeded its time limit or expired. Prisma: P2028. */
+/** Transaction interactive expirée ou ayant dépassé son délai. Prisma : P2028. */
 export class TransactionTimeoutError extends TransactionError {
   constructor(cause?: unknown) {
     super('The transaction has expired', cause);
@@ -59,9 +62,9 @@ export class TransactionTimeoutError extends TransactionError {
 }
 
 /**
- * Write conflict, deadlock, or serialization failure.
- * Prisma: P2034, SQLSTATE 40001 / 40P01.
- * The operation can usually be retried.
+ * Conflit d'écriture, interblocage ou échec de sérialisation.
+ * Prisma : P2034, SQLSTATE 40001 / 40P01.
+ * L'opération peut généralement être relancée.
  */
 export class TransactionConflictError extends TransactionError {
   constructor(cause?: unknown) {
@@ -73,6 +76,7 @@ export class TransactionConflictError extends TransactionError {
 /* 3. Database constraint errors (primary key, unique, foreign key, NOT NULL) */
 /* ========================================================================== */
 
+/** Violation d'une contrainte de la base (clé primaire, unicité, clé étrangère, NOT NULL, CHECK). */
 export abstract class ConstraintError extends DatabaseError {
   constructor(
     public readonly entity: string,
@@ -84,9 +88,9 @@ export abstract class ConstraintError extends DatabaseError {
 }
 
 /**
- * Duplicate primary key or unique constraint
+ * Doublon sur une clé primaire ou une contrainte d'unicité
  * (matricule, numConjoint, numEnfant, codeCategory...).
- * Prisma: P2002, SQLSTATE 23505.
+ * Prisma : P2002, SQLSTATE 23505.
  */
 export class UniqueConstraintError extends ConstraintError {
   constructor(
@@ -105,9 +109,9 @@ export class UniqueConstraintError extends ConstraintError {
 }
 
 /**
- * Invalid foreign key (missing reference) or a record that is still referenced
- * (deleting a Personne still linked to an Agent, missing structureID, etc.).
- * Prisma: P2003, SQLSTATE 23503.
+ * Clé étrangère invalide (référence absente) ou enregistrement encore référencé
+ * (suppression d'une Personne liée à un Agent, structureID inexistant, etc.).
+ * Prisma : P2003, SQLSTATE 23503.
  */
 export class ForeignKeyError extends ConstraintError {
   constructor(
@@ -125,7 +129,7 @@ export class ForeignKeyError extends ConstraintError {
   }
 }
 
-/** Required field is missing (NULL value). Prisma: P2011, SQLSTATE 23502. */
+/** Champ obligatoire manquant (valeur NULL). Prisma : P2011, SQLSTATE 23502. */
 export class NotNullConstraintError extends ConstraintError {
   constructor(
     entity: string,
@@ -149,9 +153,9 @@ export class NotNullConstraintError extends ConstraintError {
 /* ========================================================================== */
 
 /**
- * CHECK constraint violation. SQLSTATE 23514 (Prisma: P2004 or unknown error).
- * - constraintName: SQL constraint name (e.g. "chk_agent_date_entree")
- * - userMessage: associated readable message, if one exists in the message map
+ * Violation d'une contrainte CHECK. SQLSTATE 23514 (Prisma : P2004 ou erreur inconnue).
+ * - constraintName : nom SQL de la contrainte (ex. « chk_agent_date_entree »)
+ * - userMessage : message lisible associé, s'il existe dans CHECK_CONSTRAINT_MESSAGES
  */
 export class CheckConstraintError extends ConstraintError {
   constructor(
@@ -173,6 +177,7 @@ export class CheckConstraintError extends ConstraintError {
 /*    Often indicates missing validation in the DTOs.                          */
 /* ========================================================================== */
 
+/** Valeur de colonne invalide ; signale souvent une validation manquante dans les DTO (HTTP 400). */
 export abstract class FieldError extends DatabaseError {
   constructor(
     public readonly entity: string,
@@ -184,7 +189,7 @@ export abstract class FieldError extends DatabaseError {
   }
 }
 
-/** Value exceeds the column length (e.g. varchar(50)). Prisma: P2000, SQLSTATE 22001. */
+/** Valeur plus longue que la colonne (ex. varchar(50)). Prisma : P2000, SQLSTATE 22001. */
 export class ValueTooLongError extends FieldError {
   constructor(entity: string, field?: string, cause?: unknown) {
     super(
@@ -198,7 +203,7 @@ export class ValueTooLongError extends FieldError {
   }
 }
 
-/** Numeric or date value out of range (e.g. integer too large). Prisma: P2020, SQLSTATE 22003. */
+/** Valeur numérique ou date hors plage (ex. entier trop grand). Prisma : P2020, SQLSTATE 22003. */
 export class ValueOutOfRangeError extends FieldError {
   constructor(entity: string, field?: string, cause?: unknown) {
     super(
@@ -213,8 +218,8 @@ export class ValueOutOfRangeError extends FieldError {
 }
 
 /**
- * Malformed value: wrong type, invalid date, or unknown enum value.
- * Prisma: P2023, SQLSTATE 22P02 / 22007 / 22008.
+ * Valeur mal formée : mauvais type, date invalide ou valeur d'enum inconnue.
+ * Prisma : P2023, SQLSTATE 22P02 / 22007 / 22008.
  */
 export class InvalidValueFormatError extends FieldError {
   constructor(entity: string, field?: string, cause?: unknown) {
@@ -233,6 +238,7 @@ export class InvalidValueFormatError extends FieldError {
 /* 6. Record errors                                                           */
 /* ========================================================================== */
 
+/** Enregistrement introuvable ou relation impossible (HTTP 404). */
 export abstract class RecordError extends DatabaseError {
   constructor(
     public readonly entity: string,
@@ -243,21 +249,21 @@ export abstract class RecordError extends DatabaseError {
   }
 }
 
-/** Record not found during update / delete / findUniqueOrThrow. Prisma: P2025. */
+/** Enregistrement introuvable lors d'un update, delete ou findUniqueOrThrow. Prisma : P2025. */
 export class RecordNotFoundError extends RecordError {
   constructor(entity: string, cause?: unknown) {
     super(entity, `${entity} not found`, cause);
   }
 }
 
-/** Required related record not found (e.g. `connect` to a missing ID). Prisma: P2018. */
+/** Enregistrement lié introuvable (ex. `connect` vers un ID inexistant). Prisma : P2018. */
 export class RelatedRecordNotFoundError extends RecordError {
   constructor(entity: string, cause?: unknown) {
     super(entity, `Related record not found (${entity})`, cause);
   }
 }
 
-/** The update would violate a required relation between two models. Prisma: P2014. */
+/** La modification violerait une relation obligatoire entre deux modèles. Prisma : P2014. */
 export class RequiredRelationViolationError extends RecordError {
   constructor(entity: string, cause?: unknown) {
     super(
@@ -272,11 +278,12 @@ export class RequiredRelationViolationError extends RecordError {
 /* 7. Schema errors (deployment issue, not a data issue)                       */
 /* ========================================================================== */
 
+/** Problème de déploiement (schéma), pas de données : détails jamais exposés au client. */
 export abstract class DatabaseSchemaError extends DatabaseError {}
 
 /**
- * Missing table or column: migration not applied or Prisma client out of sync.
- * Prisma: P2021, P2022, SQLSTATE 42P01 / 42703.
+ * Table ou colonne absente : migration non appliquée ou client Prisma désynchronisé.
+ * Prisma : P2021, P2022, SQLSTATE 42P01 / 42703.
  */
 export class SchemaMismatchError extends DatabaseSchemaError {
   constructor(cause?: unknown) {
@@ -288,7 +295,7 @@ export class SchemaMismatchError extends DatabaseSchemaError {
 /* 8. Unrecognized error                                                      */
 /* ========================================================================== */
 
-/** Database error the translator cannot classify. Log it; never expose details to clients. */
+/** Erreur de base que le traducteur ne sait pas classer : la journaliser, ne jamais en exposer les détails. */
 export class UnknownDatabaseError extends DatabaseError {
   constructor(cause?: unknown) {
     super('Unexpected database error', cause);

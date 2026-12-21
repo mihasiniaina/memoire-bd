@@ -10,6 +10,7 @@ export type CibleNotification =
   | { categorie: typeof CategorieNotification.PERMISSION; permission: string }
   | { categorie: typeof CategorieNotification.CIBLEE };
 
+/** Définition d'un type de notification dans le registre. */
 export interface DefinitionNotification {
   action: ActionNotification;
   /** Importance affichée par le frontend (couleur, étiquette). */
@@ -35,6 +36,7 @@ export const PERMISSIONS_NOTIFICATION = {
   securite: 'notifications.securite',
 } as const;
 
+/** Cible les utilisateurs qui détiennent la permission d'abonnement. */
 const parPermission = (permission: string): CibleNotification => ({
   categorie: CategorieNotification.PERMISSION,
   permission,
@@ -217,6 +219,7 @@ export const REGISTRE_NOTIFICATIONS = {
 
 export type TypeNotification = keyof typeof REGISTRE_NOTIFICATIONS;
 
+/** Renvoie la définition d'un type de notification, ou `undefined` s'il est inconnu. */
 export function definitionDe(type: string): DefinitionNotification | undefined {
   return (REGISTRE_NOTIFICATIONS as Record<string, DefinitionNotification>)[type];
 }

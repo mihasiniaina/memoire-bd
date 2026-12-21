@@ -21,15 +21,23 @@ const AVEC_PERSONNE = {
   createdByUser: { select: { nom: true } },
 } as const;
 
+/**
+ * Accès aux données de la table `agent`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors()
 export class AgentRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Liste les agents filtrés avec leur personne et l'auteur de la création, triés par nom puis prénom. */
   private async findManyWithPersonne(
     where: Prisma.AgentWhereInput,
     tx?: DbClient,
@@ -42,11 +50,13 @@ export class AgentRepository {
     return agents.map(mapAgentWithPersonneToRead);
   }
 
+  /** Liste tous les agents, sans leur personne ni tri. */
   async findAll(tx?: DbClient): Promise<ReadAgent[]> {
     const agents = await this.client(tx).agent.findMany();
     return agents.map(mapAgentToRead);
   }
 
+  /** Renvoie l'agent par son identifiant (celui de sa personne). */
   async findById(id: number, tx?: DbClient): Promise<ReadAgent> {
     const agent = await this.client(tx).agent.findFirstOrThrow({
       where: { id },
@@ -54,6 +64,7 @@ export class AgentRepository {
     return mapAgentToRead(agent);
   }
 
+  /** Agents dont le nom contient la valeur (insensible à la casse) ; liste vide si la valeur est vide. */
   async findByLastNameWithPersonne(
     lastName: string,
     tx?: DbClient,
@@ -67,6 +78,7 @@ export class AgentRepository {
     );
   }
 
+  /** Agents dont le prénom contient la valeur (insensible à la casse) ; liste vide si la valeur est vide. */
   async findByFirstNameWithPersonne(
     firstName: string,
     tx?: DbClient,
@@ -80,6 +92,7 @@ export class AgentRepository {
     );
   }
 
+  /** Renvoie l'agent et sa personne par identifiant. */
   async findByIdWithPersonne(
     id: number,
     tx?: DbClient,
@@ -91,6 +104,7 @@ export class AgentRepository {
     return mapAgentWithPersonneToRead(agent);
   }
 
+  /** Renvoie l'agent par son matricule. */
   async findByMatricule(matricule: number, tx?: DbClient): Promise<ReadAgent> {
     const agent = await this.client(tx).agent.findFirstOrThrow({
       where: { matricule },
@@ -98,6 +112,7 @@ export class AgentRepository {
     return mapAgentToRead(agent);
   }
 
+  /** Renvoie l'agent et sa personne par matricule. */
   async findByMatriculeWithPersonne(
     matricule: number,
     tx?: DbClient,
@@ -109,14 +124,17 @@ export class AgentRepository {
     return mapAgentWithPersonneToRead(agent);
   }
 
+  /** Liste tous les agents avec leur personne. */
   async findAllAgents(tx?: DbClient): Promise<ReadPersonneAgent[]> {
     return this.findManyWithPersonne({}, tx);
   }
 
+  /** Liste les agents retraités avec leur personne. */
   async findAllRetiredAgents(tx?: DbClient): Promise<ReadPersonneAgent[]> {
     return this.findManyWithPersonne({ agentType: 'AGENT_RETRAITE' }, tx);
   }
 
+  /** Liste les agents rattachés à une structure de type agence. */
   async findAllAgencyAgents(tx?: DbClient): Promise<ReadPersonneAgent[]> {
     return this.findManyWithPersonne(
       {
@@ -128,6 +146,7 @@ export class AgentRepository {
     );
   }
 
+  /** Liste les agents rattachés à une structure de type direction. */
   async findAllDirectionAgents(tx?: DbClient): Promise<ReadPersonneAgent[]> {
     return this.findManyWithPersonne(
       {
@@ -139,6 +158,7 @@ export class AgentRepository {
     );
   }
 
+  /** Liste les agents de l'agence donnée. */
   async findAgentsByAgencyCode(
     codeAgence: string,
     tx?: DbClient,
@@ -154,6 +174,7 @@ export class AgentRepository {
     );
   }
 
+  /** Liste les agents de la direction donnée, filtrés par service si fourni. */
   async findAgentsWithPersonneByDirection(
     directionID: string,
     serviceID?: string | null,
@@ -171,6 +192,7 @@ export class AgentRepository {
     );
   }
 
+  /** Renvoie le chemin de la carte professionnelle de l'agent. */
   async findAgentCard(agentMatricule: number, tx?: DbClient): Promise<string> {
     const agent = await this.client(tx).agent.findFirstOrThrow({
       where: {
@@ -180,11 +202,13 @@ export class AgentRepository {
     return agent.carteProfessionnellePath;
   }
 
+  /** Crée l'agent ; son `id` est celui de la personne déjà créée. */
   async create(agent: CreateAgent, tx?: DbClient): Promise<ReadAgent> {
     const created = await this.client(tx).agent.create({ data: agent });
     return mapAgentToRead(created);
   }
 
+  /** Met à jour les champs fournis (les valeurs null ou undefined sont ignorées). */
   async updatePartial(
     id: number,
     agent: UpdatePartialAgent,
@@ -210,6 +234,7 @@ export class AgentRepository {
     return mapAgentToRead(updated);
   }
 
+  /** Passe l'agent en retraite et efface sa structure, son service et sa fonction. */
   async retireAgent(id: number, tx?: DbClient): Promise<ReadAgent> {
     const updated = await this.client(tx).agent.update({
       where: { id },
@@ -223,6 +248,7 @@ export class AgentRepository {
     return mapAgentToRead(updated);
   }
 
+  /** Remplace le chemin de la carte professionnelle. */
   async updateProfCard(
     id: number,
     newCardPath: string,
@@ -235,6 +261,11 @@ export class AgentRepository {
     return mapAgentToRead(updated);
   }
 
+  /**
+   * Rattache à la structure tous les agents du service.
+   *
+   * @returns Le nombre d'agents mis à jour.
+   */
   async updateStructureByService(
     serviceID: string,
     structureID: string,
@@ -247,6 +278,7 @@ export class AgentRepository {
     return result.count;
   }
 
+  /** Supprime l'agent. */
   async delete(id: number, tx?: DbClient): Promise<void> {
     await this.client(tx).agent.delete({ where: { id } });
   }

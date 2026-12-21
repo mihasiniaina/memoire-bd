@@ -7,6 +7,7 @@ import type { CreateEnfant } from '../types/enfant.types.js';
 import type { CreateBeneficiary } from '../../beneficiary/types/beneficiary.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Création d'un enfant d'agent. */
 @Injectable()
 export class SaveEnfantUseCase {
   constructor(
@@ -17,6 +18,13 @@ export class SaveEnfantUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Crée la personne, l'enfant et son bénéficiaire (famille `ENFANT`) dans une
+   * transaction, puis enregistre la notification `FAMILLE_AGENT_CREE`.
+   *
+   * @param input - Identité, matricule de l'agent et chemin de la carte sociale.
+   * @returns L'identifiant de la personne créée.
+   */
   async execute(input: CreateEnfant): Promise<number> {
     const { personne, agentMatricule, carteSocialePath } = input;
 

@@ -18,6 +18,7 @@ import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { env } from '../../../common/settings/env.validator.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
+/** Modification d'une attestation et régénération de son PDF. */
 @Injectable()
 export class UpdateAttestationUseCase {
   constructor(
@@ -32,6 +33,17 @@ export class UpdateAttestationUseCase {
     private readonly notifications: NotificationService,
   ) {}
 
+  /**
+   * Met à jour l'attestation et enregistre la notification `ATTESTATION_MODIFIEE` dans
+   * une transaction, puis génère le nouveau PDF et enregistre son chemin. L'ancien
+   * PDF est supprimé après succès ; le nouveau l'est si l'enregistrement échoue.
+   * La référence garde l'année d'origine.
+   *
+   * @param attestationId - Identifiant de l'attestation.
+   * @param dto - Champs à modifier.
+   * @throws RecordNotFoundError si l'attestation ou une donnée liée n'existe pas.
+   * @throws UnprocessableEntityException si l'agent actif n'a pas de fonction ou de structure.
+   */
   async execute(
     attestationId: number,
     dto: UpdateAttestationUseCaseType,
@@ -116,14 +128,14 @@ export class UpdateAttestationUseCase {
             nomAgence: null,
           };
         } else {
-          // Avoid deleting the old PDF if a new one cannot be generated.
+          // On évite de supprimer l'ancien PDF si le nouveau ne peut pas être généré.
           throw new UnprocessableEntityException(
             'Cannot generate the attestation: the active agent has no job function or organizational structure.',
           );
         }
 
         const attestationData: AttestationData = {
-          // Keep the creation year so the reference remains stable.
+          // On garde l'année de création pour que la référence reste stable.
           reference: `${oldAttestation.datePEC.getFullYear()} - ${attestationId}`,
           image:
             beneficiary.carteProfessionnellePath ??
@@ -132,7 +144,7 @@ export class UpdateAttestationUseCase {
           famille,
           agent: agentData,
           idp: beneficiary.idp,
-          // The PEC date remains unchanged when updating other fields.
+          // La date de prise en charge reste inchangée quand d'autres champs sont modifiés.
           datePEC: updated.datePEC,
         };
 

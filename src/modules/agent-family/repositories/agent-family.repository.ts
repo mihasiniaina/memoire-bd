@@ -16,15 +16,23 @@ type ReadAgentFamilyRecord = Prisma.FamilleAgentGetPayload<{
   include: typeof FAMILLE_AGENT_INCLUDE;
 }>;
 
+/**
+ * Accès aux données de la table `famille_agent`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadAgentFamily'] })
 export class FamilleAgentRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Aplatit un membre de famille, sa personne et son numéro de conjoint ou d'enfant. */
   private toReadAgentFamily(
     agentFamily: ReadAgentFamilyRecord,
   ): ReadAgentFamily {
@@ -42,6 +50,7 @@ export class FamilleAgentRepository {
     return family;
   }
 
+  /** Liste les membres de la famille de l'agent avec leur personne. */
   async findByAgentMatricule(
     agentMatricule: number,
     tx?: DbClient,
@@ -55,6 +64,7 @@ export class FamilleAgentRepository {
     });
   }
 
+  /** Renvoie le chemin de la carte sociale du membre. */
   async findCardById(id: number, tx?: DbClient): Promise<string> {
     const AgentFamily = await this.client(tx).familleAgent.findFirstOrThrow({
       where: {

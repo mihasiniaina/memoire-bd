@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { env } from '../../../common/settings/env.validator.js';
 
+/** Utilisateur tel que renvoyé par l'API Admin de Keycloak. */
 export interface KeycloakUtilisateur {
   id: string;
   username: string;
@@ -11,6 +12,7 @@ export interface KeycloakUtilisateur {
   emailVerified: boolean;
 }
 
+/** Échec d'un appel à l'API Admin de Keycloak, avec le statut HTTP reçu. */
 export class KeycloakAdminError extends Error {
   constructor(
     message: string,
@@ -27,6 +29,7 @@ interface JetonAdmin {
   expireLe: number;
 }
 
+/** Données de création d'un utilisateur Keycloak. */
 export interface CreationUtilisateurKeycloak {
   email: string;
   nom: string;
@@ -34,11 +37,13 @@ export interface CreationUtilisateurKeycloak {
   emailVerifie?: boolean;
 }
 
+/** Client de l'API Admin REST de Keycloak (compte de service du realm). */
 @Injectable()
 export class KeycloakAdminService {
   private readonly logger = new Logger(KeycloakAdminService.name);
   private jeton?: JetonAdmin;
 
+  /** URL de base de l'API Admin du realm. */
   private get baseUrl(): string {
     return `${env.KEYCLOAK_URL.replace(/\/+$/, '')}/admin/realms/${env.KEYCLOAK_REALM}`;
   }
@@ -137,6 +142,7 @@ export class KeycloakAdminService {
     return (texte.length === 0 ? undefined : JSON.parse(texte)) as T;
   }
 
+  /** Recherche un utilisateur Keycloak par e-mail exact (insensible à la casse) ; `null` si absent. */
   async rechercherParEmail(
     email: string,
   ): Promise<KeycloakUtilisateur | null> {
@@ -152,6 +158,7 @@ export class KeycloakAdminService {
     );
   }
 
+  /** Renvoie l'utilisateur Keycloak, ou `null` s'il n'existe pas (404). */
   async obtenirParId(id: string): Promise<KeycloakUtilisateur | null> {
     try {
       return await this.requete<KeycloakUtilisateur>(
@@ -219,6 +226,15 @@ export class KeycloakAdminService {
     return { utilisateur: cree, cree: true };
   }
 
+  /**
+   * Envoie l'e-mail Keycloak demandant d'exécuter des actions (mot de passe, vérification…).
+   *
+   * @param utilisateurId - Identifiant Keycloak.
+   * @param actions - Actions requises.
+   * @param clientId - Client vers lequel rediriger après les actions.
+   * @param redirectUri - Adresse de retour.
+   * @param dureeSecondes - Durée de validité du lien.
+   */
   async envoyerEmailActions(
     utilisateurId: string,
     actions: readonly string[],
@@ -240,6 +256,7 @@ export class KeycloakAdminService {
     );
   }
 
+  /** Met à jour partiellement un utilisateur Keycloak. */
   async mettreAJourUtilisateur(
     utilisateurId: string,
     donnees: Partial<
@@ -255,6 +272,7 @@ export class KeycloakAdminService {
     });
   }
 
+  /** Définit un mot de passe définitif (non temporaire). */
   async definirMotDePasse(
     utilisateurId: string,
     motDePasse: string,
@@ -272,14 +290,17 @@ export class KeycloakAdminService {
     );
   }
 
+  /** Désactive le compte Keycloak. */
   async desactiverUtilisateur(utilisateurId: string): Promise<void> {
     await this.mettreAJourUtilisateur(utilisateurId, { enabled: false });
   }
 
+  /** Réactive le compte Keycloak. */
   async activerUtilisateur(utilisateurId: string): Promise<void> {
     await this.mettreAJourUtilisateur(utilisateurId, { enabled: true });
   }
 
+  /** Ferme toutes les sessions Keycloak de l'utilisateur. */
   async fermerSessions(utilisateurId: string): Promise<void> {
     await this.requete<void>(
       `/users/${encodeURIComponent(utilisateurId)}/logout`,
@@ -287,6 +308,7 @@ export class KeycloakAdminService {
     );
   }
 
+  /** Supprime définitivement l'utilisateur Keycloak. */
   async supprimerUtilisateur(utilisateurId: string): Promise<void> {
     await this.requete<void>(`/users/${encodeURIComponent(utilisateurId)}`, {
       method: 'DELETE',

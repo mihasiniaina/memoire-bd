@@ -1,5 +1,6 @@
 import { SetMetadata } from '@nestjs/common';
 
+/** Clé de métadonnée lue par `SessionAuthGuard`. */
 export const ROUTE_PUBLIQUE = 'auth:routePublique';
 
 /**

@@ -1,6 +1,7 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { env } from '../../../common/settings/env.validator.js';
 
+/** Nom du cookie qui porte la transaction OIDC chiffrée pendant la connexion. */
 export const COOKIE_TRANSACTION_CONNEXION = 'cem_connexion';
 const DUREE_TRANSACTION_MS = 10 * 60 * 1000;
 
@@ -27,6 +28,7 @@ export function lireCookie(
   return undefined;
 }
 
+/** Options du cookie de session : httpOnly, SameSite=Lax, durée de vie absolue de la session. */
 export function optionsCookieSession(): CookieOptions {
   return {
     httpOnly: true,
@@ -37,6 +39,7 @@ export function optionsCookieSession(): CookieOptions {
   };
 }
 
+/** Options du cookie de transaction : limité à `/auth` et valable 10 minutes. */
 export function optionsCookieTransaction(): CookieOptions {
   return {
     httpOnly: true,
@@ -47,6 +50,7 @@ export function optionsCookieTransaction(): CookieOptions {
   };
 }
 
+/** Pose le cookie de session opaque sur la réponse. */
 export function ecrireCookieSession(
   reponse: Response,
   valeur: string,
@@ -54,6 +58,7 @@ export function ecrireCookieSession(
   reponse.cookie(env.SESSION_COOKIE_NAME, valeur, optionsCookieSession());
 }
 
+/** Efface le cookie de session. */
 export function effacerCookieSession(reponse: Response): void {
   reponse.clearCookie(env.SESSION_COOKIE_NAME, {
     httpOnly: true,
@@ -63,6 +68,7 @@ export function effacerCookieSession(reponse: Response): void {
   });
 }
 
+/** Efface le cookie de transaction de connexion. */
 export function effacerCookieTransaction(reponse: Response): void {
   reponse.clearCookie(COOKIE_TRANSACTION_CONNEXION, {
     httpOnly: true,

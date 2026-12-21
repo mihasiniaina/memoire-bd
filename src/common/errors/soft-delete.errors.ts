@@ -1,3 +1,4 @@
+/** Base des erreurs de suppression logique ; `code` est stable et exposé à l'API. */
 export abstract class SoftDeleteError extends Error {
   abstract readonly code: string;
 
@@ -10,6 +11,7 @@ export abstract class SoftDeleteError extends Error {
   }
 }
 
+/** L'entité est supprimée : aucune opération n'est permise (HTTP 410). */
 export class EntityDeletedError extends SoftDeleteError {
   readonly code = 'ENTITY_DELETED';
 
@@ -21,6 +23,7 @@ export class EntityDeletedError extends SoftDeleteError {
   }
 }
 
+/** La suppression physique est interdite : passer par la suppression logique puis sa validation. */
 export class HardDeleteForbiddenError extends SoftDeleteError {
   readonly code = 'HARD_DELETE_FORBIDDEN';
 
@@ -32,6 +35,7 @@ export class HardDeleteForbiddenError extends SoftDeleteError {
   }
 }
 
+/** Le statut de suppression ne se modifie que via les demandes de suppression. */
 export class DeletionValidationRequiredError extends SoftDeleteError {
   readonly code = 'DELETION_VALIDATION_REQUIRED';
 
@@ -43,6 +47,7 @@ export class DeletionValidationRequiredError extends SoftDeleteError {
   }
 }
 
+/** Aucune demande de suppression en attente pour cette entité. */
 export class DeletionNotPendingError extends SoftDeleteError {
   readonly code = 'DELETION_NOT_PENDING';
 
@@ -51,7 +56,7 @@ export class DeletionNotPendingError extends SoftDeleteError {
   }
 }
 
-/** The row is part of a pending deletion request: hidden and read-only. */
+/** L'élément fait partie d'une demande de suppression en attente : masqué et en lecture seule. */
 export class EntityPendingDeletionError extends SoftDeleteError {
   readonly code = 'EN_DEMANDE_SUPPRESSION';
   readonly status = 409;
@@ -68,7 +73,7 @@ export class EntityPendingDeletionError extends SoftDeleteError {
   }
 }
 
-/** A row cannot be attached to a parent pending deletion or deleted. */
+/** Impossible de rattacher un élément à un parent supprimé ou en attente de suppression. */
 export class ParentUnavailableError extends SoftDeleteError {
   readonly code = 'PARENT_INDISPONIBLE';
   readonly status = 409;

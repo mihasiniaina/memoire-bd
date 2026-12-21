@@ -9,15 +9,23 @@ import type {
 } from '../types/service.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 
+/**
+ * Accès aux données de la table `service`. Le paramètre `tx` optionnel permet
+ * d'exécuter chaque méthode dans une transaction en cours. Les erreurs Prisma
+ * sont traduites par `@HandlePrismaErrors` (ex. `RecordNotFoundError` pour
+ * les méthodes `findFirstOrThrow` et `update`).
+ */
 @Injectable()
 @HandlePrismaErrors({ exclude: ['toReadService'] })
 export class ServiceRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Client de la transaction si fourni, sinon le client Prisma. */
   private client(tx?: DbClient): DbClient {
     return tx ?? this.prisma;
   }
 
+  /** Convertit un service Prisma vers le contrat de lecture. */
   private toReadService(service: Service): ReadService {
     return {
       codeService: service.codeService,
@@ -26,6 +34,7 @@ export class ServiceRepository {
     };
   }
 
+  /** Liste les services triés par direction puis par nom. */
   async findAll(tx?: DbClient): Promise<ReadService[]> {
     const services = await this.client(tx).service.findMany({
       orderBy: [{ codeDirection: 'asc' }, { nom: 'asc' }],
@@ -33,6 +42,7 @@ export class ServiceRepository {
     return services.map((service) => this.toReadService(service));
   }
 
+  /** Liste les services de la direction, triés par nom. */
   async findByCodeDirection(
     codeDirection: string,
     tx?: DbClient,
@@ -44,6 +54,7 @@ export class ServiceRepository {
     return services.map((service) => this.toReadService(service));
   }
 
+  /** Renvoie le service par code, ou `null` s'il n'existe pas. */
   async findById(
     codeService: string,
     tx?: DbClient,
@@ -54,11 +65,13 @@ export class ServiceRepository {
     return service ? this.toReadService(service) : null;
   }
 
+  /** Crée le service. */
   async create(service: CreateService, tx?: DbClient): Promise<ReadService> {
     const created = await this.client(tx).service.create({ data: service });
     return this.toReadService(created);
   }
 
+  /** Met à jour le nom ou la direction du service. */
   async update(
     codeService: string,
     service: UpdateService,
@@ -71,6 +84,7 @@ export class ServiceRepository {
     return this.toReadService(updated);
   }
 
+  /** Supprime le service. */
   async delete(codeService: string, tx?: DbClient): Promise<void> {
     await this.client(tx).service.delete({ where: { codeService } });
   }

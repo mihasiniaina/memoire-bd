@@ -6,6 +6,7 @@ import { SoftDeleteExceptionFilter } from './common/filters/soft-delete-exceptio
 import { ValidationPipe } from '@nestjs/common';
 import { env } from './common/settings/env.validator.js';
 
+/** Démarre l'API : filtres d'exceptions et validation globaux, puis écoute HTTP. */
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();

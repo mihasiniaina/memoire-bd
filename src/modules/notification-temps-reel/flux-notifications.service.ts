@@ -17,6 +17,7 @@ export const INTERVALLE_PING_MS = 25_000;
 export const INTERVALLE_VERIFICATION_SESSION_MS = 60_000;
 const IDS_MEMORISES = 500;
 
+/** Paramètres d'ouverture d'un flux SSE. */
 export interface OuvertureFlux {
   utilisateurId: number;
   sessionId: string;
@@ -39,6 +40,11 @@ export class FluxNotificationsService {
     private readonly diffuseur: DiffuseurService,
   ) {}
 
+  /**
+   * Ouvre le flux SSE de l'utilisateur ; le désabonnement est fait à la fermeture.
+   *
+   * @param ouverture - Utilisateur, session à surveiller et dernier identifiant reçu.
+   */
   ouvrir({ utilisateurId, sessionId, dernierId }: OuvertureFlux): Observable<MessageEvent> {
     return new Observable<MessageEvent>((abonne) => {
       const envoyes = new Set<string>();

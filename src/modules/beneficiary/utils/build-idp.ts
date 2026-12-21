@@ -1,5 +1,6 @@
 import { CodeFamille, SUFFIXE_CODE } from '../types/idp.types.js';
 
+/** Lève une erreur si la valeur n'est pas un entier positif ou nul. */
 function assertEntierPositif(value: number, label: string): void {
   if (!Number.isInteger(value) || value < 0) {
     throw new Error(
@@ -8,11 +9,13 @@ function assertEntierPositif(value: number, label: string): void {
   }
 }
 
+/** Formate le matricule sur au moins 3 chiffres. */
 function formatMatricule(matricule: number): string {
   assertEntierPositif(matricule, 'employee ID');
   return String(matricule).padStart(3, '0');
 }
 
+/** Formate le numéro de conjoint ou d'enfant sur 2 chiffres (0 à 99). */
 function formatNumero(numero: number): string {
   assertEntierPositif(numero, 'number');
   if (numero > 99) {
@@ -21,6 +24,16 @@ function formatNumero(numero: number): string {
   return String(numero).padStart(2, '0');
 }
 
+/**
+ * Construit l'IDP d'un bénéficiaire : matricule sur 3 chiffres, suffixe de la
+ * catégorie familiale, puis numéro sur 2 chiffres (`01` pour l'agent).
+ *
+ * @param matricule - Matricule de l'agent.
+ * @param codeFamille - Catégorie : agent, conjoint ou enfant.
+ * @param numEnfant - Numéro de l'enfant, obligatoire pour un enfant.
+ * @param numConjoint - Numéro du conjoint, obligatoire pour un conjoint.
+ * @throws Error si un numéro requis manque ou si une valeur est hors limites.
+ */
 export function buildCodeFamille(
   matricule: number,
   codeFamille: CodeFamille,

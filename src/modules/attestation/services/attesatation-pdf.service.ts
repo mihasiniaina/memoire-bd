@@ -30,6 +30,10 @@ const MIME_BY_EXT: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
+/**
+ * Génère les PDF d'attestation : gabarit Handlebars rendu en HTML, puis converti
+ * en PDF par un navigateur Puppeteer partagé (fermé à l'arrêt du module).
+ */
 @Injectable()
 export class AttestationPdfService implements OnModuleDestroy {
   private readonly logger = new Logger(AttestationPdfService.name);
@@ -43,14 +47,17 @@ export class AttestationPdfService implements OnModuleDestroy {
     this.registerHelpers();
   }
 
+  /** Ferme le navigateur Puppeteer à l'arrêt du module. */
   async onModuleDestroy(): Promise<void> {
     await this.browser?.close().catch(() => undefined);
     this.browser = null;
   }
 
   /**
-   * Generates the PDF, then delegates storage to FileStorageService.
-   * @returns Relative path from STORAGE_ROOT, to be stored in the database.
+   * Génère le PDF puis délègue son enregistrement à FileStorageService.
+   *
+   * @param data - Données de l'attestation.
+   * @returns Le chemin relatif à STORAGE_ROOT, à enregistrer en base.
    */
   async generateAndSave(data: AttestationData): Promise<string> {
     const buffer = await this.generateBuffer(data);
@@ -60,21 +67,25 @@ export class AttestationPdfService implements OnModuleDestroy {
     );
   }
 
+  /** Génère le PDF de l'attestation en mémoire. */
   async generateBuffer(data: AttestationData): Promise<Buffer> {
     const html = await this.renderHtml(data);
     return this.htmlToPdf(html);
   }
 
+  /** Convertit la première page d'un PDF en image PNG (échelle 2). */
   async renderFirstPageAsPng(pdf: Buffer): Promise<Buffer> {
     const document = await pdfToImg(pdf, { scale: 2 });
     const page = await document.getPage(1);
     return Buffer.from(page);
   }
 
+  /** Supprime un PDF d'attestation du disque. */
   async delete(relativePath: string): Promise<void> {
     await this.fileStorage.deletePdf(relativePath);
   }
 
+  /** Déclare les helpers Handlebars du gabarit : `eq`, `trim` et `civilite`. */
   private registerHelpers(): void {
     this.hbs.registerHelper('eq', (a: unknown, b: unknown) => a === b);
     this.hbs.registerHelper(
@@ -88,6 +99,7 @@ export class AttestationPdfService implements OnModuleDestroy {
     });
   }
 
+  /** Compile le gabarit principal et ses partiels au premier appel, puis le garde en cache. */
   private async getTemplate(): Promise<Handlebars.TemplateDelegate> {
     if (this.template) return this.template;
 
@@ -107,6 +119,7 @@ export class AttestationPdfService implements OnModuleDestroy {
     return this.template;
   }
 
+  /** Produit le HTML de l'attestation avec le logo, l'image de la carte et la date en français. */
   private async renderHtml(data: AttestationData): Promise<string> {
     const template = await this.getTemplate();
 
@@ -122,6 +135,7 @@ export class AttestationPdfService implements OnModuleDestroy {
     });
   }
 
+  /** Charge le logo CEM en data URI au premier appel, puis le garde en cache. */
   private async getLogo(): Promise<string> {
     if (this.logoDataUri) return this.logoDataUri;
     const buffer = await readFile(
@@ -131,6 +145,10 @@ export class AttestationPdfService implements OnModuleDestroy {
     return this.logoDataUri;
   }
 
+  /**
+   * Convertit une image du stockage en data URI. Renvoie `null` si le chemin sort de
+   * STORAGE_ROOT, si l'extension n'est pas une image ou si le fichier est absent.
+   */
   private async toDataUri(
     relativePath?: string | null,
   ): Promise<string | null> {
@@ -158,6 +176,7 @@ export class AttestationPdfService implements OnModuleDestroy {
     }
   }
 
+  /** Renvoie le navigateur Puppeteer, relancé s'il n'est plus connecté. */
   private async getBrowser(): Promise<Browser> {
     if (this.browser?.connected) return this.browser;
 
@@ -172,6 +191,7 @@ export class AttestationPdfService implements OnModuleDestroy {
     return this.browser;
   }
 
+  /** Imprime le HTML en PDF A4 sans marges, après chargement des polices ; la page est toujours fermée. */
   private async htmlToPdf(html: string): Promise<Buffer> {
     const browser = await this.getBrowser();
     const page = await browser.newPage();

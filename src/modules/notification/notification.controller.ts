@@ -35,6 +35,7 @@ import { SansNotification } from './notifier.decorator.js';
 export class NotificationController {
   constructor(private readonly lecture: NotificationLectureService) {}
 
+  /** Liste les notifications de l'utilisateur, par page à curseur. */
   @Get()
   @ApiOperation({ summary: 'Lister mes notifications (pagination par curseur)' })
   @ApiOkResponse({ type: PageNotificationsDto })
@@ -45,6 +46,7 @@ export class NotificationController {
     return this.lecture.lister(auth.utilisateur.id, query);
   }
 
+  /** Renvoie le nombre de notifications non lues de l'utilisateur. */
   @Get('compteur')
   @ApiOperation({ summary: 'Compter mes notifications non lues' })
   @ApiOkResponse({ type: CompteurNotificationsDto })
@@ -52,6 +54,7 @@ export class NotificationController {
     return { nonLues: await this.lecture.compterNonLues(auth.utilisateur.id) };
   }
 
+  /** Marque lues les notifications non cliquables affichées à l'ouverture du panneau. */
   @Patch('lues-a-l-ouverture')
   @SansNotification()
   @ApiOperation({
@@ -67,6 +70,11 @@ export class NotificationController {
     };
   }
 
+  /**
+   * Marque une notification comme lue après un clic.
+   *
+   * @throws NotFoundException si la notification est absente ou destinée à un autre utilisateur.
+   */
   @Patch(':id/lue')
   @SansNotification()
   @HttpCode(HttpStatus.NO_CONTENT)

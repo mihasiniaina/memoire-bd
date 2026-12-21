@@ -1,3 +1,4 @@
+/** Échec de validation des variables d'environnement au démarrage ; regroupe les erreurs détaillées. */
 export class EnvValidationError extends Error {
   public readonly errors: readonly Error[];
 
@@ -9,6 +10,7 @@ export class EnvValidationError extends Error {
   }
 }
 
+/** Variable d'environnement obligatoire absente. */
 export class EnvMissingKeyError extends EnvValidationError {
   public readonly key: string;
 
@@ -19,6 +21,7 @@ export class EnvMissingKeyError extends EnvValidationError {
   }
 }
 
+/** Variable d'environnement présente mais invalide. */
 export class EnvInvalidKeyError extends EnvValidationError {
   public readonly key: string;
 
@@ -29,6 +32,7 @@ export class EnvInvalidKeyError extends EnvValidationError {
   }
 }
 
+/** Nom de dossier de stockage invalide (un seul niveau, lettres, chiffres, « _ » et « - »). */
 export class InvalidDirNameError extends EnvValidationError {
   public readonly value: string;
 

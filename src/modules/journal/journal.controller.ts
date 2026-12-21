@@ -20,6 +20,7 @@ import {
 import { JournalService } from './journal.service.js';
 import { JournalPdfService } from './services/journal-pdf.service.js';
 
+/** Consultation et export du journal des actions ; exige `journal.lire`. */
 @ApiTags('Journal des actions')
 @Controller('journal')
 @RequiertPermissions('journal.lire')
@@ -29,6 +30,7 @@ export class JournalController {
     private readonly pdf: JournalPdfService,
   ) {}
 
+  /** Renvoie une page du journal entre deux mois inclus, une action métier par transaction. */
   @Get()
   @ApiOperation({
     summary: 'Consulter le journal des actions entre deux mois (inclus)',
@@ -38,6 +40,7 @@ export class JournalController {
     return this.journal.lister(query.du, query.au, query.page, query.taille);
   }
 
+  /** Exporte en PDF toutes les actions entre deux mois inclus. */
   @Get('pdf')
   @ApiOperation({
     summary: 'Exporter en PDF le journal des actions entre deux mois (inclus)',

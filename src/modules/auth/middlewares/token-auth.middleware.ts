@@ -18,6 +18,14 @@ import { SessionService } from '../session/session.service.js';
 export class TokenAuthMiddleware implements NestMiddleware {
   constructor(private readonly sessions: SessionService) {}
 
+  /**
+   * Renseigne `req.auth` à partir du cookie de session ; efface le cookie si la
+   * session n'est plus valide.
+   *
+   * @param requete - Requête entrante.
+   * @param reponse - Réponse, pour effacer un cookie de session invalide.
+   * @param suivant - Middleware suivant ; reçoit l'erreur si Keycloak est indisponible.
+   */
   async use(
     requete: RequeteAuthentifiee,
     reponse: Response,

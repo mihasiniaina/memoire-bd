@@ -5,6 +5,7 @@ import type { MessageNotification } from '../notification/notification-relais.se
 /** Notification telle que poussée au navigateur : sans la liste des destinataires. */
 export type NotificationPoussee = Omit<MessageNotification, 'destinataires'>;
 
+/** Retire la liste des destinataires avant d'envoyer la notification au navigateur. */
 export function versNotificationPoussee({
   destinataires: _destinataires,
   ...notification
@@ -21,6 +22,7 @@ export function versNotificationPoussee({
 export class DiffuseurService {
   private readonly flux = new Map<number, Set<Subject<NotificationPoussee>>>();
 
+  /** Ouvre un flux pour l'utilisateur (un par onglet). */
   abonner(utilisateurId: number): Subject<NotificationPoussee> {
     const sujet = new Subject<NotificationPoussee>();
     let ensemble = this.flux.get(utilisateurId);
@@ -32,6 +34,7 @@ export class DiffuseurService {
     return sujet;
   }
 
+  /** Ferme le flux et retire l'utilisateur du registre s'il n'a plus d'onglet ouvert. */
   desabonner(utilisateurId: number, sujet: Subject<NotificationPoussee>): void {
     const ensemble = this.flux.get(utilisateurId);
     if (ensemble === undefined) return;
