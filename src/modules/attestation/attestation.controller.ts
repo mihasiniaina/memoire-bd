@@ -17,7 +17,9 @@ import { UpdateAttestationUseCase } from './use-cases/attestation.update.js';
 import { CreateAttestationDto } from './dtos/create-attestation.dto.js';
 import { UpdatePartialAttestationDto } from './dtos/update-attestation.dto.js';
 import { PreviewAttestation } from './use-cases/attestation.preview.js';
+import { DownloadAttestationUseCase } from './use-cases/attestation.download.js';
 import {
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
@@ -38,10 +40,10 @@ export class AttestationController {
     private readonly attestationSaveUseCase: SaveAttestationUseCase,
     private readonly attestationUpdateUseCase: UpdateAttestationUseCase,
     private readonly attestationPreviewUseCase: PreviewAttestation,
+    private readonly attestationDownloadUseCase: DownloadAttestationUseCase,
   ) {}
 
   @Post()
-
   @RequiertPermissions(PERMISSIONS.attestations.creer)
   @Notifier('ATTESTATION_DEMANDEE')
   @ActionMetier('Création d’une attestation de prise en charge')
@@ -52,7 +54,6 @@ export class AttestationController {
   }
 
   @Patch(':id')
-
   @RequiertPermissions(PERMISSIONS.attestations.modifier)
   @Notifier('ATTESTATION_MODIFIEE')
   @ActionMetier('Modification d’une attestation de prise en charge')
@@ -66,7 +67,6 @@ export class AttestationController {
   }
 
   @Patch(':id/approval')
-
   @RequiertPermissions(PERMISSIONS.attestations.approuver)
   @Notifier('ATTESTATION_VALIDEE')
   @ActionMetier('Validation d’une attestation de prise en charge')
@@ -82,7 +82,6 @@ export class AttestationController {
   }
 
   @Patch(':id/rejection')
-
   @RequiertPermissions(PERMISSIONS.attestations.rejeter)
   @Notifier('ATTESTATION_REFUSEE')
   @ActionMetier('Refus d’une attestation de prise en charge')
@@ -127,6 +126,25 @@ export class AttestationController {
     return new StreamableFile(image, {
       type: 'image/png',
       disposition: `inline; filename="attestation-${id}.png"`,
+    });
+  }
+
+  @Get(':id/pdf')
+  @HttpCode(HttpStatus.OK)
+  @ApiProduces('application/pdf')
+  @ApiOkResponse({
+    description: 'PDF de l’attestation validée, à télécharger ou imprimer.',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @ApiConflictResponse({
+    description: 'L’attestation n’est pas validée.',
+  })
+  async pdf(@Param('id', ParseIntPipe) id: number): Promise<StreamableFile> {
+    const { pdf, reference } =
+      await this.attestationDownloadUseCase.execute(id);
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="attestation-${reference}.pdf"`,
     });
   }
 }
