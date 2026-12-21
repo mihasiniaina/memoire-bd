@@ -6,7 +6,7 @@ Le seed suit le type d'entité :
 |---|---|---|
 | A. Données seules | structures, directions, agences, services, catégories d'agents, lieux, catégories de prestataires | `01-referentiels.sql` (SQL direct) |
 | B. Avec fichier envoyé | agents, conjoints, enfants, prestataires | `02-metier.mjs` (API, multipart) |
-| C. Fichier généré | attestations (PDF à la création) | `02-metier.mjs` (API) |
+| C. Fichier généré | attestations (PDF à la création) | non seedées : à créer depuis l'application |
 | D. En cascade | bénéficiaires et IDP, notifications, journal, demandes de suppression | jamais insérées directement |
 
 Les cartes (PNG) et les conventions (PDF) sont des fichiers fictifs générés par `fixtures.mjs`.
@@ -20,7 +20,7 @@ Get-Content scripts/seed/01-referentiels.sql | docker exec -i memoire-bd_devcont
 
 ## 2. Entités métier (API)
 
-1. Se connecter à l'application avec un compte qui a les droits agents, familles, prestataires et attestations.
+1. Se connecter à l'application avec un compte qui a les droits agents, familles et prestataires.
 2. Copier la valeur du cookie `cem_session` (outils de développement du navigateur, onglet Application > Cookies).
 3. Lancer, l'API étant démarrée :
 
@@ -34,5 +34,5 @@ Le script tourne aussi dans un navigateur connecté, ouvert sur une page de l'AP
 (par exemple `http://localhost:3000/auth/me`) : importé comme module, il utilise
 la session du navigateur et n'a pas besoin de `SEED_COOKIE` (`(await import(url)).main()`).
 
-Les attestations ont besoin de Chrome pour Puppeteer (PDF) : le devcontainer
-installe ses bibliothèques système (`Dockerfile`) et Chrome (`postCreateCommand`).
+Les attestations ne sont pas seedées. Leur PDF est généré par Puppeteer : le
+devcontainer installe Chrome et ses bibliothèques (`Dockerfile`, `postCreateCommand`).

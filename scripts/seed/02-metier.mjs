@@ -1,18 +1,18 @@
 /**
- * Seed des entités métier avec fichiers (catégories B et C), via l'API.
+ * Seed des entités métier avec fichiers (catégorie B), via l'API.
  *
  * Passer par l'API garantit que les cartes et conventions sont écrites sur le
- * disque par FileStorageService, que les bénéficiaires et leurs IDP sont créés
- * par l'application et que les PDF d'attestation sont générés.
+ * disque par FileStorageService et que les bénéficiaires et leurs IDP sont
+ * créés par l'application. Les attestations ne sont pas seedées.
  *
  * Prérequis :
  *   - l'API tourne (SEED_API, par défaut http://localhost:3000) ;
  *   - les référentiels sont seedés (01-referentiels.sql) ;
  *   - SEED_COOKIE contient la valeur du cookie `cem_session` d'une session
- *     connectée avec les droits agents, familles, prestataires et attestations.
+ *     connectée avec les droits agents, familles et prestataires.
  *
  * Rejouable : un agent (matricule) ou un prestataire (NIF) déjà présent est
- * sauté avec sa famille ; les attestations ne sont créées que s'il n'y en a aucune.
+ * sauté avec sa famille.
  *
  * Usage : SEED_COOKIE=... node scripts/seed/02-metier.mjs
  */
@@ -217,44 +217,13 @@ async function seedPrestataires() {
   return ids;
 }
 
-async function seedAttestations(prestataires) {
-  // Rejouable : l'étape ne s'exécute que si la base n'a encore aucune attestation.
-  if ((await ok('GET', '/attestations')).length > 0) return console.log('Attestations : déjà présentes, étape sautée.');
-  const matricules = Array.from({ length: NB_AGENTS }, (_, i) => 100001 + i);
-  const idps = [];
-  for (const m of matricules) {
-    for (const b of await ok('GET', `/beneficiaries/by-matricule/${m}`)) idps.push(b.idp);
-  }
-  // POST /attestations ne renvoie pas d'id : on repère les nouvelles par différence.
-  const avant = new Set((await ok('GET', '/attestations')).map((a) => a.id));
-  for (let i = 0; i < 80; i++) {
-    await ok('POST', '/attestations', {
-      naturePrestation: choisir(NATURES),
-      servicePrestataire: choisir(['Urgences', 'Médecine générale', 'Pédiatrie', 'Maternité', null]),
-      providerID: choisir(prestataires),
-      idpBeneficiaire: choisir(idps),
-      datePEC: ilYa(entier(0, 180)),
-    });
-  }
-  const nouvelles = (await ok('GET', '/attestations')).filter((a) => !avant.has(a.id));
-  const bilan = { VALIDEE: 0, REFUSEE: 0, EN_ATTENTE: 0 };
-  for (const a of nouvelles) {
-    const r = aleatoire();
-    if (r < 0.6) { await ok('PATCH', `/attestations/${a.id}/approval`); bilan.VALIDEE++; }
-    else if (r < 0.75) { await ok('PATCH', `/attestations/${a.id}/rejection`); bilan.REFUSEE++; }
-    else bilan.EN_ATTENTE++;
-  }
-  console.log('Attestations :', bilan);
-}
-
 export async function main() {
   const r = await appel('GET', '/auth/csrf');
   if (r.statut !== 200) throw new Error(`Session refusée (${r.statut}) : vérifie SEED_COOKIE.`);
   csrf = r.donnees.csrfToken;
 
   await seedAgentsEtFamilles();
-  const prestataires = await seedPrestataires();
-  await seedAttestations(prestataires);
+  await seedPrestataires();
 }
 
 if (!NAVIGATEUR) {
