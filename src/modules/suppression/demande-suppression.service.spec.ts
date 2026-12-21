@@ -72,7 +72,7 @@ async function creerConjoint(agentMatricule: number) {
   await prisma.familleAgent.create({
     data: { id: personne.id, agentMatricule, carteSocialePath: 'carte.png' },
   });
-  await prisma.conjoint.create({ data: { id: personne.id } });
+  await prisma.conjoint.create({ data: { id: personne.id, numConjoint: 1 } });
   return personne.id;
 }
 

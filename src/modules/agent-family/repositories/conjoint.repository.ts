@@ -5,6 +5,7 @@ import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
 import { Sexe } from '../../personne/personne.types.js';
 import type { ReadConjoint, CreateConjoint } from '../types/conjoint.types.js';
+import { prochainNumeroFamille } from './numero-famille.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 
 type ConjointWithFamilyPerson = Prisma.ConjointGetPayload<{
@@ -54,15 +55,19 @@ export class ConjointRepository {
     };
   }
 
-  /** Crée le conjoint et son membre de famille, avec les champs d'audit de création. */
+  /** Crée le conjoint et son membre de famille, numéroté au rang suivant dans la famille de l'agent. À appeler dans une transaction. */
   async create(
     conjoint: CreateConjointRecord,
     tx?: DbClient,
   ): Promise<CreatedConjointWithFamily> {
     const { id, agentMatricule, carteSocialePath } = conjoint;
 
-    return this.client(tx).conjoint.create({
+    const client = this.client(tx);
+    const numConjoint = await prochainNumeroFamille(client, 'conjoint', agentMatricule);
+
+    return client.conjoint.create({
       data: {
+        numConjoint,
         familleAgent: {
           create: {
             id,
