@@ -14,6 +14,7 @@ import { ReviewAttestationUseCase } from './use-cases/attestation.review.js';
 import { SaveAttestationUseCase } from './use-cases/attestation.save.js';
 import { UpdateAttestationUseCase } from './use-cases/attestation.update.js';
 import { PreviewAttestation } from './use-cases/attestation.preview.js';
+import { DownloadAttestationUseCase } from './use-cases/attestation.download.js';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { PreviewAttestation } from './use-cases/attestation.preview.js';
     ReviewAttestationUseCase,
     UpdateAttestationUseCase,
     PreviewAttestation,
+    DownloadAttestationUseCase,
   ],
   exports: [AttestationRepository],
 })
