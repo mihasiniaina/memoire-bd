@@ -19,12 +19,18 @@ import {
 import { InvitationsService } from './invitations.service.js';
 import { Notifier } from '../../notification/notifier.decorator.js';
 
+/** Suivi des invitations envoyées aux nouveaux utilisateurs. */
 @ApiTags('Sécurité - Invitations')
 @Controller('invitations')
 @UseGuards(CsrfGuard)
 export class InvitationsController {
   constructor(private readonly invitations: InvitationsService) {}
 
+  /**
+   * Liste les invitations, après avoir marqué celles qui ont expiré.
+   *
+   * @param filtres - Statut et partie de l'e-mail.
+   */
   @Get()
   @RequiertPermissions('invitations.lire')
   @ApiOperation({ summary: 'Lister les invitations' })
@@ -35,6 +41,11 @@ export class InvitationsController {
     return this.invitations.lister(filtres);
   }
 
+  /**
+   * Renvoie l'e-mail d'invitation et repousse son expiration.
+   *
+   * @param id - Identifiant de l'invitation.
+   */
   @Post(':id/renvoyer')
   @Notifier('INVITATION_RENVOYEE')
   @RequiertPermissions('utilisateurs.inviter')
@@ -47,6 +58,11 @@ export class InvitationsController {
     return this.invitations.renvoyer(id);
   }
 
+  /**
+   * Annule une invitation non acceptée.
+   *
+   * @param id - Identifiant de l'invitation.
+   */
   @Post(':id/annuler')
   @Notifier('INVITATION_ANNULEE')
   @RequiertPermissions('utilisateurs.inviter')

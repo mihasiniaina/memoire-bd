@@ -1,5 +1,6 @@
 import { PERMISSIONS, type PermissionCode } from './permission-codes.js';
 
+/** Définition d'une permission du catalogue, synchronisée en base au démarrage. */
 export interface PermissionDefinition {
   code: PermissionCode;
   nom: string;
@@ -15,6 +16,7 @@ export interface PermissionDefinition {
 
 type Crud = { lire: PermissionCode; creer: PermissionCode; modifier: PermissionCode; supprimer: PermissionCode };
 
+/** Génère les définitions des quatre permissions CRUD d'un module, avec leur libellé. */
 const crud = (
   codes: Crud,
   module: string,
@@ -51,6 +53,7 @@ const crud = (
   },
 ];
 
+/** Catalogue de toutes les permissions contrôlées par l'application. */
 export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
   ...crud(PERMISSIONS.utilisateurs, 'utilisateurs', 'les utilisateurs'),
   {
@@ -211,6 +214,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
   },
 ] as const;
 
+/** Rôle système administrateur, qui reçoit toutes les permissions du catalogue. */
 export const ROLE_ADMIN = {
   code: 'ADMIN',
   nom: 'Administrateur',

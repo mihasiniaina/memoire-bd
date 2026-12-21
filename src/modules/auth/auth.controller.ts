@@ -41,6 +41,7 @@ import {
 } from './session/cookie.util.js';
 import { SansNotification } from '../notification/notifier.decorator.js';
 
+/** Routes d'authentification du BFF : connexion OIDC, session, CSRF et déconnexion. */
 @ApiTags('Authentification')
 @Controller('auth')
 export class AuthController {
@@ -48,6 +49,12 @@ export class AuthController {
 
   constructor(private readonly auth: AuthService) {}
 
+  /**
+   * Démarre la connexion : pose le cookie de transaction puis redirige vers Keycloak.
+   *
+   * @param retour - Chemin interne du front où revenir après connexion.
+   * @param reponse - Réponse Express, pour le cookie et la redirection.
+   */
   @Get('connexion')
   @RoutePublique()
   @ApiOperation({
@@ -68,6 +75,12 @@ export class AuthController {
     reponse.redirect(url);
   }
 
+  /**
+   * Variante sans redirection : pose le cookie de transaction et renvoie l'URL
+   * Keycloak, que le front ouvre lui-même.
+   *
+   * @param retour - Chemin interne du front où revenir après connexion.
+   */
   @Get('connexion-url')
   @RoutePublique()
   @ApiOperation({
@@ -88,6 +101,14 @@ export class AuthController {
     return { url };
   }
 
+  /**
+   * Termine le callback OIDC : crée la session, pose son cookie et redirige vers
+   * le front. Tout échec après lecture du cookie redirige vers la page de connexion
+   * avec `?erreur=authentification`.
+   *
+   * @param reponse - Réponse Express, pour les cookies et la redirection.
+   * @throws BadRequestException si le cookie de transaction est absent.
+   */
   @Get('callback')
   @RoutePublique()
   @ApiOperation({ summary: 'Callback OIDC et création de la session BFF' })
@@ -128,6 +149,7 @@ export class AuthController {
     }
   }
 
+  /** Redirige vers le front une fois les actions Keycloak d'invitation terminées. */
   @Get('registration/complete')
   @RoutePublique()
   @ApiOperation({ summary: 'Retour après les actions Keycloak d’invitation' })
@@ -135,6 +157,7 @@ export class AuthController {
     reponse.redirect(this.auth.finaliserInscription());
   }
 
+  /** Renvoie l'utilisateur connecté, ses rôles, groupes, permissions et son jeton CSRF. */
   @Get('me')
   @ApiOperation({ summary: 'Retourne l’utilisateur et ses permissions' })
   @ApiOkResponse({ type: AuthMeDto })
@@ -142,6 +165,12 @@ export class AuthController {
     return this.reponseAuth(contexte);
   }
 
+  /**
+   * Force le rafraîchissement des jetons de la session puis renvoie l'utilisateur.
+   *
+   * @throws BadRequestException si le cookie de session est absent.
+   * @throws UnauthorizedException si la session est expirée ou invalide.
+   */
   @Post('rafraichir')
   @SansNotification()
   @UseGuards(CsrfGuard)
@@ -159,6 +188,11 @@ export class AuthController {
     return this.reponseAuth(contexte);
   }
 
+  /**
+   * Révoque la session BFF et la session Keycloak, puis efface le cookie.
+   *
+   * @returns Un message et, si disponible, l'URL de déconnexion Keycloak.
+   */
   @Post('deconnexion')
   @SansNotification()
   @UseGuards(CsrfGuard)
@@ -177,6 +211,7 @@ export class AuthController {
     return resultat;
   }
 
+  /** Renvoie le jeton CSRF de la session courante. */
   @Get('csrf')
   @ApiOperation({ summary: 'Retourne le jeton CSRF de la session' })
   @ApiOkResponse({ type: CsrfResponseDto })
@@ -184,6 +219,7 @@ export class AuthController {
     return { csrfToken: contexte.csrfToken };
   }
 
+  /** Construit la réponse `/auth/me` en ne gardant que les codes de permission connus. */
   private reponseAuth(contexte: AuthContext): AuthMeDto {
     const utilisateur = contexte.utilisateur;
     return {

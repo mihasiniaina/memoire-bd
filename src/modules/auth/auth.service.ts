@@ -20,6 +20,7 @@ import {
 } from './session/session.service.js';
 
 
+/** Données de la transaction OIDC conservées entre la redirection et le callback. */
 interface TransactionConnexion {
   state: string;
   nonce: string;
@@ -27,16 +28,19 @@ interface TransactionConnexion {
   returnTo?: string;
 }
 
+/** Session créée et adresse du front vers laquelle rediriger. */
 export interface ResultatConnexion {
   session: SessionCreee;
   redirectTo: string;
 }
 
+/** Message de déconnexion et URL de déconnexion Keycloak éventuelle. */
 export interface ResultatDeconnexion {
   message: string;
   url?: string;
 }
 
+/** Orchestre le flux de connexion OIDC, le rafraîchissement et la déconnexion. */
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -130,6 +134,13 @@ export class AuthService {
     };
   }
 
+  /**
+   * Force le rafraîchissement des jetons de la session.
+   *
+   * @param cookie - Valeur brute du cookie de session.
+   * @returns Le contexte d'authentification à jour.
+   * @throws UnauthorizedException si la session est expirée ou invalide.
+   */
   async rafraichir(cookie: string): Promise<AuthContext> {
     const contexte = await this.sessions.rafraichirMaintenant(cookie);
     if (contexte === null) {
@@ -138,6 +149,13 @@ export class AuthService {
     return contexte;
   }
 
+  /**
+   * Révoque le refresh token chez Keycloak puis la session locale.
+   * L'absence d'URL de déconnexion Keycloak n'empêche pas la déconnexion locale.
+   *
+   * @param cookie - Valeur brute du cookie de session.
+   * @returns Un message et, si disponible, l'URL de déconnexion Keycloak.
+   */
   async deconnexion(cookie: string): Promise<ResultatDeconnexion> {
     const session =
       await this.sessions.obtenirSessionPourDeconnexion(cookie);
@@ -162,10 +180,20 @@ export class AuthService {
     return { message: 'Déconnexion effectuée.', ...(url ? { url } : {}) };
   }
 
+  /** Adresse du front après une inscription par invitation (`?inscription=terminee`). */
   finaliserInscription(): string {
     return `${env.FRONTEND_BASE_URL}/?inscription=terminee`;
   }
 
+  /**
+   * Retrouve l'utilisateur par son identifiant Keycloak, sinon par son e-mail ; à la
+   * première connexion, lie l'identité Keycloak au compte provisionné.
+   *
+   * @param identite - Identité extraite du jeton d'identité.
+   * @returns L'utilisateur local actif.
+   * @throws ForbiddenException si le compte est désactivé, non provisionné, déjà lié à une
+   * autre identité, si l'e-mail n'est pas une adresse Gmail ou n'est pas vérifié.
+   */
   private async trouverOuLierUtilisateur(identite: {
     sub: string;
     email?: string;
@@ -235,6 +263,7 @@ export class AuthService {
     }
   }
 
+  /** Chiffre la transaction en JWE (A256GCM) valable 10 minutes. */
   private async chiffrerTransaction(
     transaction: TransactionConnexion,
   ): Promise<string> {
@@ -245,6 +274,11 @@ export class AuthService {
       .encrypt(this.cleJwe);
   }
 
+  /**
+   * Déchiffre et valide la transaction lue dans le cookie.
+   *
+   * @throws BadRequestException si la transaction est invalide ou expirée.
+   */
   private async dechiffrerTransaction(
     jeton: string,
   ): Promise<TransactionConnexion> {
@@ -276,6 +310,7 @@ export class AuthService {
     }
   }
 
+  /** N'accepte comme adresse de retour qu'un chemin interne (« / » mais pas « // »), sinon `undefined`. */
   private normaliserRetour(retour?: string): string | undefined {
     if (retour === undefined || retour.length === 0 || retour.length > 2048) {
       return undefined;

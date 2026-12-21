@@ -12,18 +12,21 @@ import type {
 } from 'openid-client';
 import { env } from '../../../common/settings/env.validator.js';
 
+/** Paramètres PKCE et anti-rejeu de l'URL d'autorisation. */
 export interface ParametresAutorisation {
   state: string;
   nonce: string;
   codeChallenge: string;
 }
 
+/** Valeurs attendues lors de la vérification du callback. */
 export interface VerificationsCallback {
   state: string;
   nonce: string;
   codeVerifier: string;
 }
 
+/** Client OIDC du BFF auprès de Keycloak (openid-client). */
 @Injectable()
 export class KeycloakOidcService {
   private readonly logger = new Logger(KeycloakOidcService.name);
@@ -59,6 +62,7 @@ export class KeycloakOidcService {
     return this.configuration;
   }
 
+  /** Construit l'URL d'autorisation Keycloak (code + PKCE S256). */
   async creerUrlAutorisation(
     parametres: ParametresAutorisation,
   ): Promise<URL> {
@@ -74,6 +78,14 @@ export class KeycloakOidcService {
     });
   }
 
+  /**
+   * Échange le code d'autorisation contre des jetons en vérifiant state, nonce et PKCE.
+   *
+   * @param urlCallback - URL complète du callback reçu.
+   * @param verifications - Valeurs attendues issues de la transaction.
+   * @throws UnauthorizedException si Keycloak répond `invalid_grant`.
+   * @throws BadGatewayException pour tout autre échec.
+   */
   async echangerCode(
     urlCallback: URL,
     verifications: VerificationsCallback,
@@ -96,6 +108,12 @@ export class KeycloakOidcService {
     }
   }
 
+  /**
+   * Obtient de nouveaux jetons à partir du refresh token.
+   *
+   * @throws UnauthorizedException si la session Keycloak a expiré (`invalid_grant`).
+   * @throws BadGatewayException pour tout autre échec.
+   */
   async rafraichir(
     refreshToken: string,
   ): Promise<
@@ -111,6 +129,7 @@ export class KeycloakOidcService {
     }
   }
 
+  /** Révoque le refresh token chez Keycloak ; un échec est seulement journalisé. */
   async revoquer(refreshToken: string): Promise<void> {
     try {
       await client.tokenRevocation(
@@ -125,6 +144,7 @@ export class KeycloakOidcService {
     }
   }
 
+  /** Construit l'URL de fin de session Keycloak, avec retour vers le front. */
   async construireUrlDeconnexion(idToken?: string): Promise<string> {
     const configuration = await this.obtenirConfiguration();
     const parametres: Record<string, string> = {
@@ -137,6 +157,11 @@ export class KeycloakOidcService {
     return client.buildEndSessionUrl(configuration, parametres).toString();
   }
 
+  /**
+   * Extrait l'identité (sub, e-mail normalisé, nom, e-mail vérifié) du jeton d'identité.
+   *
+   * @throws UnauthorizedException si le jeton ne contient pas de `sub`.
+   */
   extraireIdentite(claims: IDToken | undefined): {
     sub: string;
     email?: string;
@@ -167,6 +192,7 @@ export class KeycloakOidcService {
     };
   }
 
+  /** Journalise l'échec et le traduit : `invalid_grant` donne 401, le reste 502. */
   private traduireErreur(erreur: unknown, operation: string): Error {
     const details =
       erreur instanceof client.ResponseBodyError

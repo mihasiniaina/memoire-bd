@@ -30,12 +30,14 @@ import {
 import { RolesService } from './roles.service.js';
 import { Notifier } from '../../notification/notifier.decorator.js';
 
+/** Administration des rôles métier et de leurs permissions. */
 @ApiTags('Sécurité - Rôles')
 @Controller('roles')
 @UseGuards(CsrfGuard)
 export class RolesController {
   constructor(private readonly roles: RolesService) {}
 
+  /** Liste les rôles, rôles système en premier. */
   @Get()
   @RequiertPermissions('roles.lire')
   @ApiOperation({ summary: 'Lister les rôles métier' })
@@ -44,6 +46,7 @@ export class RolesController {
     return this.roles.lister();
   }
 
+  /** Renvoie un rôle avec ses permissions et le nombre d'utilisateurs et de groupes qui le portent. */
   @Get(':id')
   @RequiertPermissions('roles.lire')
   @ApiOperation({ summary: 'Consulter un rôle et ses permissions' })
@@ -52,6 +55,7 @@ export class RolesController {
     return this.roles.obtenir(id);
   }
 
+  /** Crée un rôle métier. */
   @Post()
   @Notifier('ROLE_CREE')
   @RequiertPermissions('roles.creer')
@@ -61,6 +65,7 @@ export class RolesController {
     return this.roles.creer(donnees);
   }
 
+  /** Modifie le nom, la description ou l'état actif d'un rôle. */
   @Patch(':id')
   @Notifier('ROLE_MODIFIE')
   @RequiertPermissions('roles.modifier')
@@ -73,6 +78,7 @@ export class RolesController {
     return this.roles.modifier(id, donnees);
   }
 
+  /** Remplace l'ensemble des permissions d'un rôle non système. */
   @Put(':id/permissions')
   @Notifier('ROLE_MODIFIE')
   @RequiertPermissions('roles.permissions.gerer')
@@ -85,6 +91,7 @@ export class RolesController {
     return this.roles.definirPermissions(id, donnees);
   }
 
+  /** Supprime un rôle non système qui n'est attribué à personne. */
   @Delete(':id')
   @Notifier('ROLE_SUPPRIME')
   @RequiertPermissions('roles.supprimer')

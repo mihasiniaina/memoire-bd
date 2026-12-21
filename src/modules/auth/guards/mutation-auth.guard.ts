@@ -27,6 +27,14 @@ export class MutationAuthGuard implements CanActivate {
     private readonly csrf: CsrfGuard,
   ) {}
 
+  /**
+   * Laisse passer les lectures et les routes `@MutationPublique()` ; sinon exige une
+   * session puis délègue la vérification CSRF à `CsrfGuard`.
+   *
+   * @param contexte - Contexte d'exécution Nest.
+   * @throws UnauthorizedException si la mutation n'est pas authentifiée.
+   * @throws ForbiddenException si le jeton CSRF est invalide.
+   */
   canActivate(contexte: ExecutionContext): boolean {
     if (contexte.getType() !== 'http') return true;
     const requete = contexte

@@ -50,6 +50,15 @@ export class TokenVerifierService {
     );
   }
 
+  /**
+   * Vérifie un jeton d'accès Keycloak et en extrait les revendications utiles.
+   *
+   * @param jeton - Jeton d'accès brut.
+   * @param subAttendu - Sujet attendu (celui de la session), vérifié s'il est fourni.
+   * @returns Les revendications vérifiées.
+   * @throws JetonInvalideException si le jeton est rejeté (401).
+   * @throws BadGatewayException si les clés de Keycloak sont inaccessibles (502).
+   */
   async verifierJetonAcces(
     jeton: string,
     subAttendu?: string,
@@ -79,6 +88,7 @@ export class TokenVerifierService {
     return TokenVerifierService.extraire(payload);
   }
 
+  /** Extrait les revendications utiles, dont les rôles du realm. */
   private static extraire(payload: JWTPayload): JetonAccesVerifie {
     const realm = payload.realm_access as { roles?: unknown } | undefined;
     const roles = Array.isArray(realm?.roles)

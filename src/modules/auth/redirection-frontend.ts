@@ -8,6 +8,7 @@ export const PAGE_CONNEXION_FRONTEND = '/connexion';
  * session reste vérifiée par le cookie.
  */
 export const PARAMETRE_CONNEXION = 'connexion';
+/** Valeur du marqueur {@link PARAMETRE_CONNEXION} après une connexion réussie. */
 export const VALEUR_CONNEXION_REUSSIE = 'reussie';
 
 /**
