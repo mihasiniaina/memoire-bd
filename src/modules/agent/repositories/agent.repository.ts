@@ -15,6 +15,12 @@ import {
   mapAgentWithPersonneToRead,
 } from '../mappers/agent.mapper.js';
 
+/** Personne et auteur de la création, pour la liste et le détail. */
+const AVEC_PERSONNE = {
+  personne: true,
+  createdByUser: { select: { nom: true } },
+} as const;
+
 @Injectable()
 @HandlePrismaErrors()
 export class AgentRepository {
@@ -30,7 +36,7 @@ export class AgentRepository {
   ): Promise<ReadPersonneAgent[]> {
     const agents = await this.client(tx).agent.findMany({
       where,
-      include: { personne: true },
+      include: AVEC_PERSONNE,
       orderBy: [{ personne: { nom: 'asc' } }, { personne: { prenom: 'asc' } }],
     });
     return agents.map(mapAgentWithPersonneToRead);
@@ -80,7 +86,7 @@ export class AgentRepository {
   ): Promise<ReadPersonneAgent> {
     const agent = await this.client(tx).agent.findFirstOrThrow({
       where: { id },
-      include: { personne: true },
+      include: AVEC_PERSONNE,
     });
     return mapAgentWithPersonneToRead(agent);
   }
@@ -98,7 +104,7 @@ export class AgentRepository {
   ): Promise<ReadPersonneAgent> {
     const agent = await this.client(tx).agent.findFirstOrThrow({
       where: { matricule },
-      include: { personne: true },
+      include: AVEC_PERSONNE,
     });
     return mapAgentWithPersonneToRead(agent);
   }

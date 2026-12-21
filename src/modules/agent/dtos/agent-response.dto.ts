@@ -47,6 +47,12 @@ export class AgentResponseDto implements AgentUseCaseTypes {
 
   @ApiPropertyOptional({ type: String, nullable: true })
   codeService?: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', description: 'Date d’ajout de l’agent.' })
+  dateAjout!: Date;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Nom de l’utilisateur qui a ajouté l’agent.' })
+  ajoutePar!: string | null;
 }
 
 class AgentDetailResponseDto {
