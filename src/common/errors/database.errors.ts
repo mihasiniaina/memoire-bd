@@ -1,3 +1,5 @@
+import { libelleEntite, libelleReference, majuscule } from './entity-labels.js';
+
 /* ========================================================================== */
 /* Base class                                                                 */
 /* ========================================================================== */
@@ -22,28 +24,28 @@ export abstract class DatabaseConnectionError extends DatabaseError {}
 /** Base injoignable ou connexion fermée. Prisma : P1001, P1017. */
 export class DatabaseUnavailableError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
-    super('Database unavailable', cause);
+    super('La base de données est indisponible. Réessayez dans un instant.', cause);
   }
 }
 
 /** Délai dépassé pour la connexion ou l'opération. Prisma : P1002, P1008. */
 export class DatabaseTimeoutError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
-    super('Database connection or operation timed out', cause);
+    super('La base de données ne répond pas à temps. Réessayez dans un instant.', cause);
   }
 }
 
 /** Pool de connexions épuisé. Prisma : P2024. */
 export class ConnectionPoolExhaustedError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
-    super('Too many concurrent database connections', cause);
+    super('Le serveur est surchargé. Réessayez dans un instant.', cause);
   }
 }
 
 /** Identifiants de la base refusés. Prisma : P1000, SQLSTATE 28P01. */
 export class DatabaseAuthenticationError extends DatabaseConnectionError {
   constructor(cause?: unknown) {
-    super('Database authentication failed', cause);
+    super('La base de données est indisponible. Réessayez dans un instant.', cause);
   }
 }
 
@@ -57,7 +59,7 @@ export abstract class TransactionError extends DatabaseError {}
 /** Transaction interactive expirée ou ayant dépassé son délai. Prisma : P2028. */
 export class TransactionTimeoutError extends TransactionError {
   constructor(cause?: unknown) {
-    super('The transaction has expired', cause);
+    super('L’opération a pris trop de temps et a été annulée. Réessayez.', cause);
   }
 }
 
@@ -68,7 +70,7 @@ export class TransactionTimeoutError extends TransactionError {
  */
 export class TransactionConflictError extends TransactionError {
   constructor(cause?: unknown) {
-    super('Transaction conflict; please retry', cause);
+    super('Une autre opération a modifié les mêmes données en même temps. Réessayez.', cause);
   }
 }
 
@@ -100,9 +102,7 @@ export class UniqueConstraintError extends ConstraintError {
   ) {
     super(
       entity,
-      fields.length > 0
-        ? `${entity} already exists (${fields.join(', ')})`
-        : `${entity} already exists`,
+      `${majuscule(libelleEntite(entity))} existe déjà.`,
       cause,
     );
   }
@@ -118,15 +118,31 @@ export class ForeignKeyError extends ConstraintError {
     entity: string,
     public readonly field?: string,
     cause?: unknown,
+    /**
+     * `reference` : l'élément visé n'existe pas (insertion ou modification, HTTP 422) ;
+     * `utilise` : la ligne est encore référencée ailleurs (suppression, HTTP 409).
+     */
+    public readonly cas?: 'reference' | 'utilise',
   ) {
-    super(
-      entity,
-      field
-        ? `Invalid reference or record still in use (${entity}.${field})`
-        : `Invalid reference or record still in use (${entity})`,
-      cause,
-    );
+    super(entity, messageCleEtrangere(entity, field, cas), cause);
   }
+}
+
+function messageCleEtrangere(
+  entity: string,
+  field: string | undefined,
+  cas: 'reference' | 'utilise' | undefined,
+): string {
+  const cible = libelleReference(field);
+  if (cas === 'reference') {
+    return cible
+      ? `${majuscule(cible)} indiqué(e) n’existe pas.`
+      : `Un élément indiqué pour ${libelleEntite(entity)} n’existe pas.`;
+  }
+  if (cas === 'utilise') {
+    return `${majuscule(libelleEntite(entity))} est encore utilisé(e) par d’autres données.`;
+  }
+  return `Référence invalide, ou ${libelleEntite(entity)} est encore utilisé(e) par d’autres données.`;
 }
 
 /** Champ obligatoire manquant (valeur NULL). Prisma : P2011, SQLSTATE 23502. */
@@ -138,9 +154,7 @@ export class NotNullConstraintError extends ConstraintError {
   ) {
     super(
       entity,
-      fields.length > 0
-        ? `Required field missing (${entity}: ${fields.join(', ')})`
-        : `Required field missing (${entity})`,
+      `Un champ obligatoire de ${libelleEntite(entity)} est manquant.`,
       cause,
     );
   }
@@ -166,7 +180,8 @@ export class CheckConstraintError extends ConstraintError {
   ) {
     super(
       entity,
-      userMessage ?? `Constraint violation: ${constraintName ?? entity}`,
+      userMessage ??
+        `Les données de ${libelleEntite(entity)} ne respectent pas une règle de cohérence.`,
       cause,
     );
   }
@@ -195,9 +210,7 @@ export class ValueTooLongError extends FieldError {
     super(
       entity,
       field,
-      field
-        ? `Value too long for field ${entity}.${field}`
-        : `Value too long (${entity})`,
+      `Une valeur saisie pour ${libelleEntite(entity)} est trop longue.`,
       cause,
     );
   }
@@ -209,9 +222,7 @@ export class ValueOutOfRangeError extends FieldError {
     super(
       entity,
       field,
-      field
-        ? `Value out of range for field ${entity}.${field}`
-        : `Value out of range (${entity})`,
+      `Une valeur saisie pour ${libelleEntite(entity)} est hors des limites autorisées.`,
       cause,
     );
   }
@@ -226,9 +237,7 @@ export class InvalidValueFormatError extends FieldError {
     super(
       entity,
       field,
-      field
-        ? `Invalid format for field ${entity}.${field}`
-        : `Invalid value format (${entity})`,
+      `Une valeur saisie pour ${libelleEntite(entity)} a un format invalide.`,
       cause,
     );
   }
@@ -252,14 +261,14 @@ export abstract class RecordError extends DatabaseError {
 /** Enregistrement introuvable lors d'un update, delete ou findUniqueOrThrow. Prisma : P2025. */
 export class RecordNotFoundError extends RecordError {
   constructor(entity: string, cause?: unknown) {
-    super(entity, `${entity} not found`, cause);
+    super(entity, `${majuscule(libelleEntite(entity))} est introuvable.`, cause);
   }
 }
 
 /** Enregistrement lié introuvable (ex. `connect` vers un ID inexistant). Prisma : P2018. */
 export class RelatedRecordNotFoundError extends RecordError {
   constructor(entity: string, cause?: unknown) {
-    super(entity, `Related record not found (${entity})`, cause);
+    super(entity, `Un élément lié à ${libelleEntite(entity)} est introuvable.`, cause);
   }
 }
 
@@ -268,7 +277,7 @@ export class RequiredRelationViolationError extends RecordError {
   constructor(entity: string, cause?: unknown) {
     super(
       entity,
-      `This update would violate a required relation (${entity})`,
+      `Cette modification casserait un lien obligatoire de ${libelleEntite(entity)}.`,
       cause,
     );
   }
@@ -287,7 +296,7 @@ export abstract class DatabaseSchemaError extends DatabaseError {}
  */
 export class SchemaMismatchError extends DatabaseSchemaError {
   constructor(cause?: unknown) {
-    super('The database schema does not match the application', cause);
+    super('Le schéma de la base ne correspond pas à l’application.', cause);
   }
 }
 
@@ -298,6 +307,6 @@ export class SchemaMismatchError extends DatabaseSchemaError {
 /** Erreur de base que le traducteur ne sait pas classer : la journaliser, ne jamais en exposer les détails. */
 export class UnknownDatabaseError extends DatabaseError {
   constructor(cause?: unknown) {
-    super('Unexpected database error', cause);
+    super('Erreur inattendue de la base de données.', cause);
   }
 }

@@ -147,7 +147,7 @@ export class UpdateAttestationUseCase {
         } else {
           // On évite de supprimer l'ancien PDF si le nouveau ne peut pas être généré.
           throw new UnprocessableEntityException(
-            'Cannot generate the attestation: the active agent has no job function or organizational structure.',
+            'Impossible de générer la prise en charge : l’agent en activité n’a ni fonction ni structure.',
           );
         }
 

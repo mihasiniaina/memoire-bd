@@ -176,6 +176,23 @@ function extractPrismaCode(error: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Distingue les deux violations de clé étrangère d'après le message PostgreSQL :
+ * « insert or update on table … » (référence absente) ou
+ * « update or delete on table … » (ligne encore référencée).
+ */
+function extractForeignKeyCase(root: unknown): 'reference' | 'utilise' | undefined {
+  for (const node of walk(root)) {
+    for (const key of ['originalMessage', 'message', 'detail']) {
+      const text = node[key];
+      if (typeof text !== 'string') continue;
+      if (/insert or update on table|is not present in table/.test(text)) return 'reference';
+      if (/update or delete on table|is still referenced/.test(text)) return 'utilise';
+    }
+  }
+  return undefined;
+}
+
 /** Trouve le nom de la contrainte dans les métadonnées, sinon dans les messages PostgreSQL. */
 function extractConstraintName(root: unknown): string | undefined {
   for (const node of walk(root)) {
@@ -241,7 +258,12 @@ function build(
     case 'unique':
       return new UniqueConstraintError(entity, extractFields(error), error);
     case 'foreignKey':
-      return new ForeignKeyError(entity, extractFields(error)[0], error);
+      return new ForeignKeyError(
+        entity,
+        extractFields(error)[0] ?? extractConstraintName(error),
+        error,
+        extractForeignKeyCase(error),
+      );
     case 'notNull':
       return new NotNullConstraintError(entity, extractFields(error), error);
     case 'check': {

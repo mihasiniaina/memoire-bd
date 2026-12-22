@@ -34,9 +34,9 @@ export class ReadProviderUseCase {
   ): Promise<{ buffer: Buffer; fileName: string }> {
     const path = await this.providerRepository.findConventionPath(idProvider);
     if (!path)
-      throw new NotFoundException('No agreement PDF found for this provider');
+      throw new NotFoundException('Ce prestataire n’a pas de convention PDF.');
     const buffer = await this.fileStorage.readPdf(path);
-    if (!buffer) throw new NotFoundException('Agreement PDF not found on disk');
+    if (!buffer) throw new NotFoundException('Le PDF de la convention est introuvable.');
     return { buffer, fileName: basename(path) };
   }
 }

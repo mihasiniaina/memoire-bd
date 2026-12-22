@@ -32,15 +32,15 @@ export class DownloadAttestationUseCase {
 
     if (attestation.statut !== StatutAttestation.VALIDEE) {
       throw new ConflictException(
-        'Only a validated attestation can be downloaded or printed.',
+        'Seule une prise en charge validée peut être téléchargée ou imprimée.',
       );
     }
     if (!attestation.attestationPath) {
-      throw new NotFoundException('Attestation not found');
+      throw new NotFoundException('La prise en charge est introuvable.');
     }
 
     const pdf = await this.fileStorage.readPdf(attestation.attestationPath);
-    if (!pdf) throw new NotFoundException('PDF file not found');
+    if (!pdf) throw new NotFoundException('Le PDF de la prise en charge est introuvable.');
 
     const year = attestation.datePEC.getFullYear();
     return { pdf, reference: `${year}-${String(id).padStart(3, '0')}` };

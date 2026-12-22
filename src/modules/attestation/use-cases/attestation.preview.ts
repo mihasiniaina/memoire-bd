@@ -23,11 +23,11 @@ export class PreviewAttestation {
     const attestation = await this.attestationRepository.findById(id);
 
     if (!attestation.attestationPath) {
-      throw new NotFoundException('Attestation not found');
+      throw new NotFoundException('La prise en charge est introuvable.');
     }
 
     const pdf = await this.fileStorage.readPdf(attestation.attestationPath);
-    if (!pdf) throw new NotFoundException('PDF file not found');
+    if (!pdf) throw new NotFoundException('Le PDF de la prise en charge est introuvable.');
 
     return this.pdfService.renderFirstPageAsPng(pdf);
   }

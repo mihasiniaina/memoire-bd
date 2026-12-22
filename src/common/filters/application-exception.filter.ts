@@ -8,16 +8,19 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import {
+  CheckConstraintError,
   ConstraintError,
   DatabaseConnectionError,
   DatabaseError,
   DatabaseSchemaError,
   FieldError,
+  ForeignKeyError,
   RecordError,
   TransactionError,
   UnknownDatabaseError,
 } from '../errors/database.errors.js';
 import { UnsupportedImageTypeException } from '../errors/unsupported-image-type.exception.js';
+import { traduireCorps } from '../errors/messages-fr.js';
 import { env } from '../settings/env.validator.js';
 
 /** Filtre global : convertit toute exception en réponse HTTP sans fuite de détails internes. */
@@ -44,7 +47,8 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
     }
 
     if (exception instanceof HttpException) {
-      response.status(status).json(exception.getResponse());
+      // Messages par défaut de class-validator, des pipes et de Multer : en français (D18).
+      response.status(status).json(traduireCorps(exception.getResponse()));
       return;
     }
 
@@ -54,7 +58,7 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
       message:
         exception instanceof DatabaseError
           ? this.getClientMessage(exception)
-          : 'An internal error occurred',
+          : 'Une erreur interne est survenue.',
     });
   }
 
@@ -72,6 +76,13 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
     }
     if (exception instanceof RecordError) return HttpStatus.NOT_FOUND;
     if (exception instanceof FieldError) return HttpStatus.BAD_REQUEST;
+    // Une règle de cohérence enfreinte (dates de convention, affectation…) est une
+    // saisie invalide, pas un conflit (PR2).
+    if (exception instanceof CheckConstraintError) return HttpStatus.BAD_REQUEST;
+    // Référence vers un élément absent (agence, agent…) : 422, pas 409 (A5).
+    if (exception instanceof ForeignKeyError && exception.cas === 'reference') {
+      return HttpStatus.UNPROCESSABLE_ENTITY;
+    }
     if (
       exception instanceof ConstraintError ||
       exception instanceof TransactionError
@@ -95,7 +106,7 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
       exception instanceof UnknownDatabaseError ||
       exception instanceof DatabaseSchemaError
     ) {
-      return 'An internal error occurred';
+      return 'Une erreur interne est survenue.';
     }
     return exception.message;
   }
@@ -119,6 +130,8 @@ export class ApplicationExceptionFilter implements ExceptionFilter {
         return 'Not Found';
       case HttpStatus.CONFLICT:
         return 'Conflict';
+      case HttpStatus.UNPROCESSABLE_ENTITY:
+        return 'Unprocessable Entity';
       case HttpStatus.SERVICE_UNAVAILABLE:
         return 'Service Unavailable';
       default:

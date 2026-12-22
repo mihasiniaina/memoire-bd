@@ -30,7 +30,7 @@ export class HardDeleteForbiddenError extends SoftDeleteError {
   constructor(model: string) {
     super(
       model,
-      `Hard deletion is forbidden for "${model}"; use soft deletion followed by validation.`,
+      `La suppression définitive est interdite (${model}) : passez par une demande de suppression.`,
     );
   }
 }
@@ -42,7 +42,7 @@ export class DeletionValidationRequiredError extends SoftDeleteError {
   constructor(model: string) {
     super(
       model,
-      `The deletion status of "${model}" is managed by deletion requests only (/deletion-requests).`,
+      `Le statut de suppression (${model}) ne se modifie que par une demande de suppression.`,
     );
   }
 }
@@ -52,7 +52,7 @@ export class DeletionNotPendingError extends SoftDeleteError {
   readonly code = 'DELETION_NOT_PENDING';
 
   constructor(model: string) {
-    super(model, `No pending deletion request for "${model}".`);
+    super(model, `Aucune demande de suppression en attente (${model}).`);
   }
 }
 

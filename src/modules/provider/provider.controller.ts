@@ -93,7 +93,7 @@ export class ProviderController {
         file.mimetype === PDF_MIME_TYPE
           ? callback(null, true)
           : callback(
-              new BadRequestException('The agreement file must be a PDF'),
+              new BadRequestException('La convention doit être un fichier PDF.'),
               false,
             ),
     }),
@@ -103,7 +103,7 @@ export class ProviderController {
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<ProviderResponseDto> {
     if (!file) {
-      throw new BadRequestException('The agreement PDF is required');
+      throw new BadRequestException('Le PDF de la convention est obligatoire.');
     }
     let path: string | undefined;
     try {
@@ -203,7 +203,7 @@ export class ProviderController {
         file.mimetype === PDF_MIME_TYPE
           ? callback(null, true)
           : callback(
-              new BadRequestException('The agreement file must be a PDF'),
+              new BadRequestException('La convention doit être un fichier PDF.'),
               false,
             ),
     }),
@@ -213,7 +213,7 @@ export class ProviderController {
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<ProviderResponseDto> {
     if (!file) {
-      throw new BadRequestException('The agreement PDF is required');
+      throw new BadRequestException('Le PDF de la convention est obligatoire.');
     }
 
     let newPath: string | undefined;

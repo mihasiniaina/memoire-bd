@@ -32,7 +32,7 @@ export class GetFamilleCardUseCase {
 
     const stream = await this.fileStorage.openImage(cardPath);
     if (!stream) {
-      throw new NotFoundException('Social card not found on disk');
+      throw new NotFoundException('La carte sociale est introuvable.');
     }
 
     return {

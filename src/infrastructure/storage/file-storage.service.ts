@@ -58,7 +58,7 @@ export class FileStorageService {
   /** Vérifie la signature PDF et enregistre le fichier, avec un préfixe facultatif nettoyé. */
   async savePdf(file: StorablePdf, category: PdfCategory): Promise<string> {
     if (file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
-      throw new BadRequestException('The provided file is not a valid PDF');
+      throw new BadRequestException('Le fichier n’est pas un PDF valide.');
     }
     const directory = `${STORAGE_SETTINGS.pdfDir}/${STORAGE_SETTINGS.pdfDirs[category]}`;
     const prefix = file.name

@@ -32,7 +32,7 @@ export class GetAgentCardUseCase {
 
     const stream = await this.fileStorage.openImage(carteProfessionnellePath);
     if (!stream) {
-      throw new NotFoundException('Professional card not found on disk');
+      throw new NotFoundException('La carte professionnelle est introuvable.');
     }
 
     return {

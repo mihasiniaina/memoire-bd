@@ -72,4 +72,22 @@ describe('LocationRepository', () => {
       ),
     ).rejects.toBeInstanceOf(PreconditionFailedException);
   });
+
+  it('la base refuse aussi un doublon (index unique), même si l’API est contournée', async () => {
+    await lieux.create({ nom: 'Mahajanga' });
+    await expect(prisma.lieu.create({ data: { nom: 'mahajanga' } })).rejects.toThrow();
+    await expect(prisma.lieu.create({ data: { nom: ' Mahajanga ' } })).rejects.toThrow();
+    await expect(prisma.lieu.create({ data: { nom: '   ' } })).rejects.toThrow();
+  });
+
+  it('un doublon qui passe la vérification applicative devient une erreur « existe déjà »', async () => {
+    await lieux.create({ nom: 'Fianarantsoa' });
+    // Deux créations simultanées : la seconde ne voit pas encore la première.
+    const sansVerification = Object.create(lieux) as LocationRepository;
+    (sansVerification as unknown as { assertNomLibre: () => Promise<void> }).assertNomLibre =
+      async () => undefined;
+    await expect(sansVerification.create({ nom: 'FIANARANTSOA' })).rejects.toMatchObject({
+      message: 'Le lieu existe déjà.',
+    });
+  });
 });
