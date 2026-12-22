@@ -8,7 +8,8 @@ import {
   IsDate,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { DateCalendaire } from '../../../common/validators/date.validators.js';
+import { DansFenetreJours, DateCalendaire } from '../../../common/validators/date.validators.js';
+import { env } from '../../../common/settings/env.validator.js';
 
 export class UpdatePartialAttestationDto {
   @IsOptional()
@@ -33,5 +34,9 @@ export class UpdatePartialAttestationDto {
   @ApiProperty({ type: String, format: 'date-time' })
   @DateCalendaire()
   @IsDate({ message: '$property : date invalide ou inexistante.' })
+  @DansFenetreJours(
+    () => env.PEC_JOURS_PASSE_MAX,
+    () => env.PEC_JOURS_FUTUR_MAX,
+  )
   datePEC!: Date;
 }

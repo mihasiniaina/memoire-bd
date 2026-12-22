@@ -11,7 +11,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { env } from '../../common/settings/env.validator.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import type { AuthContext } from './auth.types.js';
-import { estGmail, MESSAGE_GMAIL } from '../../common/utils/gmail.js';
+import { estEmailAutorise, messageEmailAutorise } from '../../common/utils/gmail.js';
 import { KeycloakOidcService } from './keycloak/keycloak-oidc.service.js';
 import { construireUrlApresConnexion } from './redirection-frontend.js';
 import {
@@ -192,7 +192,7 @@ export class AuthService {
    * @param identite - Identité extraite du jeton d'identité.
    * @returns L'utilisateur local actif.
    * @throws ForbiddenException si le compte est désactivé, non provisionné, déjà lié à une
-   * autre identité, si l'e-mail n'est pas une adresse Gmail ou n'est pas vérifié.
+   * autre identité, si l'e-mail n'est pas d'un domaine autorisé ou n'est pas vérifié.
    */
   private async trouverOuLierUtilisateur(identite: {
     sub: string;
@@ -216,8 +216,8 @@ export class AuthService {
       );
     }
 
-    if (!estGmail(identite.email)) {
-      throw new ForbiddenException(MESSAGE_GMAIL);
+    if (!estEmailAutorise(identite.email)) {
+      throw new ForbiddenException(messageEmailAutorise());
     }
 
     const parEmail = await this.prisma.utilisateur.findUnique({

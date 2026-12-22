@@ -68,3 +68,35 @@ export function AnneeMinimale(
     options,
   );
 }
+
+/**
+ * Date comprise entre aujourd'hui moins `joursPasse()` et aujourd'hui plus
+ * `joursFutur()` (journées entières). Les bornes sont lues à chaque validation
+ * pour suivre la configuration.
+ */
+export function DansFenetreJours(
+  joursPasse: () => number,
+  joursFutur: () => number,
+  options?: ValidationOptions,
+): PropertyDecorator {
+  return ValidateBy(
+    {
+      name: 'dansFenetreJours',
+      validator: {
+        validate: (value: unknown) => {
+          if (!(value instanceof Date) || Number.isNaN(value.getTime())) return true;
+          const min = new Date();
+          min.setHours(0, 0, 0, 0);
+          min.setDate(min.getDate() - joursPasse());
+          const max = new Date();
+          max.setHours(23, 59, 59, 999);
+          max.setDate(max.getDate() + joursFutur());
+          return value >= min && value <= max;
+        },
+        defaultMessage: () =>
+          `$property doit être comprise entre ${joursPasse()} jours avant et ${joursFutur()} jours après aujourd’hui.`,
+      },
+    },
+    options,
+  );
+}

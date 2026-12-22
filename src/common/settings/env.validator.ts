@@ -56,6 +56,11 @@ const validators = {
 
   APP_BASE_URL: url({ default: 'http://localhost:3000' }),
   FRONTEND_BASE_URL: url({ default: 'http://localhost:5173' }),
+  /** Domaines d'e-mail autorisés pour les comptes, séparés par des virgules. */
+  DOMAINES_EMAIL_AUTORISES: str({ default: 'gmail.com' }),
+  /** Fenêtre autorisée pour la date d'une PEC, en jours avant et après aujourd'hui. */
+  PEC_JOURS_PASSE_MAX: num({ default: 365 }),
+  PEC_JOURS_FUTUR_MAX: num({ default: 30 }),
 
   KEYCLOAK_URL: url({ default: 'http://localhost:8080' }),
   KEYCLOAK_REALM: str({ default: 'cem' }),
