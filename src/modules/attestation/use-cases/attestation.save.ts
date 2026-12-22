@@ -18,7 +18,11 @@ import {
 import type { CreateAttestationUseCaseType } from '../types/attestation.use-case.types.js';
 import { AttestationPdfService } from '../services/attesatation-pdf.service.js';
 import { CodeFamille } from '../../beneficiary/types/idp.types.js';
-import { AttestationRepository } from '../repositories/attestation.repository.js';
+import {
+  AttestationRepository,
+  doublonAttestation,
+} from '../repositories/attestation.repository.js';
+import { UniqueConstraintError } from '../../../common/errors/database.errors.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
 /** Création d'une attestation de prise en charge. */
@@ -59,6 +63,15 @@ export class SaveAttestationUseCase {
           );
           const provider = await this.providerRepository.findById(
             input.providerID,
+            tx,
+          );
+          await this.attestationRepository.assertPasDeDoublon(
+            {
+              idpBeneficiaire: beneficiary.idp,
+              prestataireID: provider.id,
+              datePEC: new Date(input.datePEC),
+              naturePrestation: input.naturePrestation,
+            },
             tx,
           );
           const nomLocation = (
@@ -210,6 +223,8 @@ export class SaveAttestationUseCase {
             .delete(attestationPath)
             .catch(() => undefined);
         }
+        // Deux créations simultanées : l'index unique tranche.
+        if (error instanceof UniqueConstraintError) throw doublonAttestation();
         throw error;
       });
     this.notifications.publier();

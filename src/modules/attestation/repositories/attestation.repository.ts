@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
@@ -58,6 +58,44 @@ export class AttestationRepository {
       attestationStatut: attestation.statut,
       beneficiary: toReadBeneficiary(attestation.beneficiaire),
     };
+  }
+
+  /**
+   * Refuse une PEC identique à une PEC non refusée : même bénéficiaire, même
+   * prestataire, même jour et même nature de prestation (sans tenir compte de la
+   * casse). L'index unique `attestations_doublon_uniq` protège en plus contre
+   * les envois simultanés.
+   *
+   * @param exclureId - Attestation en cours de modification, à ignorer.
+   * @throws ConflictException si une telle PEC existe déjà.
+   */
+  async assertPasDeDoublon(
+    pec: {
+      idpBeneficiaire: string;
+      prestataireID: number;
+      datePEC: Date;
+      naturePrestation: string;
+    },
+    tx?: DbClient,
+    exclureId?: number,
+  ): Promise<void> {
+    const debut = new Date(pec.datePEC);
+    debut.setUTCHours(0, 0, 0, 0);
+    const fin = new Date(debut);
+    fin.setUTCDate(fin.getUTCDate() + 1);
+
+    const doublon = await this.client(tx).attestation.findFirst({
+      where: {
+        idpBeneficiaire: pec.idpBeneficiaire,
+        prestataireID: pec.prestataireID,
+        naturePrestation: { equals: pec.naturePrestation.trim(), mode: 'insensitive' },
+        datePEC: { gte: debut, lt: fin },
+        statut: { not: StatutAttestation.REFUSEE },
+        ...(exclureId === undefined ? {} : { id: { not: exclureId } }),
+      },
+      select: { id: true, datePEC: true },
+    });
+    if (doublon) throw doublonAttestation(doublon);
   }
 
   /** Crée l'attestation (au statut par défaut de la base). */
@@ -171,4 +209,14 @@ export class AttestationRepository {
       this.toReadAttestation(attestation),
     );
   }
+}
+
+/** Erreur 409 commune au contrôle applicatif et à l'index unique. */
+export function doublonAttestation(existante?: { id: number; datePEC: Date }): ConflictException {
+  const reference = existante
+    ? ` (${existante.datePEC.getFullYear()} - ${existante.id})`
+    : '';
+  return new ConflictException(
+    `Une prise en charge identique existe déjà${reference} : même bénéficiaire, même prestataire, même date et même prestation.`,
+  );
 }

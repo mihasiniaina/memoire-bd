@@ -107,10 +107,11 @@ async function creerPrestataire(lieuID: number, categorieID: number) {
   });
 }
 
+/** Nature unique : l'index `attestations_doublon_uniq` refuse deux PEC identiques. */
 async function creerAttestation(prestataireID: number, idpBeneficiaire: string) {
   return prisma.attestation.create({
     data: {
-      naturePrestation: 'Consultation',
+      naturePrestation: `Consultation ${suivant()}`,
       datePEC: new Date('2026-06-01'),
       prestataireID,
       idpBeneficiaire,
