@@ -109,22 +109,29 @@ export class AttestationRepository {
     return this.toReadAttestation(updated);
   }
 
-  /** Enregistre la décision ; la date de validation n'est renseignée que pour une validation. */
-  async updateStatus(
+  /**
+   * Applique une transition de statut, uniquement si l'attestation est encore au
+   * statut `depuis`. La condition est évaluée par la base dans le même UPDATE :
+   * deux décisions simultanées ne peuvent pas réussir toutes les deux.
+   * La date de validation n'est renseignée que pour une validation.
+   *
+   * @returns L'attestation mise à jour, ou `null` si son statut a changé entre-temps.
+   */
+  async transitionStatus(
     id: number,
-    decision: DecisionAttestation,
+    depuis: StatutAttestation,
+    vers: DecisionAttestation,
     tx?: DbClient,
-  ): Promise<ReadAttestation> {
-    const updated = await this.client(tx).attestation.update({
-      where: { id },
+  ): Promise<ReadAttestation | null> {
+    const { count } = await this.client(tx).attestation.updateMany({
+      where: { id, statut: depuis },
       data: {
-        statut: decision,
-        dateValidation:
-          decision === StatutAttestation.VALIDEE ? new Date() : null,
+        statut: vers,
+        dateValidation: vers === StatutAttestation.VALIDEE ? new Date() : null,
       },
-      include: ATTESTATION_INCLUDE,
     });
-    return this.toReadAttestation(updated);
+    if (count === 0) return null;
+    return this.findById(id, tx);
   }
 
   /**

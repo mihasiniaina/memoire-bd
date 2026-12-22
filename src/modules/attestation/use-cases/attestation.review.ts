@@ -6,6 +6,12 @@ import {
   StatutAttestation,
   type ReadAttestation,
 } from '../types/attestation.types.js';
+import {
+  etatAttestation,
+  type EtatAttestation,
+} from '../domain/etat-attestation.js';
+
+type Transition = (etat: EtatAttestation) => ReturnType<EtatAttestation['valider']>;
 
 /** Décision sur une attestation : validation ou refus. */
 @Injectable()
@@ -21,27 +27,46 @@ export class ReviewAttestationUseCase {
    * (`ATTESTATION_VALIDEE`).
    *
    * @throws RecordNotFoundError si l'attestation n'existe pas.
+   * @throws TransitionAttestationInterditeError (409) si son état l'interdit.
    */
   async approve(attestationId: number): Promise<ReadAttestation> {
-    return this.decider(attestationId, StatutAttestation.VALIDEE);
+    return this.decider(attestationId, (etat) => etat.valider());
   }
 
   /**
    * Refuse l'attestation et notifie le demandeur (`ATTESTATION_REFUSEE`).
    *
    * @throws RecordNotFoundError si l'attestation n'existe pas.
+   * @throws TransitionAttestationInterditeError (409) si son état l'interdit.
    */
   async reject(attestationId: number): Promise<ReadAttestation> {
-    return this.decider(attestationId, StatutAttestation.REFUSEE);
+    return this.decider(attestationId, (etat) => etat.refuser());
   }
 
-  /** Change le statut et prévient le demandeur dans la même transaction. */
+  /**
+   * Demande la transition à l'état courant (patron État), l'applique de façon
+   * atomique, puis prévient le demandeur dans la même transaction.
+   */
   private async decider(
     attestationId: number,
-    statut: typeof StatutAttestation.VALIDEE | typeof StatutAttestation.REFUSEE,
+    transition: Transition,
   ): Promise<ReadAttestation> {
     const attestation = await this.prisma.$transaction(async (tx) => {
-      const decidee = await this.attestationRepository.updateStatus(attestationId, statut, tx);
+      const actuelle = await this.attestationRepository.findById(attestationId, tx);
+      const statut = transition(etatAttestation(actuelle.statut));
+      const decidee = await this.attestationRepository.transitionStatus(
+        attestationId,
+        actuelle.statut,
+        statut,
+        tx,
+      );
+      if (!decidee) {
+        // Décidée par quelqu'un d'autre entre la lecture et l'écriture :
+        // l'état relu refuse la transition et lève le 409.
+        const relue = await this.attestationRepository.findById(attestationId, tx);
+        transition(etatAttestation(relue.statut));
+        throw new Error('Transition concurrente non résolue.');
+      }
       const { createdBy, datePEC } = await tx.attestation.findUniqueOrThrow({
         where: { id: attestationId },
         select: { createdBy: true, datePEC: true },
