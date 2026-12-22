@@ -1,4 +1,5 @@
 import {
+  Logger,
   BadGatewayException,
   ConflictException,
   Injectable,
@@ -44,6 +45,8 @@ export interface FiltresInvitations {
 /** Gestion des invitations : trace locale et envoi de l'e-mail d'actions par Keycloak. */
 @Injectable()
 export class InvitationsService {
+  private readonly logger = new Logger(InvitationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly keycloak: KeycloakAdminService,
@@ -141,6 +144,10 @@ export class InvitationsService {
 
   /**
    * Annule une invitation et enregistre la notification `INVITATION_ANNULEE`.
+   * L'invitation n'ayant pas été acceptée, la personne ne s'est jamais connectée :
+   * son compte (local et Keycloak) est supprimé, pour ne laisser aucun accès
+   * orphelin. Si le compte a malgré tout des traces (journal, demandes…), il est
+   * désactivé à la place.
    *
    * @param id - Identifiant de l'invitation.
    * @throws NotFoundException si l'invitation n'existe pas.
@@ -166,7 +173,56 @@ export class InvitationsService {
         }),
       (i) => ({ type: 'INVITATION_ANNULEE', ressourceId: String(i.id), libelle: i.email }),
     );
-    return this.versReponse(annulee);
+    const supprime = await this.retirerCompteInvite(invitation);
+    return this.versReponse(supprime ? { ...annulee, utilisateurId: null } : annulee);
+  }
+
+  /**
+   * Supprime le compte local et l'identité Keycloak de l'invité ; à défaut
+   * (traces liées au compte), le désactive.
+   *
+   * @returns `true` si le compte local a été supprimé.
+   */
+  private async retirerCompteInvite(invitation: InvitationModel): Promise<boolean> {
+    const utilisateur =
+      invitation.utilisateurId === null
+        ? null
+        : await this.prisma.utilisateur.findUnique({
+            where: { id: invitation.utilisateurId },
+            select: { id: true, keycloakId: true },
+          });
+    const keycloakId = utilisateur?.keycloakId ?? invitation.keycloakId;
+
+    let supprime = false;
+    if (utilisateur !== null) {
+      try {
+        await this.prisma.utilisateur.delete({ where: { id: utilisateur.id } });
+        supprime = true;
+      } catch (erreur) {
+        this.logger.warn(
+          `Compte ${utilisateur.id} conservé (traces liées) : désactivation. ${String(erreur)}`,
+        );
+        await this.prisma.utilisateur.update({
+          where: { id: utilisateur.id },
+          data: { actif: false },
+        });
+      }
+    }
+
+    if (keycloakId) {
+      try {
+        if (supprime || utilisateur === null) {
+          await this.keycloak.supprimerUtilisateur(keycloakId);
+        } else {
+          await this.keycloak.desactiverUtilisateur(keycloakId);
+        }
+      } catch (erreur) {
+        this.logger.error(
+          `Identité Keycloak ${keycloakId} non retirée : ${String(erreur)}`,
+        );
+      }
+    }
+    return supprime;
   }
 
   /** Marque les invitations acceptées pour une adresse e-mail. */

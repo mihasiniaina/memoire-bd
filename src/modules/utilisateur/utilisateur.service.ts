@@ -389,6 +389,7 @@ export class UtilisateurService {
   ): Promise<UtilisateurResponseDto> {
     await this.verifierUtilisateur(id);
     const roles = await this.chargerRoles(codes);
+    if (roles.length > 0) await this.verifierPeutRecevoirDesDroits(id);
     await this.prisma.$transaction(async (transaction) => {
       await transaction.utilisateurRole.deleteMany({
         where: { utilisateurId: id },
@@ -423,6 +424,7 @@ export class UtilisateurService {
   ): Promise<UtilisateurResponseDto> {
     await this.verifierUtilisateur(id);
     const groupes = await this.chargerGroupes(identifiants);
+    if (groupes.length > 0) await this.verifierPeutRecevoirDesDroits(id);
 
     await this.prisma.$transaction(async (transaction) => {
       await transaction.groupeMembre.deleteMany({
@@ -538,6 +540,38 @@ export class UtilisateurService {
       throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
     }
     return utilisateur;
+  }
+
+  /**
+   * Refuse d'accorder des droits à un compte désactivé ou dont la dernière
+   * invitation a échoué ou été annulée : sinon une réactivation lui rendrait des
+   * droits sans nouveau contrôle. Retirer des droits reste toujours possible.
+   *
+   * @throws ConflictException dans ces deux cas.
+   */
+  private async verifierPeutRecevoirDesDroits(id: number): Promise<void> {
+    const utilisateur = await this.prisma.utilisateur.findUniqueOrThrow({
+      where: { id },
+      select: {
+        actif: true,
+        invitationsRecues: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { statut: true },
+        },
+      },
+    });
+    if (!utilisateur.actif) {
+      throw new ConflictException(
+        'Impossible d’attribuer des droits à un compte désactivé. Réactivez-le d’abord.',
+      );
+    }
+    const derniere = utilisateur.invitationsRecues[0]?.statut;
+    if (derniere === StatutInvitation.ECHEC || derniere === StatutInvitation.ANNULEE) {
+      throw new ConflictException(
+        'Impossible d’attribuer des droits : l’invitation de ce compte a échoué ou a été annulée. Renvoyez-la d’abord.',
+      );
+    }
   }
 
   /** Vérifie que l'utilisateur existe, sinon lève `NotFoundException`. */
