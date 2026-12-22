@@ -20,7 +20,7 @@ async function agent(matricule: number): Promise<void> {
     [id],
   );
   await db.query(
-    `INSERT INTO personnel.agents (id, matricule, carte_professionnelle_path, dt_entree, statut_pec) VALUES ($1, $2, 'c.png', '2010-01-01', 'agent')`,
+    `INSERT INTO personnel.agents (id, matricule, carte_professionnelle_path, dt_entree, statut_pec, agent_type) VALUES ($1, $2, 'c.png', '2010-01-01', 'agent', 'agent_retraite')`,
     [id, matricule],
   );
 }

@@ -51,7 +51,14 @@ async function creerPersonne(nom: string) {
   });
 }
 
+/**
+ * Respecte `chk_agent_affectation` : avec une structure, l'agent est actif et a une
+ * fonction ; sans structure, il est retraité (ni structure ni fonction).
+ */
 async function creerAgent(options: { serviceID?: string; structureID?: string } = {}) {
+  const affectation = options.structureID
+    ? { agentType: 'AGENT_ACTIF' as const, fonction: 'Agent' }
+    : { agentType: 'AGENT_RETRAITE' as const };
   const personne = await creerPersonne(`AGENT${suivant()}`);
   const matricule = 1000 + sequence;
   await prisma.agent.create({
@@ -61,6 +68,7 @@ async function creerAgent(options: { serviceID?: string; structureID?: string } 
       carteProfessionnellePath: 'carte.png',
       dateEntree: new Date('2020-01-01'),
       statutPEC: 'AGENT',
+      ...affectation,
       ...options,
     },
   });
@@ -482,7 +490,7 @@ describe('lignes en attente et parents indisponibles', () => {
     await prisma.service.create({
       data: { codeService: 'SRV-V2', nom: 'V2', codeDirection: 'DIR-V' },
     });
-    const agent = await creerAgent({ serviceID: 'SRV-V1' });
+    const agent = await creerAgent({ serviceID: 'SRV-V1', structureID: 'DIR-V' });
     await demander('service', 'SRV-V1');
     await demander('service', 'SRV-V2');
 

@@ -112,7 +112,7 @@ function profilAgent(i) {
     fonction: i < 4 ? 'Directeur' : i < 8 ? 'Chef d’agence' : i < 14 ? 'Chef de service' : choisir(FONCTIONS),
     categorieID: choisir(CATEGORIES),
   };
-  if (retraite) return { ...base, statutPEC: 'AGENT', backOfficeFrontOffice: 'RETRAITE', ageMin: 61, ageMax: 72 };
+  if (retraite) return { ...base, fonction: null, statutPEC: 'AGENT', backOfficeFrontOffice: 'RETRAITE', ageMin: 61, ageMax: 72 };
   if (agence) return { ...base, backOfficeFrontOffice: 'AGENCE', structureID: i < 8 ? AGENCES[i - 4] : choisir(AGENCES), ageMin: 25, ageMax: 59 };
   return {
     ...base,
