@@ -9,6 +9,7 @@ import {
 } from 'class-validator';
 import { Sexe } from '../../personne/personne.types.js';
 import { ApiProperty } from '@nestjs/swagger';
+import { DateCalendaire, PasDansLeFutur, AnneeMinimale } from '../../../common/validators/date.validators.js';
 
 class AgentFamilyBaseInputDto {
   @Type(() => Number)
@@ -24,8 +25,10 @@ class AgentFamilyBaseInputDto {
   @IsNotEmpty()
   prenom!: string;
 
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
+  @PasDansLeFutur()
+  @AnneeMinimale(1900)
   dateNaissance!: Date;
 
   @IsEnum(Sexe)
@@ -44,8 +47,10 @@ export class UpdatePartialFamilleAgentDto {
   prenom?: string;
 
   @IsOptional()
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
+  @PasDansLeFutur()
+  @AnneeMinimale(1900)
   dateNaissance?: Date;
 
   @IsOptional()

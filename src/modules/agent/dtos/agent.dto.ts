@@ -1,4 +1,5 @@
 import {
+  Min,
   IsDate,
   IsEnum,
   IsInt,
@@ -13,11 +14,13 @@ import { BackOfficeFrontOffice } from '../types/agent.enum.types.js';
 import { StatutPEC } from '../types/agent.types.js';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { DateCalendaire, PasDansLeFutur, AnneeMinimale } from '../../../common/validators/date.validators.js';
 
 export class AgentInputDto {
   @IsNotEmpty()
   @Type(() => Number)
-  @IsInt()
+  @IsInt({ message: 'Le matricule doit être un nombre entier.' })
+  @Min(1, { message: 'Le matricule doit être un entier positif.' })
   matricule!: number;
 
   @IsString()
@@ -31,8 +34,10 @@ export class AgentInputDto {
   @IsEnum(StatutPEC)
   statutPEC!: StatutPEC;
 
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
+  @PasDansLeFutur()
+  @AnneeMinimale(1900)
   dateNaissance!: Date;
 
   @IsEnum(Sexe)
@@ -45,8 +50,8 @@ export class AgentInputDto {
   @IsString()
   observationMatricule?: string | null;
 
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateEntree!: Date;
 
   @IsOptional()

@@ -9,6 +9,7 @@ import {
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ProviderStatus } from '../types/provider.types.js';
+import { DateCalendaire } from '../../../common/validators/date.validators.js';
 
 export class CreateProviderDto {
   @ApiProperty()
@@ -36,13 +37,13 @@ export class CreateProviderDto {
   stat!: string;
 
   @ApiProperty({ type: String, format: 'date', example: '2026-01-01' })
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateDebutConvention!: Date;
 
   @ApiProperty({ type: String, format: 'date', example: '2026-12-31' })
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateFinConvention!: Date;
 
   @ApiProperty()
@@ -108,14 +109,14 @@ export class UpdateProviderDto {
 
   @ApiPropertyOptional({ type: String, format: 'date' })
   @IsOptional()
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateDebutConvention?: Date;
 
   @ApiPropertyOptional({ type: String, format: 'date' })
   @IsOptional()
-  @Type(() => Date)
-  @IsDate()
+  @DateCalendaire()
+  @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateFinConvention?: Date;
 
   @ApiPropertyOptional()
