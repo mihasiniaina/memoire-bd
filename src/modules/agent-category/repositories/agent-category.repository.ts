@@ -8,6 +8,7 @@ import type {
   UpdatePartialAgentCategory,
 } from '../types/agent-category.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /**
  * Accès aux données de la table `categorie_agent`. Le paramètre `tx` optionnel permet
@@ -27,7 +28,7 @@ export class AgentCategoryRepository {
 
   /** Convertit une catégorie Prisma vers le contrat de lecture. */
   private toReadAgentCategory(category: CategorieAgent): ReadAgentCategory {
-    return { id: category.id, codeCategory: category.codeCategory };
+    return { id: category.id, codeCategory: category.codeCategory, version: versionDe(category.updatedAt) };
   }
 
   /** Liste les catégories triées par code. */

@@ -9,4 +9,6 @@ export type UpdatePartialProviderCategory = {
 export type ReadProviderCategory = {
   id: number;
   nom: string;
+  /** Version de la fiche, à renvoyer dans `If-Match` pour la modifier. */
+  version: string;
 };

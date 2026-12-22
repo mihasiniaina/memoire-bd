@@ -44,4 +44,7 @@ export class ProviderResponseDto implements ReadProvider {
 
   @ApiProperty()
   categorieID!: number;
+
+  @ApiProperty({ description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version!: string;
 }

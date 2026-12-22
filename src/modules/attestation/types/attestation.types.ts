@@ -52,6 +52,8 @@ export type ReadAttestation = {
   idpBeneficiaire: string;
   datePEC: Date;
   createdAt: Date;
+  /** Version de la fiche, à renvoyer dans `If-Match` pour la modifier. */
+  version: string;
   attestationStatut: StatutAttestation;
   beneficiary: ReadBeneficiary;
 };

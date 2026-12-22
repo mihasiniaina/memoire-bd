@@ -8,6 +8,7 @@ import type {
   UpdatePartialProviderCategory,
 } from '../types/provider-category.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /**
  * Accès aux données de la table `categorie_prestataire`. Le paramètre `tx` optionnel permet
@@ -29,7 +30,7 @@ export class ProviderCategoryRepository {
   private toReadProviderCategory(
     category: CategoriePrestataire,
   ): ReadProviderCategory {
-    return { id: category.id, nom: category.nom };
+    return { id: category.id, nom: category.nom, version: versionDe(category.updatedAt) };
   }
 
   /** Liste les catégories triées par nom. */

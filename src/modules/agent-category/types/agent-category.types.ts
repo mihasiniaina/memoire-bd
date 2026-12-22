@@ -9,4 +9,6 @@ export type UpdatePartialAgentCategory = {
 export type ReadAgentCategory = {
   id: number;
   codeCategory: string;
+  /** Version de la fiche, à renvoyer dans `If-Match` pour la modifier. */
+  version: string;
 };

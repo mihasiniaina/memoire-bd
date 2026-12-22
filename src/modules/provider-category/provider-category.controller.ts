@@ -20,6 +20,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Référentiel des catégories de prestataire : lecture ouverte aux utilisateurs connectés, écriture protégée. */
 @Controller('provider-categories')
@@ -51,6 +52,7 @@ export class ProviderCategoryController {
   }
 
   /** Renomme une catégorie de prestataire. */
+  @ApiIfMatch()
   @Patch(':id')
 
   @RequiertPermissions(PERMISSIONS.categories.modifier)
@@ -60,7 +62,8 @@ export class ProviderCategoryController {
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: UpdateProviderCategoryDto,
+    @VersionAttendue() version?: Date,
   ): Promise<ProviderCategoryResponseDto> {
-    return this.updateProviderCategoryUseCase.updatePartial(id, body);
+    return this.updateProviderCategoryUseCase.updatePartial(id, body, version);
   }
 }

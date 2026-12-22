@@ -34,6 +34,9 @@ export class AttestationResponseDto implements ReadAttestation {
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;
 
+  @ApiProperty({ description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version!: string;
+
   @ApiProperty({ enum: StatutAttestation })
   attestationStatut!: StatutAttestation;
 

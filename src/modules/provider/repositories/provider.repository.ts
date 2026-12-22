@@ -10,6 +10,7 @@ import {
   type UpdatePartialProvider,
 } from '../types/provider.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /**
  * Accès aux données de la table `prestataire`. Le paramètre `tx` optionnel permet
@@ -44,6 +45,7 @@ export class ProviderRepository {
       observation: provider.observation,
       lieuID: provider.lieuID,
       categorieID: provider.categorieID,
+      version: versionDe(provider.updatedAt),
     };
   }
 

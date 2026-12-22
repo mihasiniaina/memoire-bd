@@ -18,6 +18,7 @@ import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { env } from '../../../common/settings/env.validator.js';
 import { NotificationService } from '../../notification/notification.service.js';
 import { etatAttestation } from '../domain/etat-attestation.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'une attestation et régénération de son PDF. */
 @Injectable()
@@ -43,15 +44,18 @@ export class UpdateAttestationUseCase {
    * @param attestationId - Identifiant de l'attestation.
    * @param dto - Champs à modifier.
    * @throws RecordNotFoundError si l'attestation ou une donnée liée n'existe pas.
+   * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    * @throws TransitionAttestationInterditeError (409) si l'attestation est déjà décidée.
    * @throws UnprocessableEntityException si l'agent actif n'a pas de fonction ou de structure.
    */
   async execute(
     attestationId: number,
     dto: UpdateAttestationUseCaseType,
+    version?: Date,
   ): Promise<void> {
     const { attestationData, oldPath } = await this.prisma.$transaction(
       async (tx) => {
+        await verifierVersion(tx, '"pec"."attestations"', 'id', attestationId, version);
         const oldAttestation = await this.attestationRepository.findById(
           attestationId,
           tx,

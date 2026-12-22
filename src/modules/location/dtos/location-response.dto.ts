@@ -7,4 +7,7 @@ export class LocationResponseDto implements ReadLieu {
 
   @ApiProperty()
   nom!: string;
+
+  @ApiProperty({ description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version!: string;
 }

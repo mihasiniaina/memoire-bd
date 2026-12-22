@@ -40,6 +40,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Gestion des prestataires et de leur convention PDF ; la lecture exige `prestataires.lire`. */
 @Controller('providers')
@@ -162,11 +163,13 @@ export class ProviderController {
   @Notifier('PRESTATAIRE_MODIFIE')
   @ActionMetier('Modification d’un prestataire')
   @ApiOkResponse({ type: ProviderResponseDto })
+  @ApiIfMatch()
   async update(
     @Param('id', ParseIntPipe) idProvider: number,
     @Body() body: UpdateProviderDto,
+    @VersionAttendue() version?: Date,
   ): Promise<ProviderResponseDto> {
-    return this.updateProviderUseCase.updatePartial(idProvider, body);
+    return this.updateProviderUseCase.updatePartial(idProvider, body, version);
   }
 
   /**

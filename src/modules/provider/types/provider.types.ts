@@ -41,6 +41,8 @@ export type ReadProvider = {
   observation: string | null;
   lieuID: number;
   categorieID: number;
+  /** Version de la fiche, à renvoyer dans `If-Match` pour la modifier. */
+  version: string;
 };
 
 export type FilterProvider = {

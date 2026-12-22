@@ -15,6 +15,7 @@ import {
 } from '../types/attestation.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 const ATTESTATION_INCLUDE = {
   beneficiaire: { include: BENEFICIARY_INCLUDE },
@@ -55,6 +56,7 @@ export class AttestationRepository {
       idpBeneficiaire: attestation.idpBeneficiaire,
       datePEC: attestation.datePEC,
       createdAt: attestation.createdAt,
+      version: versionDe(attestation.updatedAt),
       attestationStatut: attestation.statut,
       beneficiary: toReadBeneficiary(attestation.beneficiaire),
     };

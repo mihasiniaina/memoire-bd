@@ -17,6 +17,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Référentiel des lieux : lecture ouverte aux utilisateurs connectés, écriture protégée. */
 @Controller('locations')
@@ -52,10 +53,12 @@ export class LieuController {
   @Notifier('LIEU_MODIFIE')
   @ActionMetier('Modification d’un lieu')
   @ApiOkResponse({ type: LocationResponseDto })
+  @ApiIfMatch()
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: UpdateLieuDto,
+    @VersionAttendue() version?: Date,
   ): Promise<LocationResponseDto> {
-    return this.updateLieuUseCase.updatePartial(id, body);
+    return this.updateLieuUseCase.updatePartial(id, body, version);
   }
 }

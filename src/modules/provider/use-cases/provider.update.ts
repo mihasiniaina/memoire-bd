@@ -5,6 +5,7 @@ import type {
   UpdatePartialProvider,
 } from '../types/provider.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'un prestataire. */
 @Injectable()
@@ -23,13 +24,17 @@ export class UpdateProviderUseCase {
   async updatePartial(
     id: number,
     input: UpdatePartialProvider,
+    version?: Date,
   ): Promise<ReadProvider> {
     // Aucun champ fourni : on évite un UPDATE inutile et on renvoie l'enregistrement existant.
     if (Object.values(input).every((value) => value === undefined)) {
       return this.providerRepository.findById(id);
     }
     return this.notifications.executerEtNotifier(
-      (tx) => this.providerRepository.updatePartial(id, input, tx),
+      async (tx) => {
+        await verifierVersion(tx, '"pec"."prestataires"', 'id', id, version);
+        return this.providerRepository.updatePartial(id, input, tx);
+      },
       (r) => ({
         type: 'PRESTATAIRE_MODIFIE',
         ressourceId: String(r.id),

@@ -34,7 +34,7 @@ async function bootstrap() {
     origin: env.FRONTEND_BASE_URL,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'If-Match'],
   });
   await app.listen(process.env.PORT ?? 3000);
 }

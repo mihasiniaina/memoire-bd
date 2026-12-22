@@ -5,6 +5,7 @@ import type {
   UpdatePartialProviderCategory,
 } from '../types/provider-category.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'une catégorie de prestataire. */
 @Injectable()
@@ -23,13 +24,17 @@ export class UpdateProviderCategoryUseCase {
   async updatePartial(
     id: number,
     input: UpdatePartialProviderCategory,
+    version?: Date,
   ): Promise<ReadProviderCategory> {
     // Aucun champ fourni : on évite un UPDATE inutile et on renvoie l'enregistrement existant.
     if (input.nom == null) {
       return this.providerCategoryRepository.findById(id);
     }
     return this.notifications.executerEtNotifier(
-      (tx) => this.providerCategoryRepository.updatePartial(id, input, tx),
+      async (tx) => {
+        await verifierVersion(tx, '"pec"."categories_prestataire"', 'id', id, version);
+        return this.providerCategoryRepository.updatePartial(id, input, tx);
+      },
       (r) => ({
         type: 'CATEGORIE_PRESTATAIRE_MODIFIE',
         ressourceId: String(r.id),

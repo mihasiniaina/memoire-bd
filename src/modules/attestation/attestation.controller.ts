@@ -30,6 +30,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Attestations de prise en charge : demande, modification, validation, aperçu et PDF. */
 @Controller('attestations')
@@ -62,11 +63,13 @@ export class AttestationController {
   @ActionMetier('Modification d’une attestation de prise en charge')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Attestation mise à jour.' })
+  @ApiIfMatch()
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdatePartialAttestationDto,
+    @VersionAttendue() version?: Date,
   ) {
-    await this.attestationUpdateUseCase.execute(id, dto);
+    await this.attestationUpdateUseCase.execute(id, dto, version);
   }
 
   /** Valide une attestation et prévient son demandeur. */

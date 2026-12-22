@@ -16,13 +16,14 @@ export class UpdateLieuUseCase {
    * Sans nouveau nom, renvoie le lieu inchangé.
    *
    * @throws RecordNotFoundError si le lieu n'existe pas.
+   * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    */
-  async updatePartial(id: number, input: UpdatePartialLieu): Promise<ReadLieu> {
+  async updatePartial(id: number, input: UpdatePartialLieu, version?: Date): Promise<ReadLieu> {
     if (input.nom == null) {
       return this.lieuRepository.findById(id);
     }
     return this.notifications.executerEtNotifier(
-      (tx) => this.lieuRepository.updatePartial(id, input, tx),
+      (tx) => this.lieuRepository.updatePartial(id, input, tx, version),
       (r) => ({
         type: 'LIEU_MODIFIE',
         ressourceId: String(r.id),

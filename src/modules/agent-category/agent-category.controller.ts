@@ -20,6 +20,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Référentiel des catégories d'agent : lecture ouverte aux utilisateurs connectés, écriture protégée. */
 @Controller('agent-categories')
@@ -60,6 +61,7 @@ export class AgentCategoryController {
   }
 
   /** Modifie le code d'une catégorie d'agent. */
+  @ApiIfMatch()
   @Patch(':id')
 
   @RequiertPermissions(PERMISSIONS.categories.modifier)
@@ -69,7 +71,8 @@ export class AgentCategoryController {
   async update(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: UpdateAgentCategoryDto,
+    @VersionAttendue() version?: Date,
   ): Promise<AgentCategoryResponseDto> {
-    return this.updateAgentCategoryUseCase.updatePartial(id, body);
+    return this.updateAgentCategoryUseCase.updatePartial(id, body, version);
   }
 }
