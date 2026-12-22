@@ -10,9 +10,12 @@ import { env } from './common/settings/env.validator.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
+  // Nest essaie les filtres globaux du dernier au premier : le filtre fourre-tout
+  // (@Catch()) doit donc venir en premier, sinon il intercepte aussi les
+  // SoftDeleteError (demandes de suppression) et les transforme en 500.
   app.useGlobalFilters(
-    new SoftDeleteExceptionFilter(),
     new ApplicationExceptionFilter(),
+    new SoftDeleteExceptionFilter(),
   );
   app.useGlobalPipes(
     new ValidationPipe({
