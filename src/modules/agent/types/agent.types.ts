@@ -33,6 +33,8 @@ export type CreateAgent = {
 };
 
 export type ReadAgent = {
+  /** Version de la fiche, à renvoyer dans `If-Match` pour la modifier. */
+  version: string;
   id: number;
   matricule: number;
   fonction?: string | null;
@@ -54,6 +56,8 @@ export type ReadAgent = {
 
 export type UpdatePartialAgent = {
   matricule: number;
+  /** Force la date de modification (version de la fiche). */
+  updatedAt?: Date;
   fonction?: string | null;
   statutPEC?: StatutPEC | null;
   observationMatricule?: string | null;

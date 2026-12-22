@@ -41,6 +41,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Gestion de la famille des agents (conjoints et enfants) et de leurs cartes sociales. */
 @Controller('agent-families')
@@ -100,14 +101,18 @@ export class AgentFamilyController {
   @ActionMetier('Modification d’un conjoint')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Conjoint mis à jour.' })
+  @ApiIfMatch()
   async updateSpouse(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdatePartialFamilleAgentDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     const { nom, prenom, dateNaissance, sexe } = dto;
-    await this.updateConjointUseCase.updatePartial(id, {
-      personne: { nom, prenom, dateNaissance, sexe },
-    });
+    await this.updateConjointUseCase.updatePartial(
+      id,
+      { personne: { nom, prenom, dateNaissance, sexe } },
+      version,
+    );
   }
 
   /** Remplace la carte sociale d'un conjoint ; la nouvelle image est supprimée en cas d'échec. */
@@ -179,14 +184,18 @@ export class AgentFamilyController {
   @ActionMetier('Modification d’un enfant')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Enfant mis à jour.' })
+  @ApiIfMatch()
   async updateChild(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdatePartialFamilleAgentDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     const { nom, prenom, dateNaissance, sexe } = dto;
-    await this.updateEnfantUseCase.updatePartial(id, {
-      personne: { nom, prenom, dateNaissance, sexe },
-    });
+    await this.updateEnfantUseCase.updatePartial(
+      id,
+      { personne: { nom, prenom, dateNaissance, sexe } },
+      version,
+    );
   }
 
   /** Remplace la carte sociale d'un enfant ; la nouvelle image est supprimée en cas d'échec. */

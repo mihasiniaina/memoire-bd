@@ -33,4 +33,7 @@ export class BeneficiaryResponseDto implements ReadBeneficiary {
 
   @ApiProperty({ type: String, nullable: true })
   carteProfessionnellePath!: string | null;
+
+  @ApiProperty({ description: 'Version de la fiche, à renvoyer dans If-Match pour modifier l’observation.' })
+  version!: string;
 }

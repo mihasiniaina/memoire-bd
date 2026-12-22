@@ -42,6 +42,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Référentiel de la structure organisationnelle : agences, directions et services. */
 @Controller('organizational-structures')
@@ -95,14 +96,16 @@ export class StructureOrganisationnelleController {
   @ActionMetier('Modification d’une agence')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agence mise à jour.' })
+  @ApiIfMatch()
   async updateAgence(
     @Param('code-agence') codeAgence: string,
     @Body() dto: UpdateAgenceDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     await this.updateAgenceUseCase.execute({
       codeAgence,
       nomAgence: dto.nomAgence,
-    });
+    }, version);
   }
 
   /** Crée une direction et sa structure organisationnelle. */
@@ -142,14 +145,16 @@ export class StructureOrganisationnelleController {
   @ActionMetier('Modification d’une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Direction mise à jour.' })
+  @ApiIfMatch()
   async updateDirection(
     @Param('code-direction') codeDirection: string,
     @Body() dto: UpdateDirectionDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     await this.updateDirectionUseCase.execute({
       codeDirection,
       nomDirection: dto.nomDirection,
-    });
+    }, version);
   }
 
   /** Liste les services d'une direction. */
@@ -198,14 +203,16 @@ export class StructureOrganisationnelleController {
   @ActionMetier('Renommage d’un service')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Nom du service mis à jour.' })
+  @ApiIfMatch()
   async updateServiceNom(
     @Param('code-service') codeService: string,
     @Body() dto: UpdateServiceNomDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     await this.updateServiceUseCase.updateNom({
       codeService,
       nomService: dto.nomService,
-    });
+    }, version);
   }
 
   /** Rattache un service à une autre direction, ainsi que ses agents. */
@@ -216,13 +223,15 @@ export class StructureOrganisationnelleController {
   @ActionMetier('Rattachement d’un service à une direction')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Direction du service mise à jour.' })
+  @ApiIfMatch()
   async updateServiceCodeDirection(
     @Param('code-service') codeService: string,
     @Body() dto: UpdateServiceCodeDirectionDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     await this.updateServiceUseCase.updateCodeDirection({
       codeService,
       codeDirection: dto.codeDirection,
-    });
+    }, version);
   }
 }

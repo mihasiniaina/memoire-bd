@@ -3,6 +3,7 @@ import { AgenceRepository } from '../repositories/agence.repository.js';
 import type { UpdateAgence } from '../types/agence.types.js';
 import type { UpdateAgenceUseCaseInput } from '../types/use-case.structure-orga.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'une agence. */
 @Injectable()
@@ -22,10 +23,13 @@ export class UpdateAgenceUseCase {
    *
    * @throws RecordNotFoundError si l'agence n'existe pas.
    */
-  async execute(input: UpdateAgenceUseCaseInput): Promise<void> {
+  async execute(input: UpdateAgenceUseCaseInput, version?: Date): Promise<void> {
     const modification = this.toUpdateAgence(input);
     await this.notifications.executerEtNotifier(
-      (tx) => this.agenceRepository.update(input.codeAgence, modification, tx),
+      async (tx) => {
+        await verifierVersion(tx, '"personnel"."agences"', 'code_agence', input.codeAgence, version);
+        return this.agenceRepository.update(input.codeAgence, modification, tx);
+      },
       () => ({
         type: 'STRUCTURE_MODIFIE',
         ressourceId: input.codeAgence,

@@ -3,6 +3,8 @@ import type { ReadService } from './service.types.js';
 export type ReadDirection = {
   codeDirection: string;
   nom: string;
+  /** Version de la fiche (lecture seulement), à renvoyer dans `If-Match` pour la modifier. */
+  version?: string;
 };
 
 export type CreateDirection = ReadDirection;

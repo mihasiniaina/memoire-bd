@@ -7,6 +7,7 @@ import type {
   UpdateServiceCodeDirectionUseCaseInput,
 } from '../types/use-case.structure-orga.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'un service. */
 @Injectable()
@@ -23,9 +24,12 @@ export class UpdateServiceUseCase {
    *
    * @throws RecordNotFoundError si le service n'existe pas.
    */
-  async updateNom(input: UpdateServiceNomUseCaseInput): Promise<void> {
+  async updateNom(input: UpdateServiceNomUseCaseInput, version?: Date): Promise<void> {
     await this.notifications.executerEtNotifier(
-      (tx) => this.serviceRepository.update(input.codeService, { nom: input.nomService }, tx),
+      async (tx) => {
+        await verifierVersion(tx, '"personnel"."services"', 'code_service', input.codeService, version);
+        return this.serviceRepository.update(input.codeService, { nom: input.nomService }, tx);
+      },
       () => ({
         type: 'STRUCTURE_MODIFIE',
         ressourceId: input.codeService,
@@ -44,8 +48,10 @@ export class UpdateServiceUseCase {
    */
   async updateCodeDirection(
     input: UpdateServiceCodeDirectionUseCaseInput,
+    version?: Date,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      await verifierVersion(tx, '"personnel"."services"', 'code_service', input.codeService, version);
       await this.serviceRepository.update(
         input.codeService,
         { codeDirection: input.codeDirection },

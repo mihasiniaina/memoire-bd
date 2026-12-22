@@ -12,6 +12,7 @@ import type { UpdatePartialAgent } from '../types/agent.types.js';
 import type { UpdatePartialPersonne } from '../../personne/personne.types.js';
 import { FileStorageService } from '../../../infrastructure/storage/file-storage.service.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'un agent et de sa carte professionnelle. */
 @Injectable()
@@ -62,18 +63,26 @@ export class UpdateAgentUseCase {
    *
    * @param input - Matricule et champs à modifier.
    * @throws RecordNotFoundError si l'agent ou la personne n'existe pas.
+   * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    */
-  async updatePartial(input: AgentUpdatePartial): Promise<void> {
+  async updatePartial(input: AgentUpdatePartial, version?: Date): Promise<void> {
     const { personne, agent } = this.splitPartialInput(input);
 
     await this.prisma.$transaction(async (tx) => {
+      await verifierVersion(tx, '"personnel"."agents"', 'matricule', input.matricule, version);
       const existingAgent = await this.agentRepository.findByMatricule(
         input.matricule,
         tx,
       );
       if (!existingAgent) throw new RecordNotFoundError('Agent');
 
-      await this.agentRepository.updatePartial(existingAgent.id, agent, tx);
+      // La version est celle de la ligne agent : on la fait avancer même quand seuls
+      // des champs de la personne (nom, prénom…) changent.
+      await this.agentRepository.updatePartial(
+        existingAgent.id,
+        { ...agent, updatedAt: new Date() },
+        tx,
+      );
       await this.personneRepository.update(existingAgent.id, personne, tx);
 
       const updatedPersonne = await this.personneRepository.findById(

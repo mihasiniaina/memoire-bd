@@ -9,6 +9,7 @@ import type {
   UpdateDirection,
 } from '../types/direction.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 type DirectionWithServices = Prisma.DirectionGetPayload<{
   include: { services: true };
@@ -37,6 +38,7 @@ export class DirectionRepository {
     return {
       codeDirection: direction.codeDirection,
       nom: direction.nom,
+      version: versionDe(direction.updatedAt),
     };
   }
 
@@ -50,6 +52,7 @@ export class DirectionRepository {
         codeService: service.codeService,
         nom: service.nom,
         codeDirection: service.codeDirection,
+        version: versionDe(service.updatedAt),
       })),
     };
   }

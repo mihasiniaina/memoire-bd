@@ -36,6 +36,8 @@ export type BeneficiaryLien =
     };
 
 export type ReadBeneficiary = {
+  /** Version de la fiche, à renvoyer dans `If-Match` pour modifier l'observation. */
+  version: string;
   nom: string;
   prenom: string;
   dateNaissance: Date;

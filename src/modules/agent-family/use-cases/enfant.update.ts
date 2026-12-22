@@ -6,6 +6,7 @@ import { FileStorageService } from '../../../infrastructure/storage/file-storage
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
 import type { UpdatePartialEnfant } from '../types/enfant.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'un enfant d'agent. */
 @Injectable()
@@ -26,11 +27,12 @@ export class UpdateEnfantUseCase {
    * @param input - Champs d'identité à modifier.
    * @throws RecordNotFoundError si l'enfant n'existe pas.
    */
-  async updatePartial(id: number, input: UpdatePartialEnfant): Promise<void> {
+  async updatePartial(id: number, input: UpdatePartialEnfant, version?: Date): Promise<void> {
     const { personne } = input;
     if (!personne || Object.keys(omitNullish(personne)).length === 0) return;
 
     await this.prisma.$transaction(async (tx) => {
+      await verifierVersion(tx, '"identifiant"."personnes"', 'id', id, version);
       await this.enfantRepository.findById(id, tx);
       await this.personneRepository.update(id, personne, tx);
       const modifie = await this.enfantRepository.findById(id, tx);

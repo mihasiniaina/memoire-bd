@@ -225,6 +225,7 @@ export class AgentRepository {
       serviceID: agent.codeService,
       fonction: agent.fonction,
       categorieID: agent.categorieID,
+      updatedAt: agent.updatedAt,
     });
 
     const updated = await this.client(tx).agent.update({

@@ -6,6 +6,7 @@ import {
   type ReadPersonneAgent,
 } from '../types/agent.types.js';
 import { Sexe, type ReadPersonne } from '../../personne/personne.types.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /** Convertit le sexe Prisma vers l'enum public du module Personne. */
 export function mapPersonneToRead(personne: Personne): ReadPersonne {
@@ -20,6 +21,7 @@ export function mapAgentToRead(
     dateAjout: agent.createdAt,
     ajoutePar: agent.createdByUser?.nom ?? null,
     id: agent.id,
+    version: versionDe(agent.updatedAt),
     matricule: agent.matricule,
     observationMatricule: agent.observationMatricule,
     carteProfessionnellePath: agent.carteProfessionnellePath,

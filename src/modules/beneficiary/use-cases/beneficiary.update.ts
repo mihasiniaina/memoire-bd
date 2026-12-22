@@ -5,6 +5,7 @@ import type {
   UpdateObservationBeneficiary,
 } from '../types/beneficiary.types.js';
 import { NotificationService } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'un bénéficiaire. */
 @Injectable()
@@ -25,14 +26,17 @@ export class UpdateBeneficiaryUseCase {
   async updateObservation(
     idp: string,
     input: UpdateObservationBeneficiary,
+    version?: Date,
   ): Promise<ReadBeneficiary> {
     return this.notifications.executerEtNotifier(
-      (tx) =>
-        this.beneficiaryRepository.updateObservation(
+      async (tx) => {
+        await verifierVersion(tx, '"pec"."beneficiaires"', 'idp', idp, version);
+        return this.beneficiaryRepository.updateObservation(
           idp,
           { observationIDP: input.observationIDP ?? null },
           tx,
-        ),
+        );
+      },
       (r) => ({
         type: 'BENEFICIAIRE_MODIFIE',
         ressourceId: r.idp,

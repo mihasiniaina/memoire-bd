@@ -53,6 +53,9 @@ export class AgentResponseDto implements AgentUseCaseTypes {
 
   @ApiProperty({ type: String, nullable: true, description: 'Nom de l’utilisateur qui a ajouté l’agent.' })
   ajoutePar!: string | null;
+
+  @ApiProperty({ description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version!: string;
 }
 
 class AgentDetailResponseDto {

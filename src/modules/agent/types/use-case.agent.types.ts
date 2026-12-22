@@ -28,10 +28,12 @@ export type AgentUseCaseTypes = {
   /** Renseignés en lecture seulement (absents à la création). */
   dateAjout?: Date;
   ajoutePar?: string | null;
+  version?: string;
 };
 
 /** Agent tel que la lecture le renvoie : avec sa date d'ajout et son auteur. */
 export type AgentReadResult = AgentUseCaseTypes & {
+  version: string;
   dateAjout: Date;
   ajoutePar: string | null;
 };

@@ -6,6 +6,7 @@ import { FileStorageService } from '../../../infrastructure/storage/file-storage
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
 import type { UpdatePartialConjoint } from '../types/conjoint.types.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'un conjoint d'agent. */
 @Injectable()
@@ -26,11 +27,12 @@ export class UpdateConjointUseCase {
    * @param input - Champs d'identité à modifier.
    * @throws RecordNotFoundError si le conjoint n'existe pas.
    */
-  async updatePartial(id: number, input: UpdatePartialConjoint): Promise<void> {
+  async updatePartial(id: number, input: UpdatePartialConjoint, version?: Date): Promise<void> {
     const { personne } = input;
     if (!personne || Object.keys(omitNullish(personne)).length === 0) return;
 
     await this.prisma.$transaction(async (tx) => {
+      await verifierVersion(tx, '"identifiant"."personnes"', 'id', id, version);
       await this.conjointRepository.findById(id, tx);
       await this.personneRepository.update(id, personne, tx);
       const modifie = await this.conjointRepository.findById(id, tx);

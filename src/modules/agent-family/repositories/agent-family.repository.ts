@@ -5,6 +5,7 @@ import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js'
 import type { ReadAgentFamily } from '../types/agent-family.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { Sexe } from '../../personne/personne.types.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 const FAMILLE_AGENT_INCLUDE = {
   personne: true,
@@ -38,6 +39,7 @@ export class FamilleAgentRepository {
   ): ReadAgentFamily {
     const family: ReadAgentFamily = {
       id: agentFamily.id,
+      version: versionDe(agentFamily.personne.updatedAt),
       nom: agentFamily.personne.nom,
       prenom: agentFamily.personne.prenom,
       dateNaissance: agentFamily.personne.dateNaissance,

@@ -9,6 +9,11 @@ export class AgenceResponseDto implements ReadAgence {
 
   @ApiProperty()
   nomAgence!: string;
+
+  // Toujours renseignée en lecture ; optionnelle en TypeScript car le type de
+  // lecture sert aussi à la création.
+  @ApiProperty({ required: true, description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version?: string;
 }
 
 export class ServiceResponseDto implements ReadService {
@@ -20,6 +25,11 @@ export class ServiceResponseDto implements ReadService {
 
   @ApiProperty()
   codeDirection!: string;
+
+  // Toujours renseignée en lecture ; optionnelle en TypeScript car le type de
+  // lecture sert aussi à la création.
+  @ApiProperty({ required: true, description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version?: string;
 }
 
 class DirectionResponseDto {
@@ -28,6 +38,11 @@ class DirectionResponseDto {
 
   @ApiProperty()
   nom!: string;
+
+  // Toujours renseignée en lecture ; optionnelle en TypeScript car le type de
+  // lecture sert aussi à la création.
+  @ApiProperty({ required: true, description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version?: string;
 }
 
 export class DirectionAvecServicesResponseDto

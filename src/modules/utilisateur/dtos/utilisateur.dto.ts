@@ -187,6 +187,9 @@ export class UtilisateurResponseDto {
 
   @ApiProperty()
   updatedAt!: Date;
+
+  @ApiProperty({ description: 'Version de la fiche, à renvoyer dans If-Match pour la modifier.' })
+  version!: string;
 }
 
 export class UtilisateurReponseAvecMessageDto {

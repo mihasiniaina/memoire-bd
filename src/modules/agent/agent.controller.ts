@@ -48,6 +48,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Gestion des agents ; la lecture exige `agents.lire`. */
 @Controller('agents')
@@ -109,16 +110,18 @@ export class AgentController {
   @ActionMetier('Modification d’un agent')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiNoContentResponse({ description: 'Agent mis à jour.' })
+  @ApiIfMatch()
   async update(
     @Param('matricule', ParseIntPipe) matricule: number,
     @Body() dto: AgentUpdateDto,
+    @VersionAttendue() version?: Date,
   ): Promise<void> {
     const inputUseCase: AgentUpdatePartial = {
       ...dto,
       matricule,
     };
 
-    await this.updateAgentUseCase.updatePartial(inputUseCase);
+    await this.updateAgentUseCase.updatePartial(inputUseCase, version);
   }
 
   /** Met l'agent à la retraite : le détache de sa structure, de son service et de sa fonction. */

@@ -2,6 +2,7 @@ import type { Prisma } from '../../../generated/prisma/client.js';
 import { Sexe } from '../../personne/personne.types.js';
 import { CodeFamille } from '../types/idp.types.js';
 import type { ReadBeneficiary } from '../types/beneficiary.types.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /** Relations nécessaires pour construire le contrat de lecture d'un bénéficiaire. */
 export const BENEFICIARY_INCLUDE = {
@@ -60,6 +61,7 @@ export function toReadBeneficiary(
     sexe: Sexe[personne.sexe],
     idp: beneficiary.idp,
     observationIDP: beneficiary.observationIDP,
+    version: versionDe(beneficiary.updatedAt),
     matricule: resolveMatricule(personne),
     codeFamille: resolveCodeFamille(personne),
     carteSocialePath: familleAgent?.carteSocialePath ?? null,

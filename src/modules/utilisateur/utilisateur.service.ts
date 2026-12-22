@@ -20,6 +20,7 @@ import {
   type UtilisateurResponseDto,
 } from './dtos/utilisateur.dto.js';
 import { NotificationService, champsFournis } from '../notification/notification.service.js';
+import { verifierVersion, versionDe, versionPerimee } from '../../common/concurrence/version.js';
 
 const UTILISATEUR_SELECT = {
   id: true,
@@ -253,7 +254,7 @@ export class UtilisateurService {
   async modifier(
     id: number,
     donnees: ModifierUtilisateurDto,
-    options: { profil?: string } = {},
+    options: { profil?: string; version?: Date } = {},
   ): Promise<UtilisateurResponseDto> {
     if (
       donnees.nom === undefined &&
@@ -273,10 +274,16 @@ export class UtilisateurService {
         nom: true,
         email: true,
         profil: true,
+        updatedAt: true,
       },
     });
     if (existant === null) {
       throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
+    }
+    // Contrôle anticipé, avant l'appel à Keycloak ; il est refait de façon
+    // atomique dans la transaction.
+    if (options.version && existant.updatedAt.getTime() !== options.version.getTime()) {
+      throw versionPerimee();
     }
 
     const email = donnees.email?.trim().toLowerCase();
@@ -325,8 +332,9 @@ export class UtilisateurService {
 
     try {
       await this.notifications.executerEtNotifier(
-        (tx) =>
-          tx.utilisateur.update({
+        async (tx) => {
+          await verifierVersion(tx, '"utilisateur"."utilisateur"', 'id', id, options.version);
+          return tx.utilisateur.update({
             where: { id },
             data: {
               nom: donnees.nom,
@@ -336,7 +344,8 @@ export class UtilisateurService {
                 : { profil: options.profil }),
             },
             select: { nom: true },
-          }),
+          });
+        },
         (u) => ({
           type: 'UTILISATEUR_MODIFIE',
           ressourceId: String(id),
@@ -735,6 +744,7 @@ export class UtilisateurService {
       })),
       createdAt: utilisateur.createdAt,
       updatedAt: utilisateur.updatedAt,
+      version: versionDe(utilisateur.updatedAt),
     };
   }
 }

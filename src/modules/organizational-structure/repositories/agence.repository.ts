@@ -8,6 +8,7 @@ import type {
   UpdateAgence,
 } from '../types/agence.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /**
  * Accès aux données de la table `agence`. Le paramètre `tx` optionnel permet
@@ -30,6 +31,7 @@ export class AgenceRepository {
     return {
       codeAgence: agence.codeAgence,
       nomAgence: agence.nomAgence,
+      version: versionDe(agence.updatedAt),
     };
   }
 

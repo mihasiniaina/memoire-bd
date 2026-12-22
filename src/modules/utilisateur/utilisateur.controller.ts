@@ -46,6 +46,7 @@ import {
 } from './dtos/utilisateur.dto.js';
 import { UtilisateurService } from './utilisateur.service.js';
 import { Notifier } from '../notification/notifier.decorator.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 const VALIDATION_PAYLOAD = new ValidationPipe({
   transform: true,
@@ -163,6 +164,7 @@ export class UtilisateurController {
    * qui est supprimée après succès ; la nouvelle est supprimée en cas d'échec.
    */
   @Patch(':id')
+  @ApiIfMatch()
   @Notifier('UTILISATEUR_MODIFIE')
   @RequiertPermissions('utilisateurs.modifier')
   @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
@@ -188,6 +190,7 @@ export class UtilisateurController {
     @Body() donnees: ModifierUtilisateurDto,
     @UploadedFile(createOptionalImageFilePipe())
     image?: Express.Multer.File,
+    @VersionAttendue() version?: Date,
   ): Promise<UtilisateurReponseAvecMessageDto> {
     const ancienProfil = image
       ? (await this.utilisateurs.obtenir(id)).profil
@@ -199,6 +202,7 @@ export class UtilisateurController {
     try {
       utilisateur = await this.utilisateurs.modifier(id, donnees, {
         profil: nouveauProfil,
+        version,
       });
     } catch (erreur: unknown) {
       if (nouveauProfil !== undefined) {

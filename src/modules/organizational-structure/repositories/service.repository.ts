@@ -8,6 +8,7 @@ import type {
   UpdateService,
 } from '../types/service.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
+import { versionDe } from '../../../common/concurrence/version.js';
 
 /**
  * Accès aux données de la table `service`. Le paramètre `tx` optionnel permet
@@ -31,6 +32,7 @@ export class ServiceRepository {
       codeService: service.codeService,
       nom: service.nom,
       codeDirection: service.codeDirection,
+      version: versionDe(service.updatedAt),
     };
   }
 

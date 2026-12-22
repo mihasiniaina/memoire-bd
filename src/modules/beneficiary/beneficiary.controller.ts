@@ -15,6 +15,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
 
 /** Consultation des bénéficiaires (agents, conjoints, enfants) ; la lecture exige `beneficiaires.lire`. */
 @Controller('beneficiaries')
@@ -55,10 +56,12 @@ export class BeneficiaryController {
   @Notifier('BENEFICIAIRE_MODIFIE')
   @ActionMetier('Mise à jour de l’observation d’un bénéficiaire')
   @ApiOkResponse({ type: BeneficiaryResponseDto })
+  @ApiIfMatch()
   async updateObservation(
     @Param('idp') idp: string,
     @Body() body: UpdateObservationBeneficiaryDto,
+    @VersionAttendue() version?: Date,
   ): Promise<BeneficiaryResponseDto> {
-    return await this.updateBeneficiaryUseCase.updateObservation(idp, body);
+    return await this.updateBeneficiaryUseCase.updateObservation(idp, body, version);
   }
 }
