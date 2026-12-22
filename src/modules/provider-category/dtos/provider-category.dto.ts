@@ -1,14 +1,13 @@
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsOptional } from 'class-validator';
+import { Libelle } from '../../../common/validators/libelle.validators.js';
 
 export class CreateProviderCategoryDto {
-  @IsString()
-  @IsNotEmpty()
+  @Libelle()
   nom!: string;
 }
 
 export class UpdateProviderCategoryDto {
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @Libelle()
   nom?: string;
 }

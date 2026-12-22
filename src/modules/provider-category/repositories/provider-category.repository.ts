@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { CategoriePrestataire } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
@@ -50,11 +50,30 @@ export class ProviderCategoryRepository {
     return this.toReadProviderCategory(category);
   }
 
+  /**
+   * Refuse un nom déjà pris (comparaison sans tenir compte de la casse).
+   *
+   * @throws ConflictException si un autre enregistrement porte ce nom.
+   */
+  private async assertNomLibre(nom: string, tx?: DbClient, exclureId?: number): Promise<void> {
+    const existant = await this.client(tx).categoriePrestataire.findFirst({
+      where: {
+        nom: { equals: nom, mode: 'insensitive' },
+        ...(exclureId === undefined ? {} : { id: { not: exclureId } }),
+      },
+      select: { id: true },
+    });
+    if (existant) {
+      throw new ConflictException(`La catégorie de prestataire « ${nom} » existe déjà.`);
+    }
+  }
+
   /** Crée la catégorie. */
   async create(
     category: CreateProviderCategory,
     tx?: DbClient,
   ): Promise<ReadProviderCategory> {
+    await this.assertNomLibre(category.nom, tx);
     const created = await this.client(tx).categoriePrestataire.create({
       data: { nom: category.nom },
     });
@@ -67,6 +86,7 @@ export class ProviderCategoryRepository {
     category: UpdatePartialProviderCategory,
     tx?: DbClient,
   ): Promise<ReadProviderCategory> {
+    if (category.nom) await this.assertNomLibre(category.nom, tx, id);
     const updated = await this.client(tx).categoriePrestataire.update({
       where: { id },
       data: { nom: category.nom ?? undefined },

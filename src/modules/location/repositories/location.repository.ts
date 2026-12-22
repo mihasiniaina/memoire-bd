@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { Lieu } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
@@ -46,8 +46,27 @@ export class LocationRepository {
     return this.toReadLieu(lieu);
   }
 
+  /**
+   * Refuse un nom déjà pris (comparaison sans tenir compte de la casse).
+   *
+   * @throws ConflictException si un autre enregistrement porte ce nom.
+   */
+  private async assertNomLibre(nom: string, tx?: DbClient, exclureId?: number): Promise<void> {
+    const existant = await this.client(tx).lieu.findFirst({
+      where: {
+        nom: { equals: nom, mode: 'insensitive' },
+        ...(exclureId === undefined ? {} : { id: { not: exclureId } }),
+      },
+      select: { id: true },
+    });
+    if (existant) {
+      throw new ConflictException(`Le lieu « ${nom} » existe déjà.`);
+    }
+  }
+
   /** Crée le lieu. */
   async create(lieu: CreateLieu, tx?: DbClient): Promise<ReadLieu> {
+    await this.assertNomLibre(lieu.nom, tx);
     const created = await this.client(tx).lieu.create({
       data: { nom: lieu.nom },
     });
@@ -60,6 +79,7 @@ export class LocationRepository {
     lieu: UpdatePartialLieu,
     tx?: DbClient,
   ): Promise<ReadLieu> {
+    if (lieu.nom) await this.assertNomLibre(lieu.nom, tx, id);
     const updated = await this.client(tx).lieu.update({
       where: { id },
       data: { nom: lieu.nom ?? undefined },
