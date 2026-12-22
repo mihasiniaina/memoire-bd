@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
+  <!-- Pas de border-radius : les coins arrondis alourdissent fortement le PDF (J1). -->
   <meta charset="utf-8" />
   <title>Journal des actions {{periode.libelle}}</title>
   <style>
@@ -11,9 +12,9 @@
     header img { height: 42px; }
     h1 { font-size: 15pt; margin: 0; }
     .sous-titre { color: #64748b; font-size: 9pt; margin-top: 2px; }
-    .resume { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; margin-bottom: 14px; font-size: 9pt; }
-    .action { border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 10px; page-break-inside: avoid; }
-    .entete { display: flex; justify-content: space-between; background: #f1f5f9; padding: 6px 10px; border-radius: 6px 6px 0 0; }
+    .resume { background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 10px; margin-bottom: 14px; font-size: 9pt; }
+    .action { border: 1px solid #e2e8f0; margin-bottom: 10px; page-break-inside: avoid; }
+    .entete { display: flex; justify-content: space-between; background: #f1f5f9; padding: 6px 10px; }
     .libelle { font-weight: 700; }
     .meta { color: #475569; font-size: 9pt; }
     .detail { padding: 6px 10px; border-top: 1px solid #f1f5f9; }

@@ -8,10 +8,11 @@ import type { ActionLisibleDto, PeriodeLisibleDto } from '../dtos/journal.dto.js
 import { formaterDate } from '../presentation/journal-formatter.js';
 
 const TEMPLATES = resolve(dirname(fileURLToPath(import.meta.url)), '../templates');
-const LOGO = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../attestation/templates/assets/cem-2026.jpg',
-);
+/**
+ * Logo réduit (360 px de large) : le logo de l'attestation fait 7 757 px et
+ * pesait 443 Ko dans chaque export, pour un affichage de 42 px de haut.
+ */
+const LOGO = join(TEMPLATES, 'assets/logo-journal.jpg');
 
 /** Rendu PDF du journal des actions (Handlebars + Puppeteer). */
 @Injectable()
@@ -40,7 +41,11 @@ export class JournalPdfService implements OnModuleDestroy {
     });
   }
 
-  /** Imprime le journal en PDF A4 avec la pagination en pied de page ; la page est toujours fermée. */
+  /**
+   * Imprime le journal en PDF A4 avec la pagination en pied de page ; la page est
+   * toujours fermée. `tagged` et `outline` sont désactivés : l'arbre d'accessibilité
+   * multipliait la taille du fichier par plus de 4 pour un document d'archive.
+   */
   async generer(periode: PeriodeLisibleDto, actions: ActionLisibleDto[]): Promise<Buffer> {
     const html = await this.rendreHtml(periode, actions);
     const navigateur = await this.navigateur();
@@ -51,6 +56,8 @@ export class JournalPdfService implements OnModuleDestroy {
         format: 'A4',
         printBackground: true,
         preferCSSPageSize: true,
+        tagged: false,
+        outline: false,
         displayHeaderFooter: true,
         headerTemplate: '<span></span>',
         footerTemplate:
@@ -63,13 +70,14 @@ export class JournalPdfService implements OnModuleDestroy {
     }
   }
 
-  /** Charge le logo CEM en data URI, ou `null` s'il est introuvable. */
-  private async logo(): Promise<string | null> {
-    try {
-      return `data:image/jpeg;base64,${(await readFile(LOGO)).toString('base64')}`;
-    } catch {
-      return null;
-    }
+  private logoCache?: Promise<string | null>;
+
+  /** Charge le logo CEM en data URI (une seule fois), ou `null` s'il est introuvable. */
+  private logo(): Promise<string | null> {
+    this.logoCache ??= readFile(LOGO)
+      .then((buffer) => `data:image/jpeg;base64,${buffer.toString('base64')}`)
+      .catch(() => null);
+    return this.logoCache;
   }
 
   /** Renvoie le navigateur Puppeteer, relancé s'il n'est plus connecté. */
