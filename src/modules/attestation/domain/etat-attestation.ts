@@ -18,7 +18,8 @@ export class TransitionAttestationInterditeError extends ConflictException {
  *   EN_ATTENTE ──valider──▶ VALIDEE
  *        └──────refuser──▶ REFUSEE
  *
- * VALIDEE et REFUSEE sont des états finaux : plus aucune décision possible.
+ * VALIDEE et REFUSEE sont des états finaux : plus aucune décision ni
+ * modification possible. Pour corriger une PEC décidée, on en crée une nouvelle.
  */
 export abstract class EtatAttestation {
   abstract readonly statut: StatutAttestation;
@@ -31,6 +32,11 @@ export abstract class EtatAttestation {
   /** @returns Le statut d'arrivée, ou lève une erreur si la transition est interdite. */
   refuser(): DecisionAttestation {
     throw this.interdit('refusée');
+  }
+
+  /** Lève une erreur si l'attestation ne peut plus être modifiée. */
+  verifierModifiable(): void {
+    throw this.interdit('modifiée');
   }
 
   protected interdit(action: string): TransitionAttestationInterditeError {
@@ -48,6 +54,7 @@ class EtatEnAttente extends EtatAttestation {
   override refuser(): DecisionAttestation {
     return StatutAttestation.REFUSEE;
   }
+  override verifierModifiable(): void {}
 }
 
 class EtatValidee extends EtatAttestation {

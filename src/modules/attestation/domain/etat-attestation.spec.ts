@@ -13,6 +13,11 @@ describe('EtatAttestation', () => {
     const etat = etatAttestation(statut);
     expect(() => etat.valider()).toThrow(TransitionAttestationInterditeError);
     expect(() => etat.refuser()).toThrow(TransitionAttestationInterditeError);
+    expect(() => etat.verifierModifiable()).toThrow(TransitionAttestationInterditeError);
+  });
+
+  it('EN_ATTENTE reste modifiable', () => {
+    expect(() => etatAttestation('EN_ATTENTE').verifierModifiable()).not.toThrow();
   });
 
   it('le refus d’une PEC validée renvoie un 409 lisible', () => {

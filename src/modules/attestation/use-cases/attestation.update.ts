@@ -17,6 +17,7 @@ import { BackOfficeFrontOffice } from '../types/attestation.types.js';
 import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { env } from '../../../common/settings/env.validator.js';
 import { NotificationService } from '../../notification/notification.service.js';
+import { etatAttestation } from '../domain/etat-attestation.js';
 
 /** Modification d'une attestation et régénération de son PDF. */
 @Injectable()
@@ -42,6 +43,7 @@ export class UpdateAttestationUseCase {
    * @param attestationId - Identifiant de l'attestation.
    * @param dto - Champs à modifier.
    * @throws RecordNotFoundError si l'attestation ou une donnée liée n'existe pas.
+   * @throws TransitionAttestationInterditeError (409) si l'attestation est déjà décidée.
    * @throws UnprocessableEntityException si l'agent actif n'a pas de fonction ou de structure.
    */
   async execute(
@@ -53,6 +55,17 @@ export class UpdateAttestationUseCase {
         const oldAttestation = await this.attestationRepository.findById(
           attestationId,
           tx,
+        );
+        etatAttestation(oldAttestation.statut).verifierModifiable();
+        await this.attestationRepository.assertPasDeDoublon(
+          {
+            idpBeneficiaire: dto.idpBenificiaire ?? oldAttestation.idpBeneficiaire,
+            prestataireID: dto.prestataireID ?? oldAttestation.prestataireID,
+            datePEC: new Date(dto.datePEC ?? oldAttestation.datePEC),
+            naturePrestation: dto.naturePrestation ?? oldAttestation.naturePrestation,
+          },
+          tx,
+          attestationId,
         );
         const updated = await this.attestationRepository.updateById(
           attestationId,
