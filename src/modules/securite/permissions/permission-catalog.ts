@@ -135,6 +135,12 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'attestations',
     heriteDe: ['attestations.modifier'],
   },
+  {
+    code: PERMISSIONS.attestations.simuler,
+    nom: 'Simuler l’utilisation d’une prise en charge',
+    description: 'Enregistrer la date d’utilisation simulée d’une attestation validée.',
+    module: 'attestations',
+  },
   ...crud(PERMISSIONS.prestataires, 'prestataires', 'les prestataires'),
   ...crud(PERMISSIONS.lieux, 'lieux', 'les lieux'),
   ...crud(PERMISSIONS.structures, 'structures', 'les structures organisationnelles'),

@@ -199,6 +199,26 @@ export class AttestationRepository {
   }
 
   /**
+   * Enregistre le jour d'utilisation, uniquement si l'attestation est encore
+   * validée et non utilisée. La condition est évaluée dans le même UPDATE :
+   * deux utilisations simultanées ne peuvent pas réussir toutes les deux.
+   *
+   * @returns L'attestation mise à jour, ou `null` si la condition n'est plus remplie.
+   */
+  async marquerUtilisee(
+    id: number,
+    dateUtilisation: Date,
+    tx?: DbClient,
+  ): Promise<ReadAttestation | null> {
+    const { count } = await this.client(tx).attestation.updateMany({
+      where: { id, statut: StatutAttestation.VALIDEE, dateUtilisation: null },
+      data: { dateUtilisation },
+    });
+    if (count === 0) return null;
+    return this.findById(id, tx);
+  }
+
+  /**
    * Supprime l'attestation.
    *
    * @returns Le chemin de son PDF, à supprimer du disque par l'appelant.

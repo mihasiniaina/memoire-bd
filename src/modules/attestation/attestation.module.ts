@@ -12,6 +12,7 @@ import { MotifRefusRepository } from './repositories/motif-refus.repository.js';
 import { AttestationPdfService } from './services/attesatation-pdf.service.js';
 import { ReadAttestationUseCase } from './use-cases/attestation.read.js';
 import { ReviewAttestationUseCase } from './use-cases/attestation.review.js';
+import { UseAttestationUseCase } from './use-cases/attestation.use.js';
 import { SaveAttestationUseCase } from './use-cases/attestation.save.js';
 import { UpdateAttestationUseCase } from './use-cases/attestation.update.js';
 import { PreviewAttestation } from './use-cases/attestation.preview.js';
@@ -35,6 +36,7 @@ import { DownloadAttestationUseCase } from './use-cases/attestation.download.js'
     SaveAttestationUseCase,
     ReadAttestationUseCase,
     ReviewAttestationUseCase,
+    UseAttestationUseCase,
     UpdateAttestationUseCase,
     PreviewAttestation,
     DownloadAttestationUseCase,

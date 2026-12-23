@@ -25,6 +25,7 @@ export const PERMISSIONS = {
     ...crud('attestations'),
     approuver: 'attestations.approuver',
     rejeter: 'attestations.rejeter',
+    simuler: 'attestations.simuler',
   },
   prestataires: crud('prestataires'),
   structures: crud('structures'),

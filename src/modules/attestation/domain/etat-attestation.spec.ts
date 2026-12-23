@@ -20,6 +20,15 @@ describe('EtatAttestation', () => {
     expect(() => etatAttestation('EN_ATTENTE').verifierModifiable()).not.toThrow();
   });
 
+  it('seule une PEC validée peut être utilisée', () => {
+    expect(() => etatAttestation('VALIDEE').verifierUtilisable()).not.toThrow();
+    for (const statut of ['EN_ATTENTE', 'REFUSEE'] as const) {
+      expect(() => etatAttestation(statut).verifierUtilisable()).toThrow(
+        TransitionAttestationInterditeError,
+      );
+    }
+  });
+
   it('le refus d’une PEC validée renvoie un 409 lisible', () => {
     try {
       etatAttestation('VALIDEE').refuser();

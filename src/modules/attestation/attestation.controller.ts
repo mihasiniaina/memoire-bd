@@ -12,11 +12,13 @@ import {
 } from '@nestjs/common';
 import { ReadAttestationUseCase } from './use-cases/attestation.read.js';
 import { ReviewAttestationUseCase } from './use-cases/attestation.review.js';
+import { UseAttestationUseCase } from './use-cases/attestation.use.js';
 import { SaveAttestationUseCase } from './use-cases/attestation.save.js';
 import { UpdateAttestationUseCase } from './use-cases/attestation.update.js';
 import { CreateAttestationDto } from './dtos/create-attestation.dto.js';
 import { MotifRefusResponseDto } from './dtos/motif-refus-response.dto.js';
 import { RejectAttestationDto } from './dtos/reject-attestation.dto.js';
+import { UseAttestationDto } from './dtos/use-attestation.dto.js';
 import { UpdatePartialAttestationDto } from './dtos/update-attestation.dto.js';
 import { PreviewAttestation } from './use-cases/attestation.preview.js';
 import { DownloadAttestationUseCase } from './use-cases/attestation.download.js';
@@ -32,7 +34,7 @@ import {
   versAttestationResponse,
 } from './dtos/attestation-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
-import { Notifier } from '../notification/notifier.decorator.js';
+import { Notifier, SansNotification } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
@@ -44,6 +46,7 @@ export class AttestationController {
   constructor(
     private readonly attestationReadUseCase: ReadAttestationUseCase,
     private readonly attestationReviewUseCase: ReviewAttestationUseCase,
+    private readonly attestationUseUseCase: UseAttestationUseCase,
     private readonly attestationSaveUseCase: SaveAttestationUseCase,
     private readonly attestationUpdateUseCase: UpdateAttestationUseCase,
     private readonly attestationPreviewUseCase: PreviewAttestation,
@@ -112,6 +115,21 @@ export class AttestationController {
     return versAttestationResponse(
       await this.attestationReviewUseCase.reject(id, dto.motif, dto.explication),
     );
+  }
+
+  /** Enregistre l'utilisation simulée d'une attestation validée. Personne n'est prévenu. */
+  @Patch(':id/utilisation')
+  @RequiertPermissions(PERMISSIONS.attestations.simuler)
+  @SansNotification()
+  @ActionMetier('Utilisation simulée d’une attestation de prise en charge')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: AttestationResponseDto, description: 'Utilisation enregistrée.' })
+  @ApiConflictResponse({ description: 'L’attestation n’est pas validée, ou est déjà utilisée.' })
+  async utiliser(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UseAttestationDto,
+  ): Promise<AttestationResponseDto> {
+    return versAttestationResponse(await this.attestationUseUseCase.execute(id, dto.dateUtilisation));
   }
 
   /** Liste les motifs de refus déjà saisis, les plus utilisés d'abord. */
