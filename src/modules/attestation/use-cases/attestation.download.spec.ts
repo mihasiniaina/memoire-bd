@@ -1,5 +1,4 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
 import { DownloadAttestationUseCase } from './attestation.download.js';
 import { StatutAttestation } from '../types/attestation.types.js';
 

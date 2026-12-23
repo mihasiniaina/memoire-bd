@@ -63,6 +63,12 @@ export class AuthMeDto extends UtilisateurAuthentifieDto {
       'Jeton à envoyer dans l’en-tête X-CSRF-Token pour les requêtes mutantes.',
   })
   csrfToken!: string;
+
+  @ApiProperty({
+    description:
+      'Délai d’inactivité (secondes) après lequel la session expire. Chaque requête le repousse : l’interface s’en sert pour signaler l’expiration sans interroger le serveur.',
+  })
+  inactiviteSecondes!: number;
 }
 
 export class ConnexionUrlDto {

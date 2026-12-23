@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { construireUrlApresConnexion } from './redirection-frontend.js';
 
 const FRONT = 'http://localhost:5173';

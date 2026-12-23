@@ -231,6 +231,7 @@ export class AuthController {
       groupes: utilisateur.groupes,
       permissions: utilisateur.permissions.filter(estPermissionCode),
       csrfToken: contexte.csrfToken,
+      inactiviteSecondes: env.SESSION_IDLE_TTL_SECONDS,
     };
   }
 }

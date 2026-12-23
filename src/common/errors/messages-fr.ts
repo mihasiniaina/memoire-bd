@@ -81,7 +81,8 @@ export function traduireCorps(corps: string | object): string | object {
   if (Array.isArray(message)) {
     return {
       ...corps,
-      message: message.map((m) => (typeof m === 'string' ? traduireMessage(m) : m)),
+      // Deux règles peuvent produire le même message pour un champ (U7) : une seule fois.
+      message: [...new Set(message.map((m) => (typeof m === 'string' ? traduireMessage(m) : m)))],
     };
   }
   return corps;

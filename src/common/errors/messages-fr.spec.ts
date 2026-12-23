@@ -28,6 +28,12 @@ describe('traduireMessage (D18)', () => {
     expect(traduireMessage('Le lieu « X » existe déjà.')).toBe('Le lieu « X » existe déjà.');
   });
 
+  it('n’affiche qu’une fois un message répété (U7)', () => {
+    expect(
+      traduireCorps({ message: ['Le nom ne peut pas être vide.', 'Le nom ne peut pas être vide.'] }),
+    ).toEqual({ message: ['Le nom ne peut pas être vide.'] });
+  });
+
   it('traduit chaque élément d’une liste de messages', () => {
     expect(traduireCorps({ statusCode: 400, message: ['nom should not be empty'] })).toEqual({
       statusCode: 400,

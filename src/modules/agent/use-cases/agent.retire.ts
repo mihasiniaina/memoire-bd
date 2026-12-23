@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { AgentRepository } from '../repositories/agent.repository.js';
 import { NotificationService } from '../../notification/notification.service.js';
@@ -18,6 +18,7 @@ export class RetireAgentUseCase {
      *
      * @param matricule - Matricule de l'agent.
      * @throws RecordNotFoundError si le matricule n'existe pas.
+     * @throws ConflictException (409) si l'agent est déjà retraité.
      */
     async retireAgent(matricule: number): Promise<void> {
         await this.prisma.$transaction(async (tx) => {
@@ -26,7 +27,11 @@ export class RetireAgentUseCase {
                 tx,
             );
         
-            await this.agentRepository.retireAgent(existingAgent.id, tx);
+            const retraite = await this.agentRepository.retireAgent(existingAgent.id, tx);
+            if (!retraite) {
+                // A6 : une seconde mise à la retraite était acceptée sans rien signaler.
+                throw new ConflictException(`L’agent ${matricule} est déjà à la retraite.`);
+            }
             const personne = await tx.personne.findUnique({
                 where: { id: existingAgent.id },
                 select: { nom: true, prenom: true },

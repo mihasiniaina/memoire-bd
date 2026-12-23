@@ -8,7 +8,6 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -49,7 +48,6 @@ export class CreerUtilisateurDto {
   @Transform(nettoyerNom)
   @IsString({ message: 'Le nom doit être une chaîne de caractères.' })
   @IsNotEmpty({ message: 'Le nom est obligatoire.' })
-  @Matches(/\S/, { message: 'Le nom ne peut pas être vide.' })
   nom!: string;
 
   @Transform(normaliserEmail)
@@ -84,7 +82,6 @@ export class ModifierUtilisateurDto {
   @Transform(nettoyerNom)
   @IsString({ message: 'Le nom doit être une chaîne de caractères.' })
   @IsNotEmpty({ message: 'Le nom ne peut pas être vide.' })
-  @Matches(/\S/, { message: 'Le nom ne peut pas être vide.' })
   nom?: string;
 
   @ValidateIf((_objet: object, valeur: unknown) => valeur !== undefined)

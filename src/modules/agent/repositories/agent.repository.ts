@@ -236,9 +236,15 @@ export class AgentRepository {
   }
 
   /** Passe l'agent en retraite et efface sa structure, son service et sa fonction. */
-  async retireAgent(id: number, tx?: DbClient): Promise<ReadAgent> {
-    const updated = await this.client(tx).agent.update({
-      where: { id },
+  /**
+   * Passe l'agent en retraite s'il ne l'est pas déjà (condition évaluée dans le
+   * même UPDATE : deux demandes simultanées ne passent pas toutes les deux).
+   *
+   * @returns `false` si l'agent était déjà retraité.
+   */
+  async retireAgent(id: number, tx?: DbClient): Promise<boolean> {
+    const { count } = await this.client(tx).agent.updateMany({
+      where: { id, agentType: { not: 'AGENT_RETRAITE' } },
       data: {
         agentType: 'AGENT_RETRAITE',
         structureID: null,
@@ -246,7 +252,7 @@ export class AgentRepository {
         fonction: null,
       },
     });
-    return mapAgentToRead(updated);
+    return count === 1;
   }
 
   /** Remplace le chemin de la carte professionnelle. */
