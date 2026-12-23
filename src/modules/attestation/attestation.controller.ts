@@ -15,6 +15,8 @@ import { ReviewAttestationUseCase } from './use-cases/attestation.review.js';
 import { SaveAttestationUseCase } from './use-cases/attestation.save.js';
 import { UpdateAttestationUseCase } from './use-cases/attestation.update.js';
 import { CreateAttestationDto } from './dtos/create-attestation.dto.js';
+import { MotifRefusResponseDto } from './dtos/motif-refus-response.dto.js';
+import { RejectAttestationDto } from './dtos/reject-attestation.dto.js';
 import { UpdatePartialAttestationDto } from './dtos/update-attestation.dto.js';
 import { PreviewAttestation } from './use-cases/attestation.preview.js';
 import { DownloadAttestationUseCase } from './use-cases/attestation.download.js';
@@ -93,7 +95,7 @@ export class AttestationController {
     return versAttestationResponse(await this.attestationReviewUseCase.approve(id));
   }
 
-  /** Refuse une attestation et prévient son demandeur. */
+  /** Refuse une attestation avec un motif, supprime son PDF et prévient son demandeur. */
   @Patch(':id/rejection')
   @RequiertPermissions(PERMISSIONS.attestations.rejeter)
   @Notifier('ATTESTATION_REFUSEE')
@@ -105,8 +107,20 @@ export class AttestationController {
   })
   async reject(
     @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RejectAttestationDto,
   ): Promise<AttestationResponseDto> {
-    return versAttestationResponse(await this.attestationReviewUseCase.reject(id));
+    return versAttestationResponse(
+      await this.attestationReviewUseCase.reject(id, dto.motif, dto.explication),
+    );
+  }
+
+  /** Liste les motifs de refus déjà saisis, les plus utilisés d'abord. */
+  @Get('motifs-refus')
+  @RequiertPermissions(PERMISSIONS.attestations.rejeter)
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: MotifRefusResponseDto, isArray: true })
+  async listerMotifsRefus(): Promise<MotifRefusResponseDto[]> {
+    return this.attestationReadUseCase.listerMotifsRefus();
   }
 
   /** Liste les attestations, les plus récentes d'abord. */

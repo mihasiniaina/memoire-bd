@@ -37,6 +37,8 @@ export const REFERENCES: Readonly<Record<string, string>> = {
   service: `SELECT code_service AS cle, nom AS libelle
               FROM personnel.services WHERE code_service = ANY($1)`,
   lieu: `SELECT id::text AS cle, nom AS libelle FROM pec.lieux WHERE id::text = ANY($1)`,
+  motifRefus: `SELECT id::text AS cle, libelle
+                 FROM pec.motifs_refus WHERE id::text = ANY($1)`,
   categoriePrestataire: `SELECT id::text AS cle, nom AS libelle
                            FROM pec.categories_prestataire WHERE id::text = ANY($1)`,
   prestataire: `SELECT id::text AS cle, nom AS libelle
@@ -151,6 +153,7 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
     clesEtrangeres: {
       prestataire_id: 'prestataire',
       beneficiaire_id: 'beneficiaire',
+      motif_refus_id: 'motifRefus',
     },
   },
   'utilisateur.utilisateur': {
@@ -229,6 +232,11 @@ export const COLONNES: Readonly<Record<string, string>> = {
   observation_idp: 'Observation IDP',
   attestation_path: 'Document d’attestation',
   dt_validation: 'Date de validation',
+  dt_expiration: 'Date d’expiration',
+  dt_utilisation: 'Date d’utilisation',
+  dt_refus: 'Date de refus',
+  motif_refus_id: 'Motif de refus',
+  explication_refus: 'Explication du refus',
   nature_prestation: 'Nature de la prestation',
   service_prestataire: 'Service du prestataire',
   prestataire_id: 'Prestataire',

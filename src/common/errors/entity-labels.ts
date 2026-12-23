@@ -41,6 +41,7 @@ const REFERENCES: [string, string][] = [
   ['agent_matricule', 'l’agent'],
   ['beneficiaire_id', 'le bénéficiaire'],
   ['prestataire_id', 'le prestataire'],
+  ['motif_refus_id', 'le motif de refus'],
   ['code_direction', 'la direction'],
   ['code_service', 'le service'],
   ['code_agence', 'l’agence'],

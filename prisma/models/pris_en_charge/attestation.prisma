@@ -11,6 +11,14 @@ model Attestation {
   id                 Int                @id @default(autoincrement())
   attestationPath    String?            @map("attestation_path") @db.VarChar(100)
   dateValidation     DateTime?          @map("dt_validation")
+  /// Dernier jour de validité, fixé à la validation. Aucun statut « expirée »
+  /// n'est stocké : il se déduit de cette date.
+  dateExpiration     DateTime?          @map("dt_expiration") @db.Date
+  /// Jour d'utilisation (simulé). `null` : attestation non utilisée.
+  dateUtilisation    DateTime?          @map("dt_utilisation") @db.Date
+  dateRefus          DateTime?          @map("dt_refus")
+  motifRefusID       Int?               @map("motif_refus_id")
+  explicationRefus   String?            @map("explication_refus") @db.VarChar(500)
   naturePrestation   String             @map("nature_prestation") @db.VarChar(100)
   servicePrestataire String?            @map("service_prestataire") @db.VarChar(50)
   statut             StatutAttestation  @default(EN_ATTENTE)
@@ -27,12 +35,29 @@ model Attestation {
 
   prestataire  Prestataire  @relation(fields: [prestataireID], references: [id])
   beneficiaire Beneficiaire @relation(fields: [idpBeneficiaire], references: [idp])
+  motifRefus   MotifRefus?  @relation(fields: [motifRefusID], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@index([createdBy])
   @@index([updatedBy])
+  @@index([motifRefusID])
   @@map("attestations")
+  @@schema("pec")
+}
+
+/// Motifs de refus déjà saisis, proposés en autocomplétion. `cle` est le libellé
+/// sans accents, majuscules ni ponctuation : deux saisies qui ne diffèrent que
+/// par là désignent le même motif, et le premier libellé est conservé.
+model MotifRefus {
+  id           Int           @id @default(autoincrement())
+  libelle      String        @db.VarChar(100)
+  cle          String        @unique @db.VarChar(200)
+  attestations Attestation[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("motifs_refus")
   @@schema("pec")
 }

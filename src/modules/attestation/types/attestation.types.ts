@@ -42,10 +42,31 @@ export type UpdatePartialAttestation = {
   datePEC?: Date | null;
 };
 
+/** Refus d'une demande : motif retenu et détails facultatifs. */
+export type RefusAttestation = {
+  motifRefusID: number;
+  explication: string | null;
+};
+
+/** Motif de refus et nombre d'attestations concernées. */
+export type MotifRefus = {
+  id: number;
+  libelle: string;
+  utilisations: number;
+};
+
 export type ReadAttestation = {
   id: number;
   attestationPath: string | null;
   dateValidation: Date | null;
+  /** Dernier jour de validité ; `null` si l'attestation n'est pas validée. */
+  dateExpiration: Date | null;
+  /** Jour d'utilisation (simulé) ; `null` si non utilisée. */
+  dateUtilisation: Date | null;
+  dateRefus: Date | null;
+  /** `null` si non refusée, ou refusée avant l'enregistrement des motifs. */
+  motifRefus: string | null;
+  explicationRefus: string | null;
   naturePrestation: string;
   servicePrestataire: string | null;
   statut: StatutAttestation;

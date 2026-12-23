@@ -8,4 +8,12 @@ export const CHECK_CONSTRAINT_MESSAGES: Record<string, string> = {
     'Le nom du lieu est obligatoire, sans espaces au début ni à la fin, et ne doit pas dépasser 100 caractères.',
   chk_categorie_prestataire_nom:
     'Le nom de la catégorie est obligatoire, sans espaces au début ni à la fin, et ne doit pas dépasser 100 caractères.',
+  chk_attestation_refus:
+    'Une date, un motif ou une explication de refus ne peut être enregistré que pour une attestation refusée.',
+  chk_attestation_validite:
+    'Seule une attestation validée peut avoir une date d’expiration ou d’utilisation.',
+  chk_attestation_utilisation:
+    'La date d’utilisation ne peut pas être antérieure à la validation.',
+  chk_motif_refus_libelle: 'Le motif de refus est obligatoire.',
+  chk_motif_refus_cle: 'Le motif de refus doit contenir au moins une lettre ou un chiffre.',
 };

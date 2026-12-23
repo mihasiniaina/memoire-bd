@@ -44,6 +44,21 @@ export class AttestationResponseDto implements Omit<ReadAttestation, 'attestatio
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   dateValidation!: Date | null;
 
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Dernier jour de validité.' })
+  dateExpiration!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Jour d’utilisation simulé ; null si non utilisée.' })
+  dateUtilisation!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  dateRefus!: Date | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  motifRefus!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  explicationRefus!: string | null;
+
   @ApiProperty()
   naturePrestation!: string;
 

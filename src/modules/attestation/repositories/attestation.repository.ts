@@ -11,14 +11,18 @@ import {
   type CreateAttestation,
   type DecisionAttestation,
   type ReadAttestation,
+  type RefusAttestation,
   type UpdatePartialAttestation,
 } from '../types/attestation.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { omitNullish } from '../../../common/utils/omit-nullish.js';
 import { versionDe } from '../../../common/concurrence/version.js';
+import { env } from '../../../common/settings/env.validator.js';
+import { calculerExpiration } from '../domain/validite.js';
 
 const ATTESTATION_INCLUDE = {
   beneficiaire: { include: BENEFICIARY_INCLUDE },
+  motifRefus: { select: { libelle: true } },
 } satisfies Prisma.AttestationInclude;
 
 type AttestationWithBeneficiary = Prisma.AttestationGetPayload<{
@@ -49,6 +53,11 @@ export class AttestationRepository {
       id: attestation.id,
       attestationPath: attestation.attestationPath,
       dateValidation: attestation.dateValidation,
+      dateExpiration: attestation.dateExpiration,
+      dateUtilisation: attestation.dateUtilisation,
+      dateRefus: attestation.dateRefus,
+      motifRefus: attestation.motifRefus?.libelle ?? null,
+      explicationRefus: attestation.explicationRefus,
       naturePrestation: attestation.naturePrestation,
       servicePrestataire: attestation.servicePrestataire,
       statut: StatutAttestation[attestation.statut],
@@ -153,8 +162,10 @@ export class AttestationRepository {
    * Applique une transition de statut, uniquement si l'attestation est encore au
    * statut `depuis`. La condition est évaluée par la base dans le même UPDATE :
    * deux décisions simultanées ne peuvent pas réussir toutes les deux.
-   * La date de validation n'est renseignée que pour une validation.
+   * Une validation fixe sa date et l'expiration ; un refus fixe sa date et
+   * son motif, et détache le PDF (à supprimer du disque par l'appelant).
    *
+   * @param refus - Motif du refus, obligatoire quand `vers` est `REFUSEE`.
    * @returns L'attestation mise à jour, ou `null` si son statut a changé entre-temps.
    */
   async transitionStatus(
@@ -162,13 +173,26 @@ export class AttestationRepository {
     depuis: StatutAttestation,
     vers: DecisionAttestation,
     tx?: DbClient,
+    refus?: RefusAttestation,
   ): Promise<ReadAttestation | null> {
+    const maintenant = new Date();
     const { count } = await this.client(tx).attestation.updateMany({
       where: { id, statut: depuis },
-      data: {
-        statut: vers,
-        dateValidation: vers === StatutAttestation.VALIDEE ? new Date() : null,
-      },
+      data:
+        vers === StatutAttestation.VALIDEE
+          ? {
+              statut: vers,
+              dateValidation: maintenant,
+              dateExpiration: calculerExpiration(maintenant, env.PEC_VALIDITE_JOURS),
+            }
+          : {
+              statut: vers,
+              dateValidation: null,
+              dateRefus: maintenant,
+              motifRefusID: refus?.motifRefusID,
+              explicationRefus: refus?.explication,
+              attestationPath: null,
+            },
     });
     if (count === 0) return null;
     return this.findById(id, tx);
