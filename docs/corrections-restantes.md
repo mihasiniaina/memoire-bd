@@ -1,6 +1,6 @@
 # Corrections restantes — 23/12/2026
 
-Points des rapports de test (`docs/tests/01` à `04`) qui ne sont pas encore corrigés. Le fichier `05-tests-restants.md` n'est pas concerné. Tous les points bloquants et critiques sont corrigés. Il reste surtout de l'interface, de l'accessibilité et de la cohérence d'API, plus les erreurs annexes du registre `docs/tests/06-erreurs-decouvertes.md`.
+Points des rapports de test (anciens rapports `docs/tests/01` à `04`, supprimés du dépôt et consultables dans l'historique git) qui ne sont pas encore corrigés. Tous les points bloquants et critiques sont corrigés. Il reste surtout de l'interface, de l'accessibilité et de la cohérence d'API, plus les erreurs annexes du registre `docs/erreurs-decouvertes.md`.
 
 Chaque point sera corrigé l'un après l'autre : plan détaillé, validation, puis correction.
 
@@ -98,7 +98,7 @@ Chaque point sera corrigé l'un après l'autre : plan détaillé, validation, pu
 ### C4 — Deux demandes de suppression simultanées : la seconde répond 500
 - Sans doute déjà réglé par D19/D20. À confirmer par un test.
 
-## E. Erreurs annexes (registre `docs/tests/06-erreurs-decouvertes.md`)
+## E. Erreurs annexes (registre `docs/erreurs-decouvertes.md`)
 
 À traiter une fois les points ci-dessus terminés.
 
