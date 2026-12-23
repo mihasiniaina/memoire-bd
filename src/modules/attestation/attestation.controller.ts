@@ -51,9 +51,11 @@ export class AttestationController {
   @Notifier('ATTESTATION_DEMANDEE')
   @ActionMetier('Création d’une attestation de prise en charge')
   @HttpCode(HttpStatus.CREATED)
-  @ApiCreatedResponse({ description: 'Attestation créée.' })
-  async create(@Body() dto: CreateAttestationDto): Promise<void> {
-    await this.attestationSaveUseCase.execute(dto);
+  @ApiCreatedResponse({ type: AttestationResponseDto, description: 'Attestation créée.' })
+  async create(@Body() dto: CreateAttestationDto): Promise<AttestationResponseDto> {
+    // D6 : renvoyer la PEC créée, pour que le client n'ait pas à recharger la liste.
+    const id = await this.attestationSaveUseCase.execute(dto);
+    return this.attestationReadUseCase.findById(id);
   }
 
   /** Modifie une attestation et régénère son PDF. */

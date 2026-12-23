@@ -27,7 +27,7 @@ export class AgentFamilyResponseDto implements ReadAgentFamily {
   numEnfant?: number | null;
 
   @ApiProperty()
-  carteSocialPath!: string;
+  carteSocialePath!: string;
 
   @ApiProperty()
   agentMatricule!: number;

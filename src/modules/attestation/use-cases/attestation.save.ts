@@ -50,8 +50,9 @@ export class SaveAttestationUseCase {
    * @param input - IDP du bénéficiaire, prestataire, nature de la prestation et date de prise en charge.
    * @throws RecordNotFoundError si le bénéficiaire, le prestataire, le lieu ou l'agent n'existe pas.
    */
-  async execute(input: CreateAttestationUseCaseType): Promise<void> {
+  async execute(input: CreateAttestationUseCaseType): Promise<number> {
     let attestationPath: string | null = null;
+    let idCree: number | undefined;
     const actualYear = new Date().getFullYear();
 
     await this.prisma
@@ -62,7 +63,7 @@ export class SaveAttestationUseCase {
             tx,
           );
           const provider = await this.providerRepository.findById(
-            input.providerID,
+            input.prestataireID,
             tx,
           );
           await this.attestationRepository.assertPasDeDoublon(
@@ -127,11 +128,12 @@ export class SaveAttestationUseCase {
                 naturePrestation: input.naturePrestation,
                 servicePrestataire: input.servicePrestataire,
                 idpBeneficiaire: beneficiary.idp,
-                providerID: provider.id,
+                prestataireID: provider.id,
                 datePEC: new Date(input.datePEC),
               },
               tx,
             );
+            idCree = newAttestation.id;
             const attestatonRef = `${actualYear} - ${newAttestation.id}`;
             await this.notifications.enregistrer(
               {
@@ -181,11 +183,12 @@ export class SaveAttestationUseCase {
                 naturePrestation: input.naturePrestation,
                 servicePrestataire: input.servicePrestataire,
                 idpBeneficiaire: beneficiary.idp,
-                providerID: provider.id,
+                prestataireID: provider.id,
                 datePEC: new Date(input.datePEC),
               },
               tx,
             );
+            idCree = newAttestation.id;
             const attestatonRef = `${actualYear} - ${newAttestation.id}`;
             await this.notifications.enregistrer(
               {
@@ -228,5 +231,9 @@ export class SaveAttestationUseCase {
         throw error;
       });
     this.notifications.publier();
+    if (idCree === undefined) {
+      throw new Error('Attestation non créée : type d’agent inattendu.');
+    }
+    return idCree;
   }
 }

@@ -73,6 +73,9 @@ const validators = {
 
   SESSION_COOKIE_NAME: str({ default: 'cem_session' }),
   SESSION_COOKIE_SECURE: bool({ default: false }),
+  // S5 : documentation Swagger (/docs, /docs-json) servie en développement
+  // seulement ; en production, elle exposerait la carte complète de l'API.
+  SWAGGER_ACTIF: bool({ default: false, devDefault: true }),
   SESSION_IDLE_TTL_SECONDS: num({ default: 30 * 60 }),
   SESSION_ABSOLUTE_TTL_SECONDS: num({ default: 15 * 24 * 60 * 60 }),
   SESSION_ENCRYPTION_KEY: cle32Octets({

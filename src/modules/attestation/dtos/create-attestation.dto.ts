@@ -26,7 +26,7 @@ export class CreateAttestationDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  providerID!: number;
+  prestataireID!: number;
 
   @IsString()
   @IsNotEmpty()

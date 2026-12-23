@@ -23,18 +23,22 @@ async function bootstrap() {
       whitelist: true,
     }),
   );
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('CEM Medical Expenses API')
-    .setDescription('API documentation for CEM medical expense management.')
-    .setVersion('1.0')
-    .build();
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, document);
+  if (env.SWAGGER_ACTIF) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('CEM Medical Expenses API')
+      .setDescription('API documentation for CEM medical expense management.')
+      .setVersion('1.0')
+      .build();
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('docs', app, document);
+  }
   app.enableCors({
     origin: env.FRONTEND_BASE_URL,
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'If-Match'],
+    // F4 : le nom de fichier proposé par l'API reste lisible depuis le front.
+    exposedHeaders: ['Content-Disposition'],
   });
   await app.listen(process.env.PORT ?? 3000);
 }

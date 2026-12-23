@@ -63,7 +63,7 @@ export class UpdateAttestationUseCase {
         etatAttestation(oldAttestation.statut).verifierModifiable();
         await this.attestationRepository.assertPasDeDoublon(
           {
-            idpBeneficiaire: dto.idpBenificiaire ?? oldAttestation.idpBeneficiaire,
+            idpBeneficiaire: dto.idpBeneficiaire ?? oldAttestation.idpBeneficiaire,
             prestataireID: dto.prestataireID ?? oldAttestation.prestataireID,
             datePEC: new Date(dto.datePEC ?? oldAttestation.datePEC),
             naturePrestation: dto.naturePrestation ?? oldAttestation.naturePrestation,

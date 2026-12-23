@@ -26,7 +26,7 @@ export type ReadAgentFamily = {
   sexe: Sexe;
   numConjoint?: number | null;
   numEnfant?: number | null;
-  carteSocialPath: string;
+  carteSocialePath: string;
   agentMatricule: number;
   /** Version de la fiche (identité), à renvoyer dans `If-Match` pour la modifier. */
   version: string;

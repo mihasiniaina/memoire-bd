@@ -11,6 +11,11 @@ export class ReadAttestationUseCase {
     return this.attestationRepository.findAll();
   }
 
+   /** Renvoie une attestation. */
+   findById(id: number) {
+    return this.attestationRepository.findById(id);
+  }
+
    /** Liste les attestations du bénéficiaire. */
    findByBeneficiaryIdp(beneficiaryIdp: string) {
     return this.attestationRepository.findByBeneficiaryIdp(

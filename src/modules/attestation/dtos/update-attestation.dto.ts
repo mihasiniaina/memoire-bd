@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
@@ -28,15 +29,19 @@ export class UpdatePartialAttestationDto {
   @Min(1)
   prestataireID?: number | null;
 
+  @IsOptional()
   @IsString()
+  @IsNotEmpty()
   idpBeneficiaire?: string | null;
 
-  @ApiProperty({ type: String, format: 'date-time' })
+  // D9 : modification partielle, chaque champ est facultatif.
+  @ApiProperty({ type: String, format: 'date-time', required: false })
+  @IsOptional()
   @DateCalendaire()
   @IsDate({ message: '$property : date invalide ou inexistante.' })
   @DansFenetreJours(
     () => env.PEC_JOURS_PASSE_MAX,
     () => env.PEC_JOURS_FUTUR_MAX,
   )
-  datePEC!: Date;
+  datePEC?: Date;
 }

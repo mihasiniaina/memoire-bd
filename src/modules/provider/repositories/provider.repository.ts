@@ -66,6 +66,7 @@ export class ProviderRepository {
       where: {
         lieuID: filter.lieuID ?? undefined,
         categorieID: filter.categorieID ?? undefined,
+        ...(filter.nom ? { nom: { contains: filter.nom, mode: 'insensitive' as const } } : {}),
       },
       orderBy: { nom: 'asc' },
     });

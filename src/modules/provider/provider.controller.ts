@@ -22,6 +22,7 @@ import {
   ApiCreatedResponse,
   ApiExtraModels,
   ApiOkResponse,
+  ApiQuery,
   ApiProduces,
   getSchemaPath,
 } from '@nestjs/swagger';
@@ -127,15 +128,21 @@ export class ProviderController {
    *
    * @param lieuID - Identifiant du lieu (facultatif).
    * @param categorieID - Identifiant de la catégorie (facultatif).
+   * @param nom - Partie du nom, sans tenir compte de la casse (facultatif).
    */
   @Get('search')
+  @ApiQuery({ name: 'lieuID', required: false, type: Number })
+  @ApiQuery({ name: 'categorieID', required: false, type: Number })
+  @ApiQuery({ name: 'nom', required: false, type: String })
   @ApiOkResponse({ type: ProviderResponseDto, isArray: true })
   async search(
     @Query('lieuID', new ParseIntPipe({ optional: true })) lieuID?: number,
     @Query('categorieID', new ParseIntPipe({ optional: true }))
     categorieID?: number,
+    @Query('nom') nom?: string,
   ): Promise<ProviderResponseDto[]> {
-    return this.readProviderUseCase.findByFilter({ lieuID, categorieID });
+    // PR4 : le nom était ignoré en silence.
+    return this.readProviderUseCase.findByFilter({ lieuID, categorieID, nom: nom?.trim() || undefined });
   }
 
   /** Diffuse la convention PDF du prestataire. */

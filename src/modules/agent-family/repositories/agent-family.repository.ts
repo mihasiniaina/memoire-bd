@@ -46,7 +46,7 @@ export class FamilleAgentRepository {
       sexe: Sexe[agentFamily.personne.sexe],
       numConjoint: agentFamily.conjoint?.numConjoint ?? null,
       numEnfant: agentFamily.enfant?.numEnfant ?? null,
-      carteSocialPath: agentFamily.carteSocialePath,
+      carteSocialePath: agentFamily.carteSocialePath,
       agentMatricule: agentFamily.agentMatricule,
     };
     return family;

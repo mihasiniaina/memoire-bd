@@ -27,7 +27,7 @@ export type CreateAttestation = {
   attestationPath: string | null;
   naturePrestation: string;
   servicePrestataire?: string | null;
-  providerID: number;
+  prestataireID: number;
   idpBeneficiaire: string;
   datePEC: Date;
 };
@@ -37,7 +37,7 @@ export type UpdatePartialAttestation = {
   naturePrestation?: string | null;
   servicePrestataire?: string | null;
   prestataireID?: number | null;
-  idpBenificiaire?: string | null;
+  idpBeneficiaire?: string | null;
   datePEC?: Date | null;
 };
 

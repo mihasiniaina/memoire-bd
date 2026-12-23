@@ -48,4 +48,6 @@ export type ReadProvider = {
 export type FilterProvider = {
   lieuID?: number;
   categorieID?: number;
+  /** Partie du nom, sans tenir compte de la casse. */
+  nom?: string;
 };

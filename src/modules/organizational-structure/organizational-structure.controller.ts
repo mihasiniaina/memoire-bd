@@ -66,9 +66,11 @@ export class StructureOrganisationnelleController {
   @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’une agence')
   @HttpCode(HttpStatus.CREATED)
-  @ApiCreatedResponse({ description: 'Agence créée.' })
-  async createAgency(@Body() dto: CreateAgenceDto): Promise<void> {
+  @ApiCreatedResponse({ type: AgenceResponseDto, description: 'Agence créée.' })
+  async createAgency(@Body() dto: CreateAgenceDto): Promise<AgenceResponseDto> {
+    // D17 : renvoyer l'élément créé (avec sa version), comme les autres créations.
     await this.createAgenceUseCase.execute(dto);
+    return this.readAllAgencesUseCase.findById(dto.codeAgence);
   }
 
   /** Liste les agences. */
@@ -115,9 +117,10 @@ export class StructureOrganisationnelleController {
   @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’une direction')
   @HttpCode(HttpStatus.CREATED)
-  @ApiCreatedResponse({ description: 'Direction créée.' })
-  async createDirection(@Body() dto: CreateDirectionDto): Promise<void> {
+  @ApiCreatedResponse({ type: DirectionAvecServicesResponseDto, description: 'Direction créée.' })
+  async createDirection(@Body() dto: CreateDirectionDto): Promise<DirectionAvecServicesResponseDto> {
     await this.createDirectionUseCase.execute(dto);
+    return this.readAllDirectionsUseCase.findById(dto.codeDirection);
   }
 
   /** Liste les directions avec leurs services. */
@@ -173,9 +176,10 @@ export class StructureOrganisationnelleController {
   @Notifier('STRUCTURE_CREE')
   @ActionMetier('Création d’un service')
   @HttpCode(HttpStatus.CREATED)
-  @ApiCreatedResponse({ description: 'Service créé.' })
-  async createService(@Body() dto: CreateServiceDto): Promise<void> {
+  @ApiCreatedResponse({ type: ServiceResponseDto, description: 'Service créé.' })
+  async createService(@Body() dto: CreateServiceDto): Promise<ServiceResponseDto> {
     await this.createServiceUseCase.execute(dto);
+    return this.readServiceUseCase.findById(dto.codeService);
   }
 
   /** Liste les services par direction puis par nom. */
