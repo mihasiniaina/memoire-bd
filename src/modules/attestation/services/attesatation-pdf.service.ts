@@ -39,6 +39,7 @@ export class AttestationPdfService implements OnModuleDestroy {
   private readonly logger = new Logger(AttestationPdfService.name);
   private readonly hbs = Handlebars.create();
 
+  private stylesCss: string | undefined;
   private browser: Browser | null = null;
   private template: Handlebars.TemplateDelegate | null = null;
   private logoDataUri: string | null = null;
@@ -125,6 +126,7 @@ export class AttestationPdfService implements OnModuleDestroy {
 
     return template({
       ...data,
+      styles: await this.getStyles(),
       logoCem: await this.getLogo(),
       image: await this.toDataUri(data.image),
       date: new Date(data.datePEC).toLocaleDateString('fr-FR', {
@@ -133,6 +135,19 @@ export class AttestationPdfService implements OnModuleDestroy {
         year: 'numeric',
       }),
     });
+  }
+
+  /**
+   * Feuille de style compilée des gabarits (scripts/build-attestation-css.mjs),
+   * lue au premier appel puis gardée en cache. Remplace Tailwind chargé depuis
+   * un CDN à chaque PDF (D7).
+   */
+  private async getStyles(): Promise<string> {
+    this.stylesCss ??= await readFile(
+      join(TEMPLATES_DIR, 'assets', 'attestation.css'),
+      'utf-8',
+    );
+    return this.stylesCss;
   }
 
   /** Charge le logo CEM en data URI au premier appel, puis le garde en cache. */
@@ -196,8 +211,9 @@ export class AttestationPdfService implements OnModuleDestroy {
     const browser = await this.getBrowser();
     const page = await browser.newPage();
     try {
+      // Tout est intégré au HTML (styles, logo, carte en data URI) : aucune
+      // ressource réseau à attendre au-delà du chargement.
       await page.setContent(html, { waitUntil: 'load' });
-      await page.waitForNetworkIdle({ idleTime: 500 });
       await page.evaluate(() => document.fonts.ready);
       await page.emulateMediaType('print');
 

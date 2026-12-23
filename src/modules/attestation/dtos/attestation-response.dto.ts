@@ -1,14 +1,45 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { BeneficiaryResponseDto } from '../../beneficiary/dtos/beneficiary-response.dto.js';
-import type { ReadAttestation } from '../types/attestation.types.js';
+import type { LibellesAttestation, ReadAttestation } from '../types/attestation.types.js';
 import { StatutAttestation } from '../types/attestation.types.js';
+import { StatutPEC } from '../../agent/types/agent.types.js';
 
-export class AttestationResponseDto implements ReadAttestation {
+class AgentLibelleDto {
   @ApiProperty()
-  id!: number;
+  nom!: string;
+
+  @ApiProperty()
+  prenom!: string;
+
+  @ApiProperty({ enum: StatutPEC })
+  statutPEC!: StatutPEC;
 
   @ApiProperty({ type: String, nullable: true })
-  attestationPath!: string | null;
+  observationMatricule!: string | null;
+}
+
+/** Libellés d'affichage d'une PEC dans les listes (P4). */
+export class LibellesAttestationDto implements LibellesAttestation {
+  @ApiProperty({ type: String, nullable: true })
+  prestataire!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lieu!: string | null;
+
+  @ApiProperty({ type: () => AgentLibelleDto, nullable: true })
+  agent!: AgentLibelleDto | null;
+
+  @ApiProperty({ type: String, nullable: true, description: '« Retraité », nom de la direction, « Agence », ou null.' })
+  affectation!: string | null;
+}
+
+/**
+ * PEC renvoyée au client. Le chemin de stockage du PDF (`attestationPath`) reste
+ * interne (D10) : le PDF se télécharge par `GET /attestations/{id}/pdf`.
+ */
+export class AttestationResponseDto implements Omit<ReadAttestation, 'attestationPath'> {
+  @ApiProperty()
+  id!: number;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   dateValidation!: Date | null;
@@ -42,4 +73,15 @@ export class AttestationResponseDto implements ReadAttestation {
 
   @ApiProperty({ type: () => BeneficiaryResponseDto })
   beneficiary!: BeneficiaryResponseDto;
+
+  @ApiProperty({ type: () => LibellesAttestationDto, required: false })
+  libelles?: LibellesAttestationDto;
+}
+
+/** Retire de la PEC ce qui ne doit pas sortir de l'API (D10). */
+export function versAttestationResponse({
+  attestationPath: _interne,
+  ...attestation
+}: ReadAttestation): AttestationResponseDto {
+  return attestation;
 }

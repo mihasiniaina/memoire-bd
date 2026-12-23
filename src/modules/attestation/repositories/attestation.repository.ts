@@ -195,7 +195,7 @@ export class AttestationRepository {
       orderBy: { createdAt: 'desc' },
       include: ATTESTATION_INCLUDE,
     });
-    return attestations.map((a) => this.toReadAttestation(a));
+    return this.avecLibelles(attestations.map((a) => this.toReadAttestation(a)), tx);
   }
 
   /** Liste les attestations du bénéficiaire, sans tri. */
@@ -207,9 +207,71 @@ export class AttestationRepository {
       where: { idpBeneficiaire: beneficiaryIdp },
       include: ATTESTATION_INCLUDE,
     });
-    return attestations.map((attestation) =>
-      this.toReadAttestation(attestation),
+    return this.avecLibelles(
+      attestations.map((attestation) => this.toReadAttestation(attestation)),
+      tx,
     );
+  }
+
+  /**
+   * Ajoute à chaque attestation ses libellés d'affichage (P4), en deux requêtes
+   * pour toute la liste : prestataires avec leur lieu, agents avec leur personne,
+   * leur service (et sa direction) et leur structure.
+   */
+  private async avecLibelles(
+    attestations: ReadAttestation[],
+    tx?: DbClient,
+  ): Promise<ReadAttestation[]> {
+    if (attestations.length === 0) return attestations;
+    const client = this.client(tx);
+    const [prestataires, agents] = await Promise.all([
+      client.prestataire.findMany({
+        where: { id: { in: [...new Set(attestations.map((a) => a.prestataireID))] } },
+        select: { id: true, nom: true, lieu: { select: { nom: true } } },
+      }),
+      client.agent.findMany({
+        where: { matricule: { in: [...new Set(attestations.map((a) => a.beneficiary.matricule))] } },
+        select: {
+          matricule: true,
+          statutPEC: true,
+          observationMatricule: true,
+          agentType: true,
+          personne: { select: { nom: true, prenom: true } },
+          service: { select: { direction: { select: { nom: true } } } },
+          structureOrganisationnelle: { select: { structureOrganisationnelleType: true } },
+        },
+      }),
+    ]);
+    const prestataireParId = new Map(prestataires.map((p) => [p.id, p]));
+    const agentParMatricule = new Map(agents.map((a) => [a.matricule, a]));
+
+    return attestations.map((attestation) => {
+      const prestataire = prestataireParId.get(attestation.prestataireID);
+      const agent = agentParMatricule.get(attestation.beneficiary.matricule);
+      return {
+        ...attestation,
+        libelles: {
+          prestataire: prestataire?.nom ?? null,
+          lieu: prestataire?.lieu.nom ?? null,
+          agent: agent
+            ? {
+                nom: agent.personne.nom,
+                prenom: agent.personne.prenom,
+                statutPEC: agent.statutPEC,
+                observationMatricule: agent.observationMatricule,
+              }
+            : null,
+          affectation: !agent
+            ? null
+            : agent.agentType === 'AGENT_RETRAITE'
+              ? 'Retraité'
+              : (agent.service?.direction.nom ??
+                (agent.structureOrganisationnelle?.structureOrganisationnelleType === 'AGENCE'
+                  ? 'Agence'
+                  : null)),
+        },
+      };
+    });
   }
 }
 

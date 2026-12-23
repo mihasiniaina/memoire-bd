@@ -25,7 +25,10 @@ import {
   ApiOkResponse,
   ApiProduces,
 } from '@nestjs/swagger';
-import { AttestationResponseDto } from './dtos/attestation-response.dto.js';
+import {
+  AttestationResponseDto,
+  versAttestationResponse,
+} from './dtos/attestation-response.dto.js';
 import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
@@ -55,7 +58,7 @@ export class AttestationController {
   async create(@Body() dto: CreateAttestationDto): Promise<AttestationResponseDto> {
     // D6 : renvoyer la PEC créée, pour que le client n'ait pas à recharger la liste.
     const id = await this.attestationSaveUseCase.execute(dto);
-    return this.attestationReadUseCase.findById(id);
+    return versAttestationResponse(await this.attestationReadUseCase.findById(id));
   }
 
   /** Modifie une attestation et régénère son PDF. */
@@ -87,7 +90,7 @@ export class AttestationController {
   async approve(
     @Param('id', ParseIntPipe) id: number,
   ): Promise<AttestationResponseDto> {
-    return this.attestationReviewUseCase.approve(id);
+    return versAttestationResponse(await this.attestationReviewUseCase.approve(id));
   }
 
   /** Refuse une attestation et prévient son demandeur. */
@@ -103,7 +106,7 @@ export class AttestationController {
   async reject(
     @Param('id', ParseIntPipe) id: number,
   ): Promise<AttestationResponseDto> {
-    return this.attestationReviewUseCase.reject(id);
+    return versAttestationResponse(await this.attestationReviewUseCase.reject(id));
   }
 
   /** Liste les attestations, les plus récentes d'abord. */
@@ -111,7 +114,7 @@ export class AttestationController {
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: AttestationResponseDto, isArray: true })
   async findAll(): Promise<AttestationResponseDto[]> {
-    return await this.attestationReadUseCase.findAll();
+    return (await this.attestationReadUseCase.findAll()).map(versAttestationResponse);
   }
 
   /** Liste les attestations d'un bénéficiaire. */
@@ -121,7 +124,7 @@ export class AttestationController {
   async findByBeneficiary(
     @Param('idp') idp: string,
   ): Promise<AttestationResponseDto[]> {
-    return await this.attestationReadUseCase.findByBeneficiaryIdp(idp);
+    return (await this.attestationReadUseCase.findByBeneficiaryIdp(idp)).map(versAttestationResponse);
   }
 
   /** Renvoie la première page du PDF de l'attestation en image PNG. */

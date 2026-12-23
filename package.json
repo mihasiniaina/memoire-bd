@@ -20,6 +20,7 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "seed:securite": "tsc -p tsconfig.seed-securite.json && node dist-seed-securite/scripts/seed-securite.js",
+    "build:attestation-css": "node scripts/build-attestation-css.mjs",
     "openapi:export": "nest build && node scripts/export-openapi.mjs",
     "start:notifications": "nest start --entryFile main-notifications",
     "start:notifications:prod": "node dist/main-notifications"

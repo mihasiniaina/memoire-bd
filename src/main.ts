@@ -5,11 +5,13 @@ import { ApplicationExceptionFilter } from './common/filters/application-excepti
 import { SoftDeleteExceptionFilter } from './common/filters/soft-delete-exception.filter.js';
 import { ValidationPipe } from '@nestjs/common';
 import { env } from './common/settings/env.validator.js';
+import { journaliserRequetesLentes } from './common/middlewares/requetes-lentes.middleware.js';
 
 /** Démarre l'API : filtres d'exceptions et validation globaux, puis écoute HTTP. */
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
+  app.use(journaliserRequetesLentes(env.REQUETE_LENTE_MS));
   // Nest essaie les filtres globaux du dernier au premier : le filtre fourre-tout
   // (@Catch()) doit donc venir en premier, sinon il intercepte aussi les
   // SoftDeleteError (demandes de suppression) et les transforme en 500.

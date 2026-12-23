@@ -1,3 +1,4 @@
+import type { StatutPEC } from '../../agent/types/agent.types.js';
 import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import type { ReadBeneficiary } from '../../beneficiary/types/beneficiary.types.js';
 
@@ -56,6 +57,25 @@ export type ReadAttestation = {
   version: string;
   attestationStatut: StatutAttestation;
   beneficiary: ReadBeneficiary;
+  /** Libellés d'affichage, fournis par les listes (P4). */
+  libelles?: LibellesAttestation;
+};
+
+/**
+ * Libellés affichés dans la liste des PEC (P4) : la page n'a plus à charger les
+ * agents, prestataires, lieux, services et directions en entier pour les retrouver.
+ */
+export type LibellesAttestation = {
+  prestataire: string | null;
+  lieu: string | null;
+  agent: {
+    nom: string;
+    prenom: string;
+    statutPEC: StatutPEC;
+    observationMatricule: string | null;
+  } | null;
+  /** « Retraité », nom de la direction, « Agence », ou `null`. */
+  affectation: string | null;
 };
 
 export type FamilleData = {

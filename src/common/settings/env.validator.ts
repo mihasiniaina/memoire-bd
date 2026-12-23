@@ -69,6 +69,8 @@ const validators = {
   KEYCLOAK_ADMIN_CLIENT_ID: str({ default: 'frais-medicaux-cem-admin' }),
   KEYCLOAK_ADMIN_CLIENT_SECRET: str({ default: 'dev-admin-secret' }),
   KEYCLOAK_TIMEOUT_MS: num({ default: 10000 }),
+  // Requêtes HTTP plus longues que ce seuil (ms) journalisées en avertissement ; 0 désactive.
+  REQUETE_LENTE_MS: num({ default: 500 }),
   KEYCLOAK_INVITATION_TTL_SECONDS: num({ default: 7 * 24 * 60 * 60 }),
 
   SESSION_COOKIE_NAME: str({ default: 'cem_session' }),
