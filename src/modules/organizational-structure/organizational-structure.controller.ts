@@ -81,7 +81,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Renvoie une agence par son code. */
-  @Get('agencies/:code-agence')
+  @Get('agencies/:code')
   @ApiOkResponse({ type: AgenceResponseDto })
   @ApiNotFoundResponse({ description: 'Agence introuvable.' })
   async findAgency(
@@ -91,7 +91,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Renomme une agence. */
-  @Patch('agencies/:code-agence')
+  @Patch('agencies/:code')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
@@ -100,7 +100,7 @@ export class StructureOrganisationnelleController {
   @ApiNoContentResponse({ description: 'Agence mise à jour.' })
   @ApiIfMatch()
   async updateAgence(
-    @Param('code-agence') codeAgence: string,
+    @Param('code') codeAgence: string,
     @Body() dto: UpdateAgenceDto,
     @VersionAttendue() version?: Date,
   ): Promise<void> {
@@ -131,7 +131,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Renvoie une direction avec ses services. */
-  @Get('directions/:code-direction')
+  @Get('directions/:code')
   @ApiOkResponse({ type: DirectionAvecServicesResponseDto })
   @ApiNotFoundResponse({ description: 'Direction introuvable.' })
   async findDirection(
@@ -141,7 +141,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Renomme une direction. */
-  @Patch('directions/:code-direction')
+  @Patch('directions/:code')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
@@ -150,7 +150,7 @@ export class StructureOrganisationnelleController {
   @ApiNoContentResponse({ description: 'Direction mise à jour.' })
   @ApiIfMatch()
   async updateDirection(
-    @Param('code-direction') codeDirection: string,
+    @Param('code') codeDirection: string,
     @Body() dto: UpdateDirectionDto,
     @VersionAttendue() version?: Date,
   ): Promise<void> {
@@ -161,10 +161,10 @@ export class StructureOrganisationnelleController {
   }
 
   /** Liste les services d'une direction. */
-  @Get('directions/:code-direction/services')
+  @Get('directions/:code/services')
   @ApiOkResponse({ type: ServiceResponseDto, isArray: true })
   async findServicesByDirection(
-    @Param('code-direction') codeDirection: string,
+    @Param('code') codeDirection: string,
   ): Promise<ServiceResponseDto[]> {
     return this.readServiceUseCase.findByDirection({ codeDirection });
   }
@@ -190,7 +190,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Renvoie un service par son code. */
-  @Get('services/:code-service')
+  @Get('services/:code')
   @ApiOkResponse({ type: ServiceResponseDto })
   @ApiNotFoundResponse({ description: 'Service introuvable.' })
   async findService(
@@ -200,7 +200,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Renomme un service. */
-  @Patch('services/:code-service/name')
+  @Patch('services/:code/name')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
@@ -209,7 +209,7 @@ export class StructureOrganisationnelleController {
   @ApiNoContentResponse({ description: 'Nom du service mis à jour.' })
   @ApiIfMatch()
   async updateServiceNom(
-    @Param('code-service') codeService: string,
+    @Param('code') codeService: string,
     @Body() dto: UpdateServiceNomDto,
     @VersionAttendue() version?: Date,
   ): Promise<void> {
@@ -220,7 +220,7 @@ export class StructureOrganisationnelleController {
   }
 
   /** Rattache un service à une autre direction, ainsi que ses agents. */
-  @Patch('services/:code-service/direction')
+  @Patch('services/:code/direction')
 
   @RequiertPermissions(PERMISSIONS.structures.modifier)
   @Notifier('STRUCTURE_MODIFIE')
@@ -229,7 +229,7 @@ export class StructureOrganisationnelleController {
   @ApiNoContentResponse({ description: 'Direction du service mise à jour.' })
   @ApiIfMatch()
   async updateServiceCodeDirection(
-    @Param('code-service') codeService: string,
+    @Param('code') codeService: string,
     @Body() dto: UpdateServiceCodeDirectionDto,
     @VersionAttendue() version?: Date,
   ): Promise<void> {
