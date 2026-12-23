@@ -197,3 +197,7 @@ Au 19/12/2026, après la fusion de l'authentification : backend 141 tests, front
 - Le relais écrit une erreur toutes les 3 s quand la base est injoignable. Il faudrait espacer ce journal.
 - Le service SSE autonome charge `AuthModule` en entier et expose donc aussi les routes `/auth`. Un module limité à la lecture de session suffirait.
 - Le frontend installe ses dépendances avec `--legacy-peer-deps`, à cause d'un conflit qui existait déjà entre `openapi-typescript` (TS 5) et TypeScript 6.
+
+## 10. Mises à jour de la campagne de corrections (22–23/12/2026)
+
+Aucune modification du module. Côté front, la liste et le compteur sont appelés deux fois au chargement (P1, N3), probablement à cause du `StrictMode` de React en développement. C'est à vérifier sur un build de production.

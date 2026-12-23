@@ -329,3 +329,8 @@ Les autres identifiants restent uniques sur toutes les lignes, par décision :
 - Un matricule ou un IDP reste attaché à l'historique de la personne et ne doit pas être réattribué.
 
 Les codes d'agence, de direction et de service sont des clés primaires. Permettre de les réutiliser demanderait des clés techniques, ce qui serait une refonte à part.
+
+## 8. Mises à jour de la campagne de corrections (22–23/12/2026)
+
+- **Refus métier en 409 (D19, D20, C4)** : une demande déjà traitée, ou une ligne qui a déjà une demande en attente, renvoie 409 avec un message en français, et non plus une erreur 500.
+- **Ligne encore utilisée (D21)** : le graphe de cascade (`graphe-suppression.ts`) peut déclarer des `fillesBloquantes`. Pour un `lieu`, les prestataires qui y sont rattachés bloquent la suppression : `construireArbre` lève `EncoreUtiliseError` (409, « encore utilisé par … ») au lieu de supprimer en cascade. Les tests de cascade utilisent désormais `categoriePrestataire`, et deux tests couvrent D21.

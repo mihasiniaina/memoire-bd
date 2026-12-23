@@ -644,3 +644,19 @@ Classées par thème ; la priorité suit l'échelle des audits (P0 à P3).
 - **P2 – Accessibilité** des pages de connexion : contrastes (texte gris sur fond gris), ordre de tabulation, annonce des messages aux lecteurs d'écran (`aria-live` en place, à valider avec un outil).
 - **P3 – Petits écrans** : vérifier le thème Keycloak et la page d'accueil sous 400 px de large (les captures automatiques sont limitées à 504 px).
 - **P3 – Crédit photo** : mentionner EqualStock (Unsplash) dans les mentions légales, même si la licence ne l'exige pas.
+
+## 7. Mises à jour de la campagne de corrections (22–23/12/2026)
+
+- **Invitations (U2, U3)** : Keycloak envoie les e-mails par le SMTP Gmail (`smtp.gmail.com:587`, STARTTLS). La configuration du realm se fait avec `scripts/keycloak-smtp.sh` et les variables `SMTP_*` de `.env.example`. L'envoi reste synchrone, et un échec renvoie un message lisible (`messageEchecEnvoi`).
+- **Annulation d'invitation (U5)** : annuler une invitation non terminée supprime aussi le compte Keycloak créé.
+- **Délai d'inactivité (S6)** : `/auth/me` renvoie `inactiviteSecondes`. Le front s'en sert pour afficher la fenêtre « Session expirée » au bon moment.
+- **Swagger (S5)** : `/docs` n'est servi que si `SWAGGER_ACTIF` vaut vrai, ce qui est le cas par défaut en développement seulement.
+- **CORS** : l'en-tête `Content-Disposition` est exposé, pour que le front lise le nom des PDF.
+- **Validation du nom (U7)** : la règle `@Matches` en double sur le nom de l'utilisateur est retirée, ce qui supprime le message répété.
+
+Restent à faire (voir `docs/corrections-restantes.md`) :
+- P6 : adresses limitées à Gmail ;
+- P7 : `keycloakId` et erreur brute dans `GET /invitations` ;
+- P9 : codes ou identifiants de rôle ;
+- U6 : désactivation en double ;
+- P3 : variable `PERMISSIONS_ROLES_ACTIVES` inutilisée.

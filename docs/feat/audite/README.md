@@ -91,3 +91,10 @@ Les commits d'authentification précédents (`1fbd735`, `fd17d7d`, `0d24b29`) so
 - Sous Windows, lancez `vitest` depuis `C:\…` (C majuscule). Avec un chemin `c:\…`, un test du soft-delete échoue de façon aléatoire, à cause de l'environnement et non du code.
 - **Frontend** : la page « Journal des actions » (`memoire-fd`, `2a80bd9`) consulte `/journal` et télécharge le PDF. Le routeur la réserve aux utilisateurs qui ont `journal.lire` ; sans elle, l'entrée du menu est grisée. Le rôle ADMIN reçoit `journal.lire` par migration (`07de455`) et par le seed ; les autres rôles l'obtiennent depuis l'écran des rôles.
 - Pour journaliser une nouvelle table, ajoutez une migration avec `SELECT journalisation.activer('schema.table');`, puis son libellé dans `journal-libelles.ts`.
+
+## Mises à jour de la campagne de corrections (22–23/12/2026)
+
+- **Export PDF du journal (J1)** : le PDF d'un mois, qui pesait 8,7 Mo et prenait 11 s, a été allégé.
+- **Restent à faire** :
+  - B9 et J3 : `GET /journal` ignore encore le paramètre `recherche`, et aucun comptage par type d'action n'est fourni ;
+  - B10 : une validation est journalisée comme « Modification », et une création produit deux lignes.
