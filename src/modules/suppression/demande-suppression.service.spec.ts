@@ -285,7 +285,7 @@ describe('demande', () => {
     for (const avecFilles of [true, false]) {
       const erreur = await demander('lieu', lieu.id, avecFilles).catch((e: unknown) => e);
       expect(erreur).toBeInstanceOf(EncoreUtiliseError);
-      expect((erreur as EncoreUtiliseError).message).toMatch(/encore utilisé par 2 prestataire/);
+      expect((erreur as EncoreUtiliseError).message).toMatch(/sert encore à 2 prestataire/);
     }
     await expect(service.apercu('lieu', String(lieu.id), true)).rejects.toBeInstanceOf(
       EncoreUtiliseError,

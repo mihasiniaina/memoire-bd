@@ -43,6 +43,8 @@ export const REFERENCES: Readonly<Record<string, string>> = {
                            FROM pec.categories_prestataire WHERE id::text = ANY($1)`,
   prestataire: `SELECT id::text AS cle, nom AS libelle
                   FROM pec.prestataires WHERE id::text = ANY($1)`,
+  prestation: `SELECT id::text AS cle, nom AS libelle
+                 FROM pec.prestations WHERE id::text = ANY($1)`,
   utilisateur: `SELECT id::text AS cle, nom AS libelle
                   FROM utilisateur.utilisateur WHERE id::text = ANY($1)`,
 };
@@ -130,6 +132,14 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
     designation: (l) => texte(l.nom),
     clesEtrangeres: { lieu_id: 'lieu', categorie_id: 'categoriePrestataire' },
   },
+  'pec.prestations': { libelle: 'Prestation', designation: (l) => texte(l.nom) },
+  'pec.prestataire_prestations': {
+    libelle: 'Prestation d’un prestataire',
+    referencesDesignation: { prestataire_id: 'prestataire', prestation_id: 'prestation' },
+    designation: (l, r) =>
+      `${ref(r, 'prestation', l.prestation_id) ?? 'Prestation'} — ${ref(r, 'prestataire', l.prestataire_id) ?? 'Prestataire'}`,
+    clesEtrangeres: { prestataire_id: 'prestataire', prestation_id: 'prestation' },
+  },
   'pec.lieux': { libelle: 'Lieu', designation: (l) => texte(l.nom) },
   'pec.categories_prestataire': {
     libelle: 'Catégorie de prestataire',
@@ -154,6 +164,7 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
       prestataire_id: 'prestataire',
       beneficiaire_id: 'beneficiaire',
       motif_refus_id: 'motifRefus',
+      prestation_id: 'prestation',
     },
   },
   'utilisateur.utilisateur': {
@@ -188,6 +199,7 @@ export const COLONNES_MASQUEES = new Set([
   'updated_by',
   'keycloak_id',
   'suppressionStatut',
+  'cle',
 ]);
 
 /** Libellés de colonnes ; à défaut, le nom est mis en forme automatiquement. */
@@ -240,6 +252,7 @@ export const COLONNES: Readonly<Record<string, string>> = {
   nature_prestation: 'Nature de la prestation',
   service_prestataire: 'Service du prestataire',
   prestataire_id: 'Prestataire',
+  prestation_id: 'Prestation',
   beneficiaire_id: 'Bénéficiaire',
   statut: 'Statut',
   dt_pec: 'Date de prise en charge',

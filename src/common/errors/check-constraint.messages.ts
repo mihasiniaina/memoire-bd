@@ -8,6 +8,9 @@ export const CHECK_CONSTRAINT_MESSAGES: Record<string, string> = {
     'Le nom du lieu est obligatoire, sans espaces au début ni à la fin, et ne doit pas dépasser 100 caractères.',
   chk_categorie_prestataire_nom:
     'Le nom de la catégorie est obligatoire, sans espaces au début ni à la fin, et ne doit pas dépasser 100 caractères.',
+  chk_prestation_nom:
+    'Le nom de la prestation est obligatoire, sans espaces au début ni à la fin.',
+  chk_prestation_cle: 'Le nom de la prestation doit contenir au moins une lettre ou un chiffre.',
   chk_attestation_refus:
     'Une date, un motif ou une explication de refus ne peut être enregistré que pour une attestation refusée.',
   chk_attestation_validite:

@@ -1,0 +1,70 @@
+# Plan : les prestations, table métier
+
+Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée et essayée sur l'API réelle le 23/12/2026, en attente de validation. Chaque sous-étape est détaillée, validée, puis réalisée.
+
+## Pourquoi
+
+Les prestations sont aujourd'hui du texte libre : `liste_prestation` chez le prestataire, `nature_prestation` dans l'attestation. On ne peut pas les compter de façon fiable. Les statistiques par prestation (voir [STATISTIQUES.md](../suivi-attestations/STATISTIQUES.md)) demandent une liste unique.
+
+## Règles métier
+
+1. La CEM gère une liste unique de prestations. Deux prestations ne peuvent pas avoir le même nom, majuscules, accents et ponctuation ignorés.
+2. Un prestataire couvre une ou plusieurs prestations.
+3. Une attestation porte sur une seule prestation, choisie parmi celles du prestataire.
+4. Retirer une prestation à un prestataire ne change pas ses anciennes attestations.
+5. Une prestation encore couverte par un prestataire ne peut pas être supprimée. Les anciennes attestations ne bloquent pas : elles gardent leur texte et leur lien.
+6. Renommer une prestation ne modifie pas les PDF déjà émis : `nature_prestation` garde le nom au jour de la demande.
+
+## Sous-étapes
+
+| N° | Contenu | Terminé quand |
+|---|---|---|
+| 1 | Base : tables et reprise des données | 7 prestations, 31 liens, attestations intactes |
+| 2 | Backend : module `prestation`, permissions, suppression, journal, notifications | règles testées, dont deux créations simultanées |
+| 3 | Frontend : onglet « Prestations » des référentiels | créer, renommer, demander la suppression à l'écran |
+| 4 | Prestataires, backend et frontend | cases à cocher au lieu du texte ; `liste_prestation` retirée |
+| 5 | Attestations, backend et frontend | choix limité aux prestations du prestataire |
+| 6 | Données factices sur plusieurs mois | |
+| 7 | Statistiques | |
+| 8 | Esquisse, puis page Statistiques | |
+
+L'API change aux sous-étapes 4 et 5 : backend et frontend doivent être mis en ligne ensemble.
+
+## Sous-étape 1 : base de données
+
+| Objet | Contenu |
+|---|---|
+| `pec.prestations` | `id`, `nom` (100), `cle` (comparaison), colonnes habituelles de suppression et d'audit |
+| `pec.prestataire_prestations` | `prestataire_id` + `prestation_id`, clé primaire sur les deux |
+| `pec.attestations.prestation_id` | facultatif, vers `pec.prestations` |
+
+- **Unicité** : index unique sur `cle`, hors lignes supprimées, pour pouvoir recréer un nom supprimé.
+- **Clé** : même calcul que les motifs de refus (`cleTexte`, dans `common/utils`).
+- **Reprise** : `liste_prestation` découpée sur la virgule, le point-virgule et le retour à la ligne.
+- **Attestations** : rattachées si leur texte a la même clé qu'une prestation, sinon `prestation_id` reste vide (« Non rattachée »).
+- **Journal** : trigger posé sur les deux tables, suspendu pendant la reprise.
+- `liste_prestation` reste en place jusqu'à la sous-étape 4 : l'application actuelle continue de fonctionner. La migration de la sous-étape 4 refait la reprise avant de retirer la colonne, pour ne pas perdre les modifications faites entre-temps.
+
+**Résultat du 23/12/2026** : 7 prestations et 31 liens pour les 16 prestataires ; attestations, prestataires et journal inchangés. Aucune des 27 attestations ne correspond à une prestation : elles sont toutes « Non rattachée ».
+
+Fichiers : migration `20261224090000_prestations`, `prestataire.prisma`, `attestation.prisma`, `utilisateur.prisma` (relations d'audit).
+
+## Sous-étape 2 : backend
+
+| Action | Route | Permission |
+|---|---|---|
+| Lister, avec `nombrePrestataires` | `GET /prestations` | tout utilisateur connecté |
+| Créer | `POST /prestations` | `prestations.creer` |
+| Renommer (`If-Match`) | `PATCH /prestations/:id` | `prestations.modifier` |
+| Supprimer | demandes de suppression, ressource `prestation` | `prestations.supprimer` et `suppression.creer` |
+
+| Cas | Réponse |
+|---|---|
+| Nom déjà pris, accents, majuscules et ponctuation ignorés | 409, avec le nom existant |
+| Nom vide, sans lettre ni chiffre, ou de plus de 100 caractères | 400 |
+| Fiche modifiée entre-temps | 412 |
+| Suppression alors qu'un prestataire la couvre | refusée, avec la liste des prestataires |
+
+Fichiers : module `src/modules/prestation/`, migration `20261224100000_permissions_prestations`, tests `prestation.repository.spec.ts`.
+
+À prévoir aux sous-étapes 4 et 5 : refuser de rattacher un prestataire ou une attestation à une prestation supprimée ou en attente de suppression.

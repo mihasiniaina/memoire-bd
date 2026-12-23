@@ -28,6 +28,7 @@ export const PERMISSIONS = {
     simuler: 'attestations.simuler',
   },
   prestataires: crud('prestataires'),
+  prestations: crud('prestations'),
   structures: crud('structures'),
   lieux: crud('lieux'),
   categories: crud('categories'),

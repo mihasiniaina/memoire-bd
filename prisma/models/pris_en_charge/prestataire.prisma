@@ -30,7 +30,8 @@ model Prestataire {
   updatedByUser          Utilisateur        @relation("Prestataire_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
 
   attestations   Attestation[]
-  conventionPath String        @map("convention_path")
+  prestations    PrestatairePrestation[]
+  conventionPath String                  @map("convention_path")
 
   lieuID      Int @map("lieu_id")
   categorieID Int @map("categorie_id")
@@ -42,6 +43,48 @@ model Prestataire {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("prestataires")
+  @@schema("pec")
+}
+
+/// Prestation (acte) prise en charge par la CEM. `cle` sert à comparer les noms
+/// sans accents, majuscules ni ponctuation. Elle est unique hors prestations
+/// supprimées : index partiel `prestations_cle_uniq`, que Prisma ne sait pas
+/// déclarer.
+model Prestation {
+  id                Int                @id @default(autoincrement())
+  nom               String             @db.VarChar(100)
+  cle               String             @db.VarChar(200)
+  suppressionStatut SuppressionStatut?
+  causeSuppression  String?            @map("cause_suppression")
+  createdBy         Int                @default(0) @map("created_by")
+  createdByUser     Utilisateur        @relation("Prestation_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedBy         Int                @default(0) @map("updated_by")
+  updatedByUser     Utilisateur        @relation("Prestation_updatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  prestataires PrestatairePrestation[]
+  attestations Attestation[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([createdBy])
+  @@index([updatedBy])
+  @@map("prestations")
+  @@schema("pec")
+}
+
+/// Prestations couvertes par un prestataire.
+model PrestatairePrestation {
+  prestataireID Int         @map("prestataire_id")
+  prestationID  Int         @map("prestation_id")
+  prestataire   Prestataire @relation(fields: [prestataireID], references: [id], onDelete: Cascade)
+  prestation    Prestation  @relation(fields: [prestationID], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([prestataireID, prestationID])
+  @@index([prestationID])
+  @@map("prestataire_prestations")
   @@schema("pec")
 }
 

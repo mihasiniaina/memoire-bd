@@ -21,6 +21,7 @@ const ENTITES: Record<string, { article: string; nom: string }> = {
   Personne: { article: 'la ', nom: 'personne' },
   Person: { article: 'la ', nom: 'personne' },
   Provider: { article: 'le ', nom: 'prestataire' },
+  Prestation: { article: 'la ', nom: 'prestation' },
   ProviderCategory: { article: 'la ', nom: 'catégorie de prestataire' },
 };
 
@@ -41,6 +42,7 @@ const REFERENCES: [string, string][] = [
   ['agent_matricule', 'l’agent'],
   ['beneficiaire_id', 'le bénéficiaire'],
   ['prestataire_id', 'le prestataire'],
+  ['prestation_id', 'la prestation'],
   ['motif_refus_id', 'le motif de refus'],
   ['code_direction', 'la direction'],
   ['code_service', 'le service'],

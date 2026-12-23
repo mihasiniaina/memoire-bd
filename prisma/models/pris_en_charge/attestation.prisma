@@ -32,10 +32,14 @@ model Attestation {
 
   prestataireID   Int    @map("prestataire_id")
   idpBeneficiaire String @map("beneficiaire_id")
+  /// `null` : demande antérieure à la liste des prestations. Le nom au jour de
+  /// la demande reste dans `naturePrestation`.
+  prestationID    Int?   @map("prestation_id")
 
   prestataire  Prestataire  @relation(fields: [prestataireID], references: [id])
   beneficiaire Beneficiaire @relation(fields: [idpBeneficiaire], references: [idp])
   motifRefus   MotifRefus?  @relation(fields: [motifRefusID], references: [id], onDelete: Restrict)
+  prestation   Prestation?  @relation(fields: [prestationID], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
@@ -43,6 +47,7 @@ model Attestation {
   @@index([createdBy])
   @@index([updatedBy])
   @@index([motifRefusID])
+  @@index([prestationID])
   @@map("attestations")
   @@schema("pec")
 }

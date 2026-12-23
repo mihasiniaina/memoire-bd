@@ -142,6 +142,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'attestations',
   },
   ...crud(PERMISSIONS.prestataires, 'prestataires', 'les prestataires'),
+  ...crud(PERMISSIONS.prestations, 'prestations', 'les prestations'),
   ...crud(PERMISSIONS.lieux, 'lieux', 'les lieux'),
   ...crud(PERMISSIONS.structures, 'structures', 'les structures organisationnelles'),
   ...crud(PERMISSIONS.categories, 'categories', 'les catégories'),
