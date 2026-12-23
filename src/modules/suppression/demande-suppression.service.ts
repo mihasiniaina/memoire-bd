@@ -26,6 +26,7 @@ import {
   DemandeDejaTraiteeError,
   DemandeIntrouvableError,
   DemandePerimeeError,
+  EncoreUtiliseError,
   FillesActivesError,
   LigneIntrouvableError,
   MotifObligatoireError,
@@ -548,7 +549,17 @@ export class DemandeSuppressionService {
         }
       }
       for (const lien of definition.filles ?? []) {
-        for (const lie of await this.lies(client, lien, ligne)) {
+        const lies = await this.lies(client, lien, ligne);
+        if (definition.fillesBloquantes && lies.length > 0) {
+          const fille = GRAPHE_SUPPRESSION[lien.modele];
+          throw new EncoreUtiliseError(
+            definition.type,
+            element.libelle,
+            lies.map((l) => ({ modele: lien.modele, type: fille.type, libelle: fille.libelle(l) })),
+            definition.fillesBloquantes.conseil,
+          );
+        }
+        for (const lie of lies) {
           if (avecFilles) {
             await ajouter(lie, lien.modele, RoleElementSuppression.FILLE, cle);
           } else {

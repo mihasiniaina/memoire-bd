@@ -54,6 +54,29 @@ export class FillesActivesError extends DemandeSuppressionError {
   }
 }
 
+/**
+ * La ligne est encore utilisée par des éléments qui ne peuvent pas être supprimés
+ * avec elle (D21) : la suppression est refusée dès la demande.
+ */
+export class EncoreUtiliseError extends DemandeSuppressionError {
+  readonly code = 'ENCORE_UTILISE';
+  readonly status = 409;
+  constructor(
+    model: string,
+    libelle: string,
+    filles: { modele: string; type: string; libelle: string }[],
+    conseil: string,
+  ) {
+    const apercu = filles.slice(0, 5).map((f) => `« ${f.libelle} »`).join(', ');
+    const reste = filles.length > 5 ? ` et ${filles.length - 5} autre(s)` : '';
+    super(
+      model,
+      `${model} « ${libelle} » est encore utilisé par ${filles.length} ${filles[0]?.type.toLowerCase() ?? 'élément'}(s) : ${apercu}${reste}. ${conseil}`,
+      { filles },
+    );
+  }
+}
+
 /** La demande de suppression n'existe pas (404). */
 export class DemandeIntrouvableError extends DemandeSuppressionError {
   readonly code = 'DEMANDE_INTROUVABLE';

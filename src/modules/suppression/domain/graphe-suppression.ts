@@ -58,6 +58,15 @@ export interface DefinitionModele {
   libelle: (ligne: Ligne) => string;
   regroupements?: Lien[];
   filles?: Lien[];
+  /**
+   * Les filles ne sont jamais entraînées : tant qu'il en reste une, la ligne ne
+   * peut pas être supprimée, même « avec filles » (D21 : un lieu encore utilisé
+   * par des prestataires).
+   */
+  fillesBloquantes?: {
+    /** Action à faire avant de pouvoir supprimer, pour le message. */
+    conseil: string;
+  };
   detachements?: Detachement[];
   /** Fichiers stockés à effacer une fois la suppression approuvée. */
   fichiers?: (ligne: Ligne) => (string | null | undefined)[];
@@ -225,6 +234,9 @@ export const GRAPHE_SUPPRESSION: Readonly<
     cleNumerique: true,
     libelle: (l) => String(l.nom),
     filles: [{ modele: 'prestataire', ou: (l) => ({ lieuID: l.id }) }],
+    fillesBloquantes: {
+      conseil: 'Rattachez ces prestataires à un autre lieu avant de demander sa suppression.',
+    },
   },
   categoriePrestataire: {
     type: 'Catégorie de prestataire',

@@ -19,6 +19,7 @@ import {
   DejaEnDemandeError,
   DemandeDejaTraiteeError,
   DemandePerimeeError,
+  EncoreUtiliseError,
   FillesActivesError,
   LigneIntrouvableError,
   MotifObligatoireError,
@@ -216,11 +217,11 @@ describe('arbre d’une demande', () => {
   });
 
   it('ignore les filles déjà supprimées (une fille supprimée ne bloque plus le parent)', async () => {
-    const { lieu, prestataires } = await creerLieuAvecPrestataires(2);
+    const { categorie, prestataires } = await creerLieuAvecPrestataires(2);
     const premiere = await demander('prestataire', prestataires[0].id);
     await service.approuver(premiere.id, APPROBATEUR);
 
-    const arbre = await service.apercu('lieu', String(lieu.id), true);
+    const arbre = await service.apercu('categoriePrestataire', String(categorie.id), true);
     expect(
       arbre.filter((e) => e.modele === 'prestataire').map((e) => e.identifiant),
     ).toEqual([String(prestataires[1].id)]);
@@ -235,12 +236,12 @@ describe('arbre d’une demande', () => {
 
 describe('demande', () => {
   it('passe toute la cascade en attente et trace le demandeur', async () => {
-    const { lieu, prestataires } = await creerLieuAvecPrestataires(2);
-    const demande = await demander('lieu', lieu.id);
+    const { categorie, prestataires } = await creerLieuAvecPrestataires(2);
+    const demande = await demander('categoriePrestataire', categorie.id);
 
     expect(demande).toMatchObject({
-      racineModele: 'lieu',
-      racineIdentifiant: String(lieu.id),
+      racineModele: 'categoriePrestataire',
+      racineIdentifiant: String(categorie.id),
       avecFilles: true,
       motif: 'Doublon',
       statut: 'EN_ATTENTE',
@@ -248,7 +249,7 @@ describe('demande', () => {
       decideeParId: null,
     });
     expect(demande.elements).toHaveLength(3);
-    expect(await statut('pec.lieux', 'id', lieu.id)).toBe('en_attente');
+    expect(await statut('pec.categories_prestataire', 'id', categorie.id)).toBe('en_attente');
     for (const p of prestataires) {
       expect(await statut('pec.prestataires', 'id', p.id)).toBe('en_attente');
     }
@@ -279,11 +280,32 @@ describe('demande', () => {
     ).rejects.toThrow(/elements_demande_suppression_ligne_active_key/);
   });
 
+  it('D21 : refuse de supprimer un lieu encore utilisé, même avec filles', async () => {
+    const { lieu, prestataires } = await creerLieuAvecPrestataires(2);
+    for (const avecFilles of [true, false]) {
+      const erreur = await demander('lieu', lieu.id, avecFilles).catch((e: unknown) => e);
+      expect(erreur).toBeInstanceOf(EncoreUtiliseError);
+      expect((erreur as EncoreUtiliseError).message).toMatch(/encore utilisé par 2 prestataire/);
+    }
+    await expect(service.apercu('lieu', String(lieu.id), true)).rejects.toBeInstanceOf(
+      EncoreUtiliseError,
+    );
+    expect(await statut('pec.lieux', 'id', lieu.id)).toBeNull();
+    expect(await statut('pec.prestataires', 'id', prestataires[0].id)).toBeNull();
+  });
+
+  it('D21 : un lieu libéré de ses prestataires peut être supprimé', async () => {
+    const { lieu, prestataires } = await creerLieuAvecPrestataires(1);
+    const retrait = await demander('prestataire', prestataires[0].id);
+    await service.approuver(retrait.id, APPROBATEUR);
+    await expect(demander('lieu', lieu.id)).resolves.toMatchObject({ statut: 'EN_ATTENTE' });
+  });
+
   it('avec filles par défaut', async () => {
-    const { lieu } = await creerLieuAvecPrestataires(1);
+    const { categorie } = await creerLieuAvecPrestataires(1);
     const demande = await service.demander({
-      modele: 'lieu',
-      identifiant: String(lieu.id),
+      modele: 'categoriePrestataire',
+      identifiant: String(categorie.id),
       motif: 'Fermeture',
       demandeurId: DEMANDEUR,
     });
@@ -335,14 +357,14 @@ describe('décision', () => {
   });
 
   it('rejet : tout redevient actif, et une nouvelle demande est possible', async () => {
-    const { lieu, prestataires } = await creerLieuAvecPrestataires(1);
-    const demande = await demander('lieu', lieu.id);
+    const { categorie, prestataires } = await creerLieuAvecPrestataires(1);
+    const demande = await demander('categoriePrestataire', categorie.id);
 
     await service.rejeter(demande.id, APPROBATEUR, 'Encore utilisé');
 
-    expect(await statut('pec.lieux', 'id', lieu.id)).toBeNull();
+    expect(await statut('pec.categories_prestataire', 'id', categorie.id)).toBeNull();
     expect(await statut('pec.prestataires', 'id', prestataires[0].id)).toBeNull();
-    await expect(demander('lieu', lieu.id)).resolves.toMatchObject({ statut: 'EN_ATTENTE' });
+    await expect(demander('categoriePrestataire', categorie.id)).resolves.toMatchObject({ statut: 'EN_ATTENTE' });
   });
 
   it('annulation : réservée au demandeur', async () => {
@@ -369,7 +391,7 @@ describe('décision', () => {
 
   it('demande périmée : une fille ajoutée depuis bloque l’approbation', async () => {
     const { lieu, categorie } = await creerLieuAvecPrestataires(1);
-    const demande = await demander('lieu', lieu.id);
+    const demande = await demander('categoriePrestataire', categorie.id);
     // L'application refuse désormais ce rattachement : on simule une écriture
     // hors application (script, autre client SQL).
     await db.query(
@@ -384,7 +406,7 @@ describe('décision', () => {
     await expect(service.approuver(demande.id, APPROBATEUR)).rejects.toBeInstanceOf(
       DemandePerimeeError,
     );
-    expect(await statut('pec.lieux', 'id', lieu.id)).toBe('en_attente');
+    expect(await statut('pec.categories_prestataire', 'id', categorie.id)).toBe('en_attente');
   });
 
   it('détache les agents d’un service supprimé', async () => {
