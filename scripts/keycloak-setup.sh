@@ -24,8 +24,16 @@ BFF_CLIENT=${KEYCLOAK_BFF_CLIENT_ID:-frais-medicaux-cem-bff}
 ADMIN_CLIENT=${KEYCLOAK_ADMIN_CLIENT_ID:-frais-medicaux-cem-admin}
 APP_BASE_URL=${APP_BASE_URL:-http://localhost:3000}
 FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:5173}
+# Serveur d'envoi des e-mails (invitations, mot de passe oublié). Pour Gmail,
+# voir scripts/keycloak-smtp.sh, qui ne met à jour que cette partie du realm.
 SMTP_HOST=${SMTP_HOST:-mailpit}
 SMTP_PORT=${SMTP_PORT:-1025}
+SMTP_FROM=${SMTP_FROM:-no-reply@cem.local}
+SMTP_USER=${SMTP_USER:-}
+SMTP_PASSWORD=${SMTP_PASSWORD:-}
+SMTP_STARTTLS=${SMTP_STARTTLS:-false}
+SMTP_AUTH=false
+[ -n "$SMTP_USER" ] && SMTP_AUTH=true
 
 $KC config credentials --server "$SERVER" --realm master \
   --user "$KC_BOOTSTRAP_ADMIN_USERNAME" \
@@ -56,11 +64,15 @@ $KC update "realms/$REALM" \
   -s maxFailureWaitSeconds=900 \
   -s smtpServer.host="$SMTP_HOST" \
   -s smtpServer.port="$SMTP_PORT" \
-  -s smtpServer.from=no-reply@cem.local \
+  -s "smtpServer.from=$SMTP_FROM" \
   -s "smtpServer.fromDisplayName=Caisse d'Épargne - Frais médicaux" \
-  -s smtpServer.auth=false \
-  -s smtpServer.starttls=false \
+  -s smtpServer.auth=$SMTP_AUTH \
+  -s "smtpServer.user=$SMTP_USER" \
+  -s "smtpServer.password=$SMTP_PASSWORD" \
+  -s smtpServer.starttls=$SMTP_STARTTLS \
   -s smtpServer.ssl=false \
+  -s smtpServer.connectionTimeout=5000 \
+  -s smtpServer.timeout=10000 \
   -s loginTheme=cem \
   -s internationalizationEnabled=true \
   -s 'supportedLocales=["fr"]' \

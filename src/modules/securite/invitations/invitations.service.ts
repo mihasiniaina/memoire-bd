@@ -11,7 +11,10 @@ import {
 } from '../../../generated/prisma/enums.js';
 import { env } from '../../../common/settings/env.validator.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
-import { KeycloakAdminService } from '../../auth/keycloak/keycloak-admin.service.js';
+import {
+  KeycloakAdminError,
+  KeycloakAdminService,
+} from '../../auth/keycloak/keycloak-admin.service.js';
 import type { InvitationResponseDto } from './dtos/invitation.dto.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
@@ -136,7 +139,7 @@ export class InvitationsService {
     const resultat = await this.tenterEnvoi(reactualisee);
     if (resultat.statut === StatutInvitation.ECHEC) {
       throw new BadGatewayException(
-        `L’invitation n’a pas pu être envoyée: ${resultat.derniereErreur ?? 'erreur inconnue.'}`,
+        `L’invitation n’a pas pu être envoyée. ${resultat.derniereErreur ?? 'Erreur inconnue.'}`,
       );
     }
     return this.versReponse(resultat);
@@ -275,8 +278,7 @@ export class InvitationsService {
         },
       });
     } catch (erreur: unknown) {
-      const message =
-        erreur instanceof Error ? erreur.message : String(erreur);
+      const message = messageEchecEnvoi(erreur);
       return this.prisma.invitation.update({
         where: { id: invitation.id },
         data: {
@@ -322,4 +324,22 @@ export class InvitationsService {
       updatedAt: invitation.updatedAt,
     };
   }
+}
+
+/**
+ * Explique l'échec d'envoi d'une invitation en des termes utiles à l'administrateur
+ * (U2) : Keycloak répond 500 quand son serveur d'envoi (SMTP) est injoignable ou
+ * refuse les identifiants.
+ */
+export function messageEchecEnvoi(erreur: unknown): string {
+  if (erreur instanceof KeycloakAdminError && erreur.status >= 500) {
+    return 'Keycloak n’a pas pu envoyer l’e-mail : le serveur d’envoi (SMTP) est injoignable ou refuse les identifiants. Vérifiez la configuration SMTP du realm (scripts/keycloak-smtp.sh).';
+  }
+  if (erreur instanceof Error && (erreur.name === 'TimeoutError' || erreur.name === 'AbortError')) {
+    return 'Keycloak n’a pas répondu à temps. Réessayez dans un instant.';
+  }
+  if (erreur instanceof TypeError) {
+    return 'Keycloak est injoignable. Vérifiez qu’il est démarré.';
+  }
+  return erreur instanceof Error ? erreur.message : String(erreur);
 }
