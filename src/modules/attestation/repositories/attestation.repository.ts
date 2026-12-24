@@ -59,6 +59,7 @@ export class AttestationRepository {
       motifRefus: attestation.motifRefus?.libelle ?? null,
       explicationRefus: attestation.explicationRefus,
       naturePrestation: attestation.naturePrestation,
+      prestationID: attestation.prestationID,
       servicePrestataire: attestation.servicePrestataire,
       statut: StatutAttestation[attestation.statut],
       prestataireID: attestation.prestataireID,
@@ -73,9 +74,10 @@ export class AttestationRepository {
 
   /**
    * Refuse une PEC identique à une PEC non refusée : même bénéficiaire, même
-   * prestataire, même jour et même nature de prestation (sans tenir compte de la
-   * casse). L'index unique `attestations_doublon_uniq` protège en plus contre
-   * les envois simultanés.
+   * prestataire, même jour et même prestation (même lien, ou même nom sans tenir
+   * compte de la casse : la prestation a pu être renommée entre-temps).
+   * L'index unique `attestations_doublon_uniq` protège en plus contre les envois
+   * simultanés.
    *
    * @param exclureId - Attestation en cours de modification, à ignorer.
    * @throws ConflictException si une telle PEC existe déjà.
@@ -85,6 +87,7 @@ export class AttestationRepository {
       idpBeneficiaire: string;
       prestataireID: number;
       datePEC: Date;
+      prestationID: number | null;
       naturePrestation: string;
     },
     tx?: DbClient,
@@ -99,7 +102,10 @@ export class AttestationRepository {
       where: {
         idpBeneficiaire: pec.idpBeneficiaire,
         prestataireID: pec.prestataireID,
-        naturePrestation: { equals: pec.naturePrestation.trim(), mode: 'insensitive' },
+        OR: [
+          { naturePrestation: { equals: pec.naturePrestation.trim(), mode: 'insensitive' } },
+          ...(pec.prestationID === null ? [] : [{ prestationID: pec.prestationID }]),
+        ],
         datePEC: { gte: debut, lt: fin },
         statut: { not: StatutAttestation.REFUSEE },
         ...(exclureId === undefined ? {} : { id: { not: exclureId } }),
@@ -117,6 +123,7 @@ export class AttestationRepository {
     const created = await this.client(tx).attestation.create({
       data: {
         attestationPath: attestation.attestationPath,
+        prestationID: attestation.prestationID,
         naturePrestation: attestation.naturePrestation,
         servicePrestataire: attestation.servicePrestataire ?? null,
         prestataireID: attestation.prestataireID,
@@ -147,6 +154,7 @@ export class AttestationRepository {
       where: { id },
       data: omitNullish({
         attestationPath: attestation.attestationPath,
+        prestationID: attestation.prestationID,
         naturePrestation: attestation.naturePrestation,
         servicePrestataire: attestation.servicePrestataire,
         prestataireID: attestation.prestataireID,

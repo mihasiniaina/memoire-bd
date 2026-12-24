@@ -26,6 +26,8 @@ export type DecisionAttestation = Extract<
 
 export type CreateAttestation = {
   attestationPath: string | null;
+  prestationID: number;
+  /** Nom de la prestation au jour de la demande. */
   naturePrestation: string;
   servicePrestataire?: string | null;
   prestataireID: number;
@@ -35,6 +37,7 @@ export type CreateAttestation = {
 
 export type UpdatePartialAttestation = {
   attestationPath?: string | null;
+  prestationID?: number | null;
   naturePrestation?: string | null;
   servicePrestataire?: string | null;
   prestataireID?: number | null;
@@ -68,6 +71,8 @@ export type ReadAttestation = {
   motifRefus: string | null;
   explicationRefus: string | null;
   naturePrestation: string;
+  /** `null` : demande en texte libre, antérieure à la liste des prestations. */
+  prestationID: number | null;
   servicePrestataire: string | null;
   statut: StatutAttestation;
   prestataireID: number;

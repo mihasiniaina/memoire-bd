@@ -1,6 +1,6 @@
 # Plan : les prestations, table métier
 
-Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Chaque sous-étape est détaillée, validée, puis réalisée.
+Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Sous-étape 5 codée, testée et essayée à l'écran le 24/12/2026. Chaque sous-étape est détaillée, validée, puis réalisée.
 
 ## Pourquoi
 
@@ -87,3 +87,14 @@ Fichiers : module `src/modules/prestation/`, migration `20261224100000_permissio
 - Migration `20261224110000_retrait_liste_prestation` : reprise des fiches créées ou modifiées depuis la première, puis retrait de la colonne.
 - `GET /providers` renvoie `prestations` (`id`, `nom`) à la place de `listePrestation`.
 - Dans les référentiels, le nombre de prestataires ouvre `/prestataires?prestation=<nom>`, liste filtrée.
+
+## Sous-étape 5 : prestation d'une attestation
+
+- Esquisses : `memoire-fd/docs/prestations/esquisses/attestation/`.
+- La fiche envoie `prestationID` à la place de `naturePrestation`. L'API recopie le nom de la prestation dans `nature_prestation`, repris sur le PDF. Aucune migration.
+- La prestation doit être couverte par le prestataire, sinon 400. Une prestation supprimée ou en attente de suppression n'est jamais proposée ni acceptée.
+- À la modification, rien n'est revérifié tant que le prestataire et la prestation restent les mêmes : l'attestation garde une prestation retirée ou renommée depuis, ou son ancien texte libre.
+- Changer de prestataire demande une prestation qu'il couvre.
+- Un doublon se reconnaît au lien ou au nom de la prestation, au cas où elle aurait été renommée.
+- Le journal n'affiche que le nom (« Prestation »), pas le lien.
+- Règles dans `attestation/domain/prestation-attestation.ts`, tests dans `attestation.prestation.spec.ts`.

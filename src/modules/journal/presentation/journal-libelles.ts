@@ -59,6 +59,8 @@ export interface DefinitionTable {
   designation: (ligne: Instantane, refs: References) => string;
   /** Colonnes clés étrangères affichées par leur libellé : colonne → référence. */
   clesEtrangeres?: Readonly<Record<string, string>>;
+  /** Colonnes de cette table jamais affichées, en plus de `COLONNES_MASQUEES`. */
+  colonnesMasquees?: readonly string[];
   /** Libellés d'opération propres à la table ; à défaut, ceux de `OPERATIONS`. */
   operations?: Readonly<Partial<Record<OperationJournal, string>>>;
 }
@@ -168,8 +170,9 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
       prestataire_id: 'prestataire',
       beneficiaire_id: 'beneficiaire',
       motif_refus_id: 'motifRefus',
-      prestation_id: 'prestation',
     },
+    // `nature_prestation` porte déjà le nom de la prestation.
+    colonnesMasquees: ['prestation_id'],
   },
   'utilisateur.utilisateur': {
     libelle: 'Utilisateur',
@@ -254,7 +257,7 @@ export const COLONNES: Readonly<Record<string, string>> = {
   dt_refus: 'Date de refus',
   motif_refus_id: 'Motif de refus',
   explication_refus: 'Explication du refus',
-  nature_prestation: 'Nature de la prestation',
+  nature_prestation: 'Prestation',
   service_prestataire: 'Service du prestataire',
   prestataire_id: 'Prestataire',
   prestation_id: 'Prestation',

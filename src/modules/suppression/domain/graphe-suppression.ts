@@ -321,6 +321,7 @@ export const REFERENCES_PARENTES: Readonly<
   attestation: [
     { champ: 'prestataireID', parent: 'prestataire', cleParent: 'id' },
     { champ: 'idpBeneficiaire', parent: 'beneficiaire', cleParent: 'idp' },
+    { champ: 'prestationID', parent: 'prestation', cleParent: 'id' },
   ],
   agence: [
     {

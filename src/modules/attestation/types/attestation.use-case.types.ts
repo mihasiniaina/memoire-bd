@@ -5,9 +5,9 @@ import {
 
 export type CreateAttestationUseCaseType = Omit<
   CreateAttestation,
-  'attestationPath'
+  'attestationPath' | 'naturePrestation'
 >;
 export type UpdateAttestationUseCaseType = Omit<
   UpdatePartialAttestation,
-  'attestationPath'
+  'attestationPath' | 'naturePrestation'
 >;
