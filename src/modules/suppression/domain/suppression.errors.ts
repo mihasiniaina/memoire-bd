@@ -71,7 +71,7 @@ export class EncoreUtiliseError extends DemandeSuppressionError {
     const reste = filles.length > 5 ? ` et ${filles.length - 5} autre(s)` : '';
     super(
       model,
-      `${model} « ${libelle} » est encore utilisé par ${filles.length} ${filles[0]?.type.toLowerCase() ?? 'élément'}(s) : ${apercu}${reste}. ${conseil}`,
+      `${model} « ${libelle} » sert encore à ${filles.length} ${filles[0]?.type.toLowerCase() ?? 'élément'}(s) : ${apercu}${reste}. ${conseil}`,
       { filles },
     );
   }

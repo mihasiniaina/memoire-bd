@@ -61,6 +61,8 @@ const validators = {
   /** Fenêtre autorisée pour la date d'une PEC, en jours avant et après aujourd'hui. */
   PEC_JOURS_PASSE_MAX: num({ default: 365 }),
   PEC_JOURS_FUTUR_MAX: num({ default: 30 }),
+  /** Durée de validité d'une attestation, en jours après sa validation. */
+  PEC_VALIDITE_JOURS: num({ default: 30 }),
 
   KEYCLOAK_URL: url({ default: 'http://localhost:8080' }),
   KEYCLOAK_REALM: str({ default: 'cem' }),

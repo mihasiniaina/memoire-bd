@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
   StreamableFile,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -41,7 +42,20 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
+import type { AuthContext } from '../auth/auth.types.js';
 import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
+
+/**
+ * Ajouter une prestation depuis la fiche d'un prestataire demande le même droit
+ * que depuis le référentiel.
+ *
+ * @throws ForbiddenException sans `prestations.creer`.
+ */
+function exigerDroitNouvellesPrestations(noms: string[] | undefined, auth: AuthContext): void {
+  if (!noms?.length || auth.utilisateur.permissions.includes(PERMISSIONS.prestations.creer)) return;
+  throw new ForbiddenException(`Permissions insuffisantes: ${PERMISSIONS.prestations.creer}.`);
+}
 
 /** Gestion des prestataires et de leur convention PDF ; la lecture exige `prestataires.lire`. */
 @Controller('providers')
@@ -101,8 +115,10 @@ export class ProviderController {
   )
   async create(
     @Body() body: CreateProviderDto,
+    @AuthCourante() auth: AuthContext,
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<ProviderResponseDto> {
+    exigerDroitNouvellesPrestations(body.nouvellesPrestations, auth);
     if (!file) {
       throw new BadRequestException('Le PDF de la convention est obligatoire.');
     }
@@ -174,8 +190,10 @@ export class ProviderController {
   async update(
     @Param('id', ParseIntPipe) idProvider: number,
     @Body() body: UpdateProviderDto,
+    @AuthCourante() auth: AuthContext,
     @VersionAttendue() version?: Date,
   ): Promise<ProviderResponseDto> {
+    exigerDroitNouvellesPrestations(body.nouvellesPrestations, auth);
     return this.updateProviderUseCase.updatePartial(idProvider, body, version);
   }
 

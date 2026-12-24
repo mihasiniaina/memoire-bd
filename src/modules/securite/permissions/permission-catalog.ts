@@ -135,7 +135,14 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'attestations',
     heriteDe: ['attestations.modifier'],
   },
+  {
+    code: PERMISSIONS.attestations.simuler,
+    nom: 'Simuler l’utilisation d’une prise en charge',
+    description: 'Enregistrer la date d’utilisation simulée d’une attestation validée.',
+    module: 'attestations',
+  },
   ...crud(PERMISSIONS.prestataires, 'prestataires', 'les prestataires'),
+  ...crud(PERMISSIONS.prestations, 'prestations', 'les prestations'),
   ...crud(PERMISSIONS.lieux, 'lieux', 'les lieux'),
   ...crud(PERMISSIONS.structures, 'structures', 'les structures organisationnelles'),
   ...crud(PERMISSIONS.categories, 'categories', 'les catégories'),
@@ -146,6 +153,20 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     description:
       'Consulter et exporter en PDF l’historique des actions effectuées sur les données métier.',
     module: 'journal',
+  },
+  {
+    code: PERMISSIONS.statistiques.lire,
+    nom: 'Consulter les statistiques',
+    description:
+      'Consulter les statistiques générales des attestations et des prestataires, sans donnée nominative.',
+    module: 'statistiques',
+  },
+  {
+    code: PERMISSIONS.statistiques.beneficiaires,
+    nom: 'Consulter les statistiques par bénéficiaire',
+    description:
+      'Voir les prestations demandées par chaque bénéficiaire, et chez quels prestataires (données de santé).',
+    module: 'statistiques',
   },
 
   // Workflow de suppression

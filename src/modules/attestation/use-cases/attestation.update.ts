@@ -18,6 +18,7 @@ import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { env } from '../../../common/settings/env.validator.js';
 import { NotificationService } from '../../notification/notification.service.js';
 import { etatAttestation } from '../domain/etat-attestation.js';
+import { changerPrestation } from '../domain/prestation-attestation.js';
 import { verifierVersion } from '../../../common/concurrence/version.js';
 
 /** Modification d'une attestation et régénération de son PDF. */
@@ -46,6 +47,7 @@ export class UpdateAttestationUseCase {
    * @throws RecordNotFoundError si l'attestation ou une donnée liée n'existe pas.
    * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    * @throws TransitionAttestationInterditeError (409) si l'attestation est déjà décidée.
+   * @throws BadRequestException (400) si le prestataire ne couvre pas la prestation.
    * @throws UnprocessableEntityException si l'agent actif n'a pas de fonction ou de structure.
    */
   async execute(
@@ -61,28 +63,34 @@ export class UpdateAttestationUseCase {
           tx,
         );
         etatAttestation(oldAttestation.statut).verifierModifiable();
+        const provider = await this.providerRepository.findById(
+          dto.prestataireID ?? oldAttestation.prestataireID,
+          tx,
+        );
+        const { prestationID, ...champs } = dto;
+        const prestation = changerPrestation(oldAttestation, provider, prestationID);
         await this.attestationRepository.assertPasDeDoublon(
           {
             idpBeneficiaire: dto.idpBeneficiaire ?? oldAttestation.idpBeneficiaire,
-            prestataireID: dto.prestataireID ?? oldAttestation.prestataireID,
+            prestataireID: provider.id,
             datePEC: new Date(dto.datePEC ?? oldAttestation.datePEC),
-            naturePrestation: dto.naturePrestation ?? oldAttestation.naturePrestation,
+            ...(prestation ?? {
+              prestationID: oldAttestation.prestationID,
+              naturePrestation: oldAttestation.naturePrestation,
+            }),
           },
           tx,
           attestationId,
         );
         const updated = await this.attestationRepository.updateById(
           attestationId,
-          dto,
+          { ...champs, ...prestation },
           tx,
         );
 
         const beneficiary = await this.beneficiaryRepository.findByIdp(
           updated.idpBeneficiaire,
           tx,
-        );
-        const provider = await this.providerRepository.findById(
-          updated.prestataireID,
         );
         const location = await this.lieuRepository.findById(
           provider.lieuID,

@@ -8,6 +8,7 @@ import { PrismaClient } from '../../generated/prisma/client.js';
 import { AuditContextService } from '../../infrastructure/audit/audit-context.service.js';
 import { installerExtensions } from '../../infrastructure/prisma/prisma.service.js';
 import { JournalService } from './journal.service.js';
+import { detailLisible } from './presentation/journal-formatter.js';
 import { JournalPdfService } from './services/journal-pdf.service.js';
 
 const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
@@ -61,7 +62,6 @@ beforeAll(async () => {
         stat: 'STAT-1',
         dateDebutConvention: new Date('2026-01-01'),
         dateFinConvention: new Date('2026-12-31'),
-        listePrestation: 'Consultation',
         conventionPath: 'conventions/1.pdf',
         lieuID: lieu.id,
         categorieID: categorie.id,
@@ -132,6 +132,17 @@ describe('JournalService', () => {
       'Création d’un lieu',
       'Création : Utilisateur',
     ]);
+  });
+
+  it('nomme « Ajout » et « Retrait » les prestations d’un prestataire', () => {
+    const libelle = (tableCible: string, operation: 'CREATION' | 'SUPPRESSION_PHYSIQUE') =>
+      detailLisible(
+        { schemaCible: 'pec', tableCible, operation, champsModifies: [], anciennesValeurs: {}, nouvellesValeurs: {} } as never,
+        new Map(),
+      ).operation;
+    expect(libelle('prestataire_prestations', 'CREATION')).toBe('Ajout');
+    expect(libelle('prestataire_prestations', 'SUPPRESSION_PHYSIQUE')).toBe('Retrait');
+    expect(libelle('prestations', 'SUPPRESSION_PHYSIQUE')).toBe('Suppression définitive');
   });
 
   it('valide la période', () => {

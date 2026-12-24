@@ -12,6 +12,7 @@ export const PERMISSION_SUPPRESSION_PAR_RACINE: Record<RacineSuppression, Permis
   enfant: PERMISSIONS.famillesAgents.supprimer,
   attestation: PERMISSIONS.attestations.supprimer,
   prestataire: PERMISSIONS.prestataires.supprimer,
+  prestation: PERMISSIONS.prestations.supprimer,
   lieu: PERMISSIONS.lieux.supprimer,
   categoriePrestataire: PERMISSIONS.categories.supprimer,
   categorieAgent: PERMISSIONS.categories.supprimer,

@@ -12,6 +12,21 @@ Module `src/modules/attestation`. Il gère les attestations de prise en charge (
 - L'index unique `attestations_doublon_uniq` empêche de créer deux fois la même PEC.
 - La modification exige la `version` dans l'en-tête `If-Match`. Une version périmée renvoie 412.
 
+## Refus motivé
+
+- `PATCH /attestations/{id}/rejection` exige un `motif` en saisie libre (100 caractères) et accepte une `explication` (500).
+- `common/utils/cle-texte.ts` ignore accents, majuscules et ponctuation : un motif déjà connu garde sa première formulation. `GET /attestations/motifs-refus` les liste, les plus utilisés d'abord.
+- Le motif, le refus et la notification sont dans la même transaction. Le PDF est supprimé ensuite.
+- La validation fixe `dateExpiration` (`PEC_VALIDITE_JOURS`). Il n'y a pas de statut « expirée ».
+
+## Utilisation simulée
+
+- `PATCH /attestations/{id}/utilisation` enregistre `dateUtilisation`, une seule fois et seulement pour une attestation validée. Permission `attestations.simuler`.
+- La date peut être future ou postérieure à l'expiration, mais pas antérieure au jour de la validation (heure d'Antananarivo).
+- Il n'y a pas de statut « utilisée » : date vide = non utilisée. Le retard se calcule avec `dateExpiration`.
+- L'écriture est conditionnée par « validée et non utilisée » : deux utilisations simultanées ne peuvent pas réussir.
+- Aucune notification, aucune annulation. L'action est tracée dans le journal.
+
 ## Données
 
 - Les dates impossibles ou futures sont refusées, et une date invalide n'est plus corrigée en silence (D4, D5, D11).
@@ -28,7 +43,7 @@ Module `src/modules/attestation`. Il gère les attestations de prise en charge (
 
 ## Tests
 
-`etat-attestation.spec.ts`, `attestation.repository.spec.ts` (dont les libellés).
+`etat-attestation.spec.ts`, `attestation.repository.spec.ts` (dont les libellés), `cle-texte.spec.ts`, `validite.spec.ts`, `attestation.review.spec.ts` et `attestation.use.spec.ts` (décisions et utilisation sur le schéma réel).
 
 ## Limites connues
 

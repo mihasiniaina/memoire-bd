@@ -66,3 +66,41 @@ describe('AttestationRepository.avecLibelles (P4)', () => {
     expect(resultat[3].libelles.agent).toBeNull();
   });
 });
+
+describe('AttestationRepository.transitionStatus', () => {
+  const donneesEcrites = async (vers: 'VALIDEE' | 'REFUSEE') => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const repo = new AttestationRepository({ attestation: { updateMany } } as never);
+    await repo.transitionStatus(5, 'EN_ATTENTE', vers, undefined, { motifRefusID: 3, explication: 'Détail' });
+    return updateMany.mock.calls[0][0];
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-12-21T09:00:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fixe la validation et l’expiration à 30 jours, sans date de refus', async () => {
+    expect(await donneesEcrites('VALIDEE')).toEqual({
+      where: { id: 5, statut: 'EN_ATTENTE' },
+      data: {
+        statut: 'VALIDEE',
+        dateValidation: new Date('2026-12-21T09:00:00Z'),
+        dateExpiration: new Date('2027-01-20T00:00:00Z'),
+      },
+    });
+  });
+
+  it('date et motive le refus, détache le PDF, sans validation ni expiration', async () => {
+    expect((await donneesEcrites('REFUSEE')).data).toEqual({
+      statut: 'REFUSEE',
+      dateValidation: null,
+      dateRefus: new Date('2026-12-21T09:00:00Z'),
+      motifRefusID: 3,
+      explicationRefus: 'Détail',
+      attestationPath: null,
+    });
+  });
+});

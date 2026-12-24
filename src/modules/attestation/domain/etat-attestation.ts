@@ -20,6 +20,7 @@ export class TransitionAttestationInterditeError extends ConflictException {
  *
  * VALIDEE et REFUSEE sont des états finaux : plus aucune décision ni
  * modification possible. Pour corriger une PEC décidée, on en crée une nouvelle.
+ * Seule une attestation VALIDEE peut être utilisée ; son statut ne change pas.
  */
 export abstract class EtatAttestation {
   abstract readonly statut: StatutAttestation;
@@ -37,6 +38,13 @@ export abstract class EtatAttestation {
   /** Lève une erreur si l'attestation ne peut plus être modifiée. */
   verifierModifiable(): void {
     throw this.interdit('modifiée');
+  }
+
+  /** Lève une erreur si l'attestation n'est pas validée. */
+  verifierUtilisable(): void {
+    throw new TransitionAttestationInterditeError(
+      `Cette prise en charge est ${LIBELLES[this.statut]} : seule une prise en charge validée peut être utilisée.`,
+    );
   }
 
   protected interdit(action: string): TransitionAttestationInterditeError {
@@ -59,6 +67,7 @@ class EtatEnAttente extends EtatAttestation {
 
 class EtatValidee extends EtatAttestation {
   readonly statut = StatutAttestation.VALIDEE;
+  override verifierUtilisable(): void {}
 }
 
 class EtatRefusee extends EtatAttestation {

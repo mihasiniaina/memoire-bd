@@ -25,8 +25,10 @@ export const PERMISSIONS = {
     ...crud('attestations'),
     approuver: 'attestations.approuver',
     rejeter: 'attestations.rejeter',
+    simuler: 'attestations.simuler',
   },
   prestataires: crud('prestataires'),
+  prestations: crud('prestations'),
   structures: crud('structures'),
   lieux: crud('lieux'),
   categories: crud('categories'),
@@ -55,6 +57,7 @@ export const PERMISSIONS = {
   },
   invitations: { lire: 'invitations.lire' },
   journal: { lire: 'journal.lire' },
+  statistiques: { lire: 'statistiques.lire', beneficiaires: 'statistiques.beneficiaires' },
 
   // Abonnements aux notifications
   notifications: {

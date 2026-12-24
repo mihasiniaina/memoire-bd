@@ -1,6 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { ProviderStatus } from '../types/provider.types.js';
-import type { ReadProvider } from '../types/provider.types.js';
+import type { PrestationCouverte, ReadProvider } from '../types/provider.types.js';
+
+export class PrestationCouverteDto implements PrestationCouverte {
+  @ApiProperty()
+  id!: number;
+
+  @ApiProperty()
+  nom!: string;
+}
 
 export class ProviderResponseDto implements ReadProvider {
   @ApiProperty()
@@ -27,8 +35,8 @@ export class ProviderResponseDto implements ReadProvider {
   @ApiProperty({ type: String, format: 'date-time' })
   dateFinConvention!: Date;
 
-  @ApiProperty()
-  listePrestation!: string;
+  @ApiProperty({ type: () => PrestationCouverteDto, isArray: true })
+  prestations!: PrestationCouverteDto[];
 
   @ApiProperty({ type: String, nullable: true })
   echeanceRenouvellement!: string | null;

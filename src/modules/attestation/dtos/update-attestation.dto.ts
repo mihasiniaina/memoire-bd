@@ -13,10 +13,12 @@ import { DansFenetreJours, DateCalendaire } from '../../../common/validators/dat
 import { env } from '../../../common/settings/env.validator.js';
 
 export class UpdatePartialAttestationDto {
+  /** Prestation couverte par le prestataire ; absente, elle ne change pas. */
   @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  naturePrestation?: string | null;
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  prestationID?: number | null;
 
   @IsOptional()
   @IsString()

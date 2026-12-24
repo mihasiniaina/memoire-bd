@@ -13,10 +13,11 @@ import { DansFenetreJours, DateCalendaire } from '../../../common/validators/dat
 import { env } from '../../../common/settings/env.validator.js';
 
 export class CreateAttestationDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(255)
-  naturePrestation!: string;
+  /** Prestation couverte par le prestataire. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  prestationID!: number;
 
   @IsOptional()
   @IsString()

@@ -46,6 +46,8 @@ model Utilisateur {
   prestatairesModifies                  Prestataire[]                @relation("Prestataire_updatedBy")
   lieuxCrees                            Lieu[]                       @relation("Lieu_createdBy")
   lieuxModifies                         Lieu[]                       @relation("Lieu_updatedBy")
+  prestationsCreees                     Prestation[]                 @relation("Prestation_createdBy")
+  prestationsModifiees                  Prestation[]                 @relation("Prestation_updatedBy")
   categoriesPrestatairesCreees          CategoriePrestataire[]       @relation("CategoriePrestataire_createdBy")
   categoriesPrestatairesModifiees       CategoriePrestataire[]       @relation("CategoriePrestataire_updatedBy")
   rolesCrees                            Role[]                       @relation("Role_createdBy")

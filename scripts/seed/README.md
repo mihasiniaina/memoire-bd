@@ -6,11 +6,11 @@ Le seed suit le type d'entité :
 |---|---|---|
 | A. Données seules | structures, directions, agences, services, catégories d'agents, lieux, catégories de prestataires | `01-referentiels.sql` (SQL direct) |
 | B. Avec fichier envoyé | agents, conjoints, enfants, prestataires | `02-metier.mjs` (API, multipart) |
-| C. Fichier généré | attestations (PDF à la création) | non seedées : à créer depuis l'application |
+| C. Fichier généré | attestations (PDF à la création) | à créer depuis l'application, ou `03-attestations-factices.sql` (SQL direct, sans PDF) pour les statistiques |
 | D. En cascade | bénéficiaires et IDP, notifications, journal, demandes de suppression | jamais insérées directement |
 
 Les cartes (PNG) et les conventions (PDF) sont des fichiers fictifs générés par `fixtures.mjs`.
-Les deux scripts sont rejouables.
+Les scripts sont rejouables.
 
 ## 1. Référentiels
 
@@ -34,5 +34,24 @@ Le script tourne aussi dans un navigateur connecté, ouvert sur une page de l'AP
 (par exemple `http://localhost:3000/auth/me`) : importé comme module, il utilise
 la session du navigateur et n'a pas besoin de `SEED_COOKIE` (`(await import(url)).main()`).
 
-Les attestations ne sont pas seedées. Leur PDF est généré par Puppeteer : le
+## 3. Attestations factices (facultatif)
+
+600 attestations sur les 12 derniers mois, numérotées à partir de 900001, pour les statistiques.
+Elles apparaissent dans l'application avec les vraies, sans PDF. Le journal est suspendu
+pendant l'ajout et le retrait. Le fichier est copié dans le conteneur, car PowerShell abîme les accents
+envoyés par `|`. **À ne jamais lancer en production.**
+
+```powershell
+docker cp scripts/seed/03-attestations-factices.sql memoire-bd_devcontainer-db-1:/tmp/seed.sql; docker exec memoire-bd_devcontainer-db-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d cem_db -f /tmp/seed.sql'
+```
+
+Les retirer :
+
+```powershell
+docker cp scripts/seed/04-retrait-attestations-factices.sql memoire-bd_devcontainer-db-1:/tmp/seed.sql; docker exec memoire-bd_devcontainer-db-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d cem_db -f /tmp/seed.sql'
+```
+
+## PDF des attestations
+
+Le PDF d'une vraie attestation est généré par Puppeteer : le
 devcontainer installe Chrome et ses bibliothèques (`Dockerfile`, `postCreateCommand`).

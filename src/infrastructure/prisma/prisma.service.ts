@@ -33,6 +33,7 @@ export const SOFT_DELETE_CONFIG: SoftDeleteConfig = {
     'Attestation',
     'Beneficiaire',
     'Prestataire',
+    'Prestation',
     'Lieu',
     'CategoriePrestataire',
   ],

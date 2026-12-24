@@ -87,6 +87,7 @@ export const REGISTRE_NOTIFICATIONS = {
   ...crud('BENEFICIAIRE', 'Beneficiaire', 'beneficiaire', { un: 'un bénéficiaire', le: 'le bénéficiaire' }, P.priseEnCharge),
   ...crud('PRESTATAIRE', 'Prestataire', 'prestataire', { un: 'un prestataire', le: 'le prestataire' }, P.prestataires),
   ...crud('CATEGORIE_PRESTATAIRE', 'CategoriePrestataire', 'categorie-prestataire', { un: 'une catégorie de prestataire', le: 'la catégorie de prestataire' }, P.referentiels),
+  ...crud('PRESTATION', 'Prestation', 'prestation', { un: 'une prestation', le: 'la prestation' }, P.referentiels),
   ...crud('LIEU', 'Lieu', 'lieu', { un: 'un lieu', le: 'le lieu' }, P.referentiels),
   ...crud('ROLE', 'Role', 'role', { un: 'un rôle', le: 'le rôle' }, P.securite),
   ...crud('GROUPE', 'Groupe', 'groupe', { un: 'un groupe', le: 'le groupe' }, P.securite),

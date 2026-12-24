@@ -17,10 +17,12 @@ import { BeneficiaryModule } from './modules/beneficiary/beneficiary.module.js';
 import { LieuModule } from './modules/location/location.module.js';
 import { OrganizationalStructureModule } from './modules/organizational-structure/organizational-structure.module.js';
 import { PersonneModule } from './modules/personne/personne.module.js';
+import { PrestationModule } from './modules/prestation/prestation.module.js';
 import { ProviderCategoryModule } from './modules/provider-category/provider-category.module.js';
 import { ProviderModule } from './modules/provider/provider.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { JournalModule } from './modules/journal/journal.module.js';
+import { StatistiquesModule } from './modules/statistiques/statistiques.module.js';
 import { SuppressionModule } from './modules/suppression/suppression.module.js';
 import { SecuriteModule } from './modules/securite/securite.module.js';
 import { MessagingModule } from './infrastructure/messaging/messaging.module.js';
@@ -42,10 +44,12 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     LieuModule,
     OrganizationalStructureModule,
     PersonneModule,
+    PrestationModule,
     ProviderCategoryModule,
     ProviderModule,
     AuthModule,
     JournalModule,
+    StatistiquesModule,
     SuppressionModule,
     SecuriteModule,
     UtilisateurModule,

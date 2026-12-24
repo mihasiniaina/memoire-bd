@@ -128,7 +128,7 @@ function modifications(e: EntreeJournal, refs: References): ModificationLisible[
 
   return [...colonnes]
     .sort((a, b) => rang(a) - rang(b))
-    .filter((c) => !COLONNES_MASQUEES.has(c))
+    .filter((c) => !COLONNES_MASQUEES.has(c) && !TABLES[table]?.colonnesMasquees?.includes(c))
     .filter((c) => !(OPERATIONS_STATUT.has(e.operation) && c === 'suppressionStatut'))
     .map((c) => ({
       champ: libelleColonne(c),
@@ -146,7 +146,7 @@ export function detailLisible(e: EntreeJournal, refs: References): DetailLisible
     ...instantane(e.nouvellesValeurs),
   };
   return {
-    operation: OPERATIONS[e.operation],
+    operation: definition?.operations?.[e.operation] ?? OPERATIONS[e.operation],
     element: definition?.libelle ?? libelleColonne(e.tableCible),
     designation: definition?.designation(ligne, refs) || '—',
     modifications: modifications(e, refs),

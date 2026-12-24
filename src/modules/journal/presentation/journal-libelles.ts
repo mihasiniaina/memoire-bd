@@ -37,10 +37,14 @@ export const REFERENCES: Readonly<Record<string, string>> = {
   service: `SELECT code_service AS cle, nom AS libelle
               FROM personnel.services WHERE code_service = ANY($1)`,
   lieu: `SELECT id::text AS cle, nom AS libelle FROM pec.lieux WHERE id::text = ANY($1)`,
+  motifRefus: `SELECT id::text AS cle, libelle
+                 FROM pec.motifs_refus WHERE id::text = ANY($1)`,
   categoriePrestataire: `SELECT id::text AS cle, nom AS libelle
                            FROM pec.categories_prestataire WHERE id::text = ANY($1)`,
   prestataire: `SELECT id::text AS cle, nom AS libelle
                   FROM pec.prestataires WHERE id::text = ANY($1)`,
+  prestation: `SELECT id::text AS cle, nom AS libelle
+                 FROM pec.prestations WHERE id::text = ANY($1)`,
   utilisateur: `SELECT id::text AS cle, nom AS libelle
                   FROM utilisateur.utilisateur WHERE id::text = ANY($1)`,
 };
@@ -55,6 +59,10 @@ export interface DefinitionTable {
   designation: (ligne: Instantane, refs: References) => string;
   /** Colonnes clés étrangères affichées par leur libellé : colonne → référence. */
   clesEtrangeres?: Readonly<Record<string, string>>;
+  /** Colonnes de cette table jamais affichées, en plus de `COLONNES_MASQUEES`. */
+  colonnesMasquees?: readonly string[];
+  /** Libellés d'opération propres à la table ; à défaut, ceux de `OPERATIONS`. */
+  operations?: Readonly<Partial<Record<OperationJournal, string>>>;
 }
 
 /** Convertit une valeur en texte ; vide si elle est absente. */
@@ -128,6 +136,16 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
     designation: (l) => texte(l.nom),
     clesEtrangeres: { lieu_id: 'lieu', categorie_id: 'categoriePrestataire' },
   },
+  'pec.prestations': { libelle: 'Prestation', designation: (l) => texte(l.nom) },
+  'pec.prestataire_prestations': {
+    libelle: 'Prestation d’un prestataire',
+    referencesDesignation: { prestataire_id: 'prestataire', prestation_id: 'prestation' },
+    designation: (l, r) =>
+      `${ref(r, 'prestation', l.prestation_id) ?? 'Prestation'} — ${ref(r, 'prestataire', l.prestataire_id) ?? 'Prestataire'}`,
+    clesEtrangeres: { prestataire_id: 'prestataire', prestation_id: 'prestation' },
+    // Cocher ou décocher une prestation ne crée ni ne supprime la prestation.
+    operations: { CREATION: 'Ajout', SUPPRESSION_PHYSIQUE: 'Retrait' },
+  },
   'pec.lieux': { libelle: 'Lieu', designation: (l) => texte(l.nom) },
   'pec.categories_prestataire': {
     libelle: 'Catégorie de prestataire',
@@ -151,7 +169,10 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
     clesEtrangeres: {
       prestataire_id: 'prestataire',
       beneficiaire_id: 'beneficiaire',
+      motif_refus_id: 'motifRefus',
     },
+    // `nature_prestation` porte déjà le nom de la prestation.
+    colonnesMasquees: ['prestation_id'],
   },
   'utilisateur.utilisateur': {
     libelle: 'Utilisateur',
@@ -185,6 +206,7 @@ export const COLONNES_MASQUEES = new Set([
   'updated_by',
   'keycloak_id',
   'suppressionStatut',
+  'cle',
 ]);
 
 /** Libellés de colonnes ; à défaut, le nom est mis en forme automatiquement. */
@@ -219,6 +241,7 @@ export const COLONNES: Readonly<Record<string, string>> = {
   stat: 'STAT',
   dt_debut_convention: 'Début de convention',
   dt_fin_convention: 'Fin de convention',
+  // Colonne retirée le 24/12/2026, encore présente dans les anciennes entrées.
   liste_prestation: 'Prestations',
   lieu_id: 'Lieu',
   convention_path: 'Convention',
@@ -229,9 +252,15 @@ export const COLONNES: Readonly<Record<string, string>> = {
   observation_idp: 'Observation IDP',
   attestation_path: 'Document d’attestation',
   dt_validation: 'Date de validation',
-  nature_prestation: 'Nature de la prestation',
+  dt_expiration: 'Date d’expiration',
+  dt_utilisation: 'Date d’utilisation',
+  dt_refus: 'Date de refus',
+  motif_refus_id: 'Motif de refus',
+  explication_refus: 'Explication du refus',
+  nature_prestation: 'Prestation',
   service_prestataire: 'Service du prestataire',
   prestataire_id: 'Prestataire',
+  prestation_id: 'Prestation',
   beneficiaire_id: 'Bénéficiaire',
   statut: 'Statut',
   dt_pec: 'Date de prise en charge',

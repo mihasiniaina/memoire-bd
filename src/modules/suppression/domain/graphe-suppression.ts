@@ -27,6 +27,7 @@ export type ModeleSuppression =
   | 'direction'
   | 'service'
   | 'prestataire'
+  | 'prestation'
   | 'lieu'
   | 'categoriePrestataire';
 
@@ -228,6 +229,22 @@ export const GRAPHE_SUPPRESSION: Readonly<
     fichiers: (l) => [l.conventionPath],
     filles: [{ modele: 'attestation', ou: (l) => ({ prestataireID: l.id }) }],
   },
+  // Les attestations ne bloquent pas : elles gardent leur texte et leur lien.
+  prestation: {
+    type: 'Prestation',
+    cle: 'id',
+    cleNumerique: true,
+    libelle: (l) => String(l.nom),
+    filles: [
+      {
+        modele: 'prestataire',
+        ou: (l) => ({ prestations: { some: { prestationID: l.id } } }),
+      },
+    ],
+    fillesBloquantes: {
+      conseil: 'Retirez-la de ces prestataires avant de demander sa suppression.',
+    },
+  },
   lieu: {
     type: 'Lieu',
     cle: 'id',
@@ -304,6 +321,7 @@ export const REFERENCES_PARENTES: Readonly<
   attestation: [
     { champ: 'prestataireID', parent: 'prestataire', cleParent: 'id' },
     { champ: 'idpBeneficiaire', parent: 'beneficiaire', cleParent: 'idp' },
+    { champ: 'prestationID', parent: 'prestation', cleParent: 'id' },
   ],
   agence: [
     {
@@ -339,6 +357,7 @@ export const RACINES_SUPPRESSION = {
   enfant: { modele: 'enfant', champ: 'id', numerique: true },
   attestation: { modele: 'attestation', champ: 'id', numerique: true },
   prestataire: { modele: 'prestataire', champ: 'id', numerique: true },
+  prestation: { modele: 'prestation', champ: 'id', numerique: true },
   lieu: { modele: 'lieu', champ: 'id', numerique: true },
   categoriePrestataire: {
     modele: 'categoriePrestataire',

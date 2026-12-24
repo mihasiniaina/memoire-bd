@@ -22,6 +22,7 @@ import {
   AttestationRepository,
   doublonAttestation,
 } from '../repositories/attestation.repository.js';
+import { choisirPrestation } from '../domain/prestation-attestation.js';
 import { UniqueConstraintError } from '../../../common/errors/database.errors.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
@@ -47,8 +48,9 @@ export class SaveAttestationUseCase {
    * L'attestation n'est créée que pour un agent retraité, ou pour un agent actif qui a
    * une fonction et une structure.
    *
-   * @param input - IDP du bénéficiaire, prestataire, nature de la prestation et date de prise en charge.
+   * @param input - IDP du bénéficiaire, prestataire, prestation et date de prise en charge.
    * @throws RecordNotFoundError si le bénéficiaire, le prestataire, le lieu ou l'agent n'existe pas.
+   * @throws BadRequestException (400) si le prestataire ne couvre pas la prestation.
    */
   async execute(input: CreateAttestationUseCaseType): Promise<number> {
     let attestationPath: string | null = null;
@@ -66,12 +68,13 @@ export class SaveAttestationUseCase {
             input.prestataireID,
             tx,
           );
+          const prestation = choisirPrestation(provider, input.prestationID);
           await this.attestationRepository.assertPasDeDoublon(
             {
               idpBeneficiaire: beneficiary.idp,
               prestataireID: provider.id,
               datePEC: new Date(input.datePEC),
-              naturePrestation: input.naturePrestation,
+              ...prestation,
             },
             tx,
           );
@@ -117,7 +120,7 @@ export class SaveAttestationUseCase {
               nomFonction,
               nomDirection,
               nomAgence,
-              acte: input.naturePrestation,
+              acte: prestation.naturePrestation,
               service_prestataire: input.servicePrestataire,
               nomEtablissement: provider.nom,
               localite: nomLocation,
@@ -125,7 +128,7 @@ export class SaveAttestationUseCase {
             const newAttestation = await this.attestationRepository.create(
               {
                 attestationPath: null,
-                naturePrestation: input.naturePrestation,
+                ...prestation,
                 servicePrestataire: input.servicePrestataire,
                 idpBeneficiaire: beneficiary.idp,
                 prestataireID: provider.id,
@@ -172,7 +175,7 @@ export class SaveAttestationUseCase {
               nomFonction: null,
               nomDirection: null,
               nomAgence: null,
-              acte: input.naturePrestation,
+              acte: prestation.naturePrestation,
               service_prestataire: input.servicePrestataire,
               nomEtablissement: provider.nom,
               localite: nomLocation,
@@ -180,7 +183,7 @@ export class SaveAttestationUseCase {
             const newAttestation = await this.attestationRepository.create(
               {
                 attestationPath: null,
-                naturePrestation: input.naturePrestation,
+                ...prestation,
                 servicePrestataire: input.servicePrestataire,
                 idpBeneficiaire: beneficiary.idp,
                 prestataireID: provider.id,
