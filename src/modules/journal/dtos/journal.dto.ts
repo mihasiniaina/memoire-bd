@@ -1,21 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
 
-const MOIS = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-export class PeriodeJournalQueryDto {
-  @ApiProperty({ example: '2026-11', description: 'Premier mois inclus (AAAA-MM).' })
-  @Matches(MOIS, { message: 'du doit être au format AAAA-MM.' })
-  du!: string;
-
-  @ApiProperty({
-    example: '2026-12',
-    description: 'Dernier mois inclus (AAAA-MM). Identique à `du` pour un seul mois.',
-  })
-  @Matches(MOIS, { message: 'au doit être au format AAAA-MM.' })
-  au!: string;
-}
+export class PeriodeJournalQueryDto extends PeriodeMoisQueryDto {}
 
 export class JournalQueryDto extends PeriodeJournalQueryDto {
   @ApiPropertyOptional({ type: Number, default: 1, minimum: 1 })

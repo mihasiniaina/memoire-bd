@@ -57,6 +57,7 @@ export const PERMISSIONS = {
   },
   invitations: { lire: 'invitations.lire' },
   journal: { lire: 'journal.lire' },
+  statistiques: { lire: 'statistiques.lire', beneficiaires: 'statistiques.beneficiaires' },
 
   // Abonnements aux notifications
   notifications: {

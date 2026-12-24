@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { periodeMois } from '../../common/utils/periode-mois.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import type { ActionLisibleDto, JournalPageDto, PeriodeLisibleDto } from './dtos/journal.dto.js';
 import {
@@ -8,10 +9,6 @@ import {
 } from './presentation/journal-formatter.js';
 import { FUSEAU_HORAIRE, REFERENCES } from './presentation/journal-libelles.js';
 
-/** Décalage fixe de Madagascar (UTC+3, sans heure d'été). */
-const DECALAGE = '+03:00';
-/** Période maximale consultable en une fois. */
-export const MOIS_MAXIMUM = 12;
 /** Nombre maximal d'actions dans un export PDF. */
 export const ACTIONS_MAXIMUM_PDF = 2000;
 
@@ -35,18 +32,7 @@ export class JournalService {
    * @throws BadRequestException si la fin précède le début ou si la période dépasse 12 mois.
    */
   periode(du: string, au: string): Periode {
-    const [anneeDu, moisDu] = du.split('-').map(Number);
-    const [anneeAu, moisAu] = au.split('-').map(Number);
-    const ecart = (anneeAu - anneeDu) * 12 + (moisAu - moisDu);
-    if (ecart < 0) {
-      throw new BadRequestException('Le mois de fin doit suivre le mois de début.');
-    }
-    if (ecart >= MOIS_MAXIMUM) {
-      throw new BadRequestException(
-        `La période est limitée à ${MOIS_MAXIMUM} mois.`,
-      );
-    }
-    const suivant = moisAu === 12 ? `${anneeAu + 1}-01` : `${anneeAu}-${String(moisAu + 1).padStart(2, '0')}`;
+    const { debut, fin } = periodeMois(du, au);
     const nomMois = (mois: string) =>
       new Date(`${mois}-15T12:00:00Z`).toLocaleDateString('fr-FR', {
         month: 'long',
@@ -54,8 +40,8 @@ export class JournalService {
         timeZone: FUSEAU_HORAIRE,
       });
     return {
-      debut: new Date(`${du}-01T00:00:00${DECALAGE}`),
-      fin: new Date(`${suivant}-01T00:00:00${DECALAGE}`),
+      debut,
+      fin,
       lisible: {
         du,
         au,

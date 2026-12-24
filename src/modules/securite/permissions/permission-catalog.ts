@@ -154,6 +154,20 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
       'Consulter et exporter en PDF l’historique des actions effectuées sur les données métier.',
     module: 'journal',
   },
+  {
+    code: PERMISSIONS.statistiques.lire,
+    nom: 'Consulter les statistiques',
+    description:
+      'Consulter les statistiques générales des attestations et des prestataires, sans donnée nominative.',
+    module: 'statistiques',
+  },
+  {
+    code: PERMISSIONS.statistiques.beneficiaires,
+    nom: 'Consulter les statistiques par bénéficiaire',
+    description:
+      'Voir les prestations demandées par chaque bénéficiaire, et chez quels prestataires (données de santé).',
+    module: 'statistiques',
+  },
 
   // Workflow de suppression
   {

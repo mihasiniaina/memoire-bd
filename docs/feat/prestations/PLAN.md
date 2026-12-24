@@ -1,6 +1,6 @@
 # Plan : les prestations, table métier
 
-Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Sous-étape 5 codée, testée et essayée à l'écran le 24/12/2026. Sous-étape 6 réalisée le 24/12/2026. Chaque sous-étape est détaillée, validée, puis réalisée.
+Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Sous-étape 5 codée, testée et essayée à l'écran le 24/12/2026. Sous-étape 6 réalisée le 24/12/2026. Sous-étapes 7 et 8 réalisées et essayées à l'écran le 24/12/2026, voir `../suivi-attestations/STATISTIQUES.md`. Chaque sous-étape est détaillée, validée, puis réalisée.
 
 ## Pourquoi
 

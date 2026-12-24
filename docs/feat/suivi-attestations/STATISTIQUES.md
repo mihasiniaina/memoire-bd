@@ -1,30 +1,55 @@
-# Statistiques retenues
+# Page Statistiques
 
-Statut : liste discutée le 23/12/2026. Les statistiques par prestation dépendent du module [prestations](../prestations/PLAN.md).
+Statut : contenu et esquisses (`memoire-fd/docs/statistiques/esquisses/`) validés, page codée, testée et essayée à l'écran (ordinateur et téléphone) le 24/12/2026. Remplace la liste du 23/12/2026.
 
-| N° | Question | Calcul |
+## Questions auxquelles la page répond
+
+| Onglet | Question | Contenu |
 |---|---|---|
-| 1 | Combien de demandes, et où en sont-elles ? | total, en attente, validées, refusées |
-| 2 | Quelle part est acceptée ? | validées ÷ (validées + refusées) |
-| 3 | Comment évoluent les demandes ? | par mois et par statut |
-| 4 | Pourquoi refuse-t-on ? | refus par motif |
-| 5 | Que deviennent les attestations validées ? | utilisées dans les délais, utilisées en retard, non utilisées encore valables, non utilisées périmées |
-| 6 | De combien de jours le délai est-il dépassé ? | utilisation − expiration : médiane et maximum |
-| 7 | Quels prestataires sont les plus demandés ? | demandes par prestataire |
-| 8 | Quelles prestations sont les plus demandées à la CEM ? | demandes par prestation |
-| 9 | Et chez chaque prestataire ? | même calcul, prestataire choisi |
-| 10 | Et pour chaque bénéficiaire ? | même calcul, un bénéficiaire à la fois, permission à part, pas de classement nominatif |
-| A | Prestations les plus refusées | refus par prestation |
-| B | Prestations utilisées en retard ou jamais utilisées | retards et périmées par prestation |
-| D | Prestations par type de bénéficiaire | agent, conjoint, enfant |
-| E | Prestations par ville | lieu du prestataire |
-| F | Prestations par mois | date de création |
+| Vue générale | Quelles prestations sont les plus demandées ? Pourquoi refuse-t-on ? | totaux, demandes et personnes par mois, prestations, motifs de refus, usage des attestations validées |
+| Prestataires | Lesquels garder ? Lequel est le plus utilisé pour telle prestation ? | utilisées, demandées, personnes, refusées, avis et raison ; filtre par prestation |
+| Bénéficiaires | Qui a fait quoi, et chez qui ? | récapitulatif par personne, sans classement ; détail par prestation et prestataire |
 
-Écartés : délai de décision, montants, refus au guichet, demandes hors convention (impossibles dès la sous-étape 5 des prestations).
+## Avis sur un prestataire
+
+| Avis | Condition |
+|---|---|
+| Trop récent | convention commencée depuis moins de 3 mois |
+| À garder | seul de sa ville pour au moins une prestation |
+| À examiner | remplaçable, et aucune utilisation ou moins de la moitié de la médiane des utilisations |
+| Utile | les autres |
+
+La première condition remplie l'emporte. Les prestataires trop récents ne comptent pas dans la médiane. La raison est toujours affichée et la décision reste humaine. L'avis porte sur toutes les prestations du prestataire, même si la liste est filtrée.
 
 ## Règles communes
 
-- La période porte sur la date de création de la demande, à l'heure d'Antananarivo.
-- Les attestations en cours de suppression ou supprimées ne sont pas comptées.
+- Période de mois à mois, par défaut les 12 derniers mois, mois en cours compris.
+- Une demande compte dans son mois de création, à l'heure d'Antananarivo. « Utilisée » : demandée dans la période, puis utilisée.
+- Les attestations supprimées ou en attente de suppression ne sont pas comptées.
 - Une attestation compte comme utilisée dès que sa date d'utilisation est remplie, même future.
+- Une personne compte une fois par mois. Les mois ne s'additionnent donc pas.
+- Part acceptée = validées ÷ (validées + refusées), vide sans décision.
+- Le dernier jour de validité compte comme valable.
+- Un mois sans demande apparaît avec 0.
 - Un refus sans motif compte en « Non renseigné », une attestation sans prestation en « Non rattachée ».
+
+## API
+
+| Adresse | Droit |
+|---|---|
+| `GET /statistiques/attestations?du&au` | `statistiques.lire` |
+| `GET /statistiques/beneficiaires?du&au` | `statistiques.beneficiaires` |
+| `GET /statistiques/beneficiaires/:idp?du&au` | `statistiques.beneficiaires` |
+
+Période : `AAAA-MM`, 12 mois au plus, comme pour le journal. La migration `20261224120000_permissions_statistiques` crée les deux droits et les donne au rôle ADMIN.
+
+Durée mesurée le 24/12/2026 : 17 ms pour 597 demandes, 0,7 s pour 50 000.
+
+## Code
+
+- Backend : `src/modules/statistiques/`. Une réponse = une requête SQL, donc des chiffres pris au même instant. L'avis est dans `domain/avis-prestataire.ts`.
+- Frontend : `src/features/statistics/`. Graphiques sans bibliothèque. La vue affichée est gardée dans l'historique du navigateur, sans identifiant de personne dans l'adresse.
+
+## Écartés
+
+Prestations par ville, par mois et par type de bénéficiaire, délai de décision, montants, refus au guichet, demandes hors convention.
