@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
-import type { Prestataire } from '../../../generated/prisma/client.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
 import {
   ProviderStatus,
@@ -11,6 +11,17 @@ import {
 } from '../types/provider.types.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { versionDe } from '../../../common/concurrence/version.js';
+
+/** Prestations couvertes, sans celles supprimées depuis. */
+const AVEC_PRESTATIONS = {
+  prestations: {
+    where: { prestation: { suppressionStatut: null } },
+    select: { prestation: { select: { id: true, nom: true } } },
+    orderBy: { prestation: { cle: 'asc' } },
+  },
+} satisfies Prisma.PrestataireInclude;
+
+type PrestataireLu = Prisma.PrestataireGetPayload<{ include: typeof AVEC_PRESTATIONS }>;
 
 /**
  * Accès aux données de la table `prestataire`. Le paramètre `tx` optionnel permet
@@ -29,7 +40,7 @@ export class ProviderRepository {
   }
 
   /** Convertit un prestataire Prisma vers le contrat de lecture (sans le chemin de la convention). */
-  private toReadProvider(provider: Prestataire): ReadProvider {
+  private toReadProvider(provider: PrestataireLu): ReadProvider {
     return {
       id: provider.id,
       nom: provider.nom,
@@ -39,7 +50,7 @@ export class ProviderRepository {
       stat: provider.stat,
       dateDebutConvention: provider.dateDebutConvention,
       dateFinConvention: provider.dateFinConvention,
-      listePrestation: provider.listePrestation,
+      prestations: provider.prestations.map(({ prestation }) => prestation),
       echeanceRenouvellement: provider.echeanceRenouvellement,
       echeanceResiliation: provider.echeanceResiliation,
       observation: provider.observation,
@@ -52,6 +63,7 @@ export class ProviderRepository {
   /** Liste les prestataires triés par nom. */
   async findAll(tx?: DbClient): Promise<ReadProvider[]> {
     const providers = await this.client(tx).prestataire.findMany({
+      include: AVEC_PRESTATIONS,
       orderBy: { nom: 'asc' },
     });
     return providers.map((p) => this.toReadProvider(p));
@@ -68,6 +80,7 @@ export class ProviderRepository {
         categorieID: filter.categorieID ?? undefined,
         ...(filter.nom ? { nom: { contains: filter.nom, mode: 'insensitive' as const } } : {}),
       },
+      include: AVEC_PRESTATIONS,
       orderBy: { nom: 'asc' },
     });
     return providers.map((p) => this.toReadProvider(p));
@@ -77,16 +90,24 @@ export class ProviderRepository {
   async findById(id: number, tx?: DbClient): Promise<ReadProvider> {
     const provider = await this.client(tx).prestataire.findFirstOrThrow({
       where: { id },
+      include: AVEC_PRESTATIONS,
     });
     return this.toReadProvider(provider);
   }
 
-  /** Crée le prestataire. */
-  async create(provider: CreateProvider, tx?: DbClient): Promise<ReadProvider> {
-    const created = await this.client(tx).prestataire.create({
-      data: provider,
+  /** Crée le prestataire avec les prestations qu'il couvre. */
+  async create(
+    provider: CreateProvider,
+    prestationIDs: readonly number[],
+    tx: DbClient,
+  ): Promise<ReadProvider> {
+    // Écritures séparées : l'extension d'audit n'accepte pas une liaison
+    // imbriquée à côté de `lieuID` et `categorieID`.
+    const { id } = await tx.prestataire.create({ data: provider, select: { id: true } });
+    await tx.prestatairePrestation.createMany({
+      data: prestationIDs.map((prestationID) => ({ prestataireID: id, prestationID })),
     });
-    return this.toReadProvider(created);
+    return this.findById(id, tx);
   }
 
   /** Renvoie le chemin de la convention, ou `null` si aucune n'est enregistrée. */
@@ -107,6 +128,7 @@ export class ProviderRepository {
     const updated = await this.client(tx).prestataire.update({
       where: { id },
       data: { conventionPath },
+      include: AVEC_PRESTATIONS,
     });
     return this.toReadProvider(updated);
   }
@@ -122,7 +144,27 @@ export class ProviderRepository {
       data: Object.fromEntries(
         Object.entries(provider).filter(([, value]) => value !== undefined),
       ),
+      include: AVEC_PRESTATIONS,
     });
     return this.toReadProvider(updated);
+  }
+
+  /**
+   * Remplace les prestations couvertes et fait avancer la version de la fiche.
+   * Seules les différences sont écrites, donc journalisées.
+   */
+  async remplacerPrestations(
+    id: number,
+    prestationIDs: readonly number[],
+    tx: DbClient,
+  ): Promise<void> {
+    await tx.prestataire.update({ where: { id }, data: { updatedAt: new Date() } });
+    await tx.prestatairePrestation.deleteMany({
+      where: { prestataireID: id, prestationID: { notIn: [...prestationIDs] } },
+    });
+    await tx.prestatairePrestation.createMany({
+      data: prestationIDs.map((prestationID) => ({ prestataireID: id, prestationID })),
+      skipDuplicates: true,
+    });
   }
 }

@@ -59,6 +59,8 @@ export interface DefinitionTable {
   designation: (ligne: Instantane, refs: References) => string;
   /** Colonnes clés étrangères affichées par leur libellé : colonne → référence. */
   clesEtrangeres?: Readonly<Record<string, string>>;
+  /** Libellés d'opération propres à la table ; à défaut, ceux de `OPERATIONS`. */
+  operations?: Readonly<Partial<Record<OperationJournal, string>>>;
 }
 
 /** Convertit une valeur en texte ; vide si elle est absente. */
@@ -139,6 +141,8 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
     designation: (l, r) =>
       `${ref(r, 'prestation', l.prestation_id) ?? 'Prestation'} — ${ref(r, 'prestataire', l.prestataire_id) ?? 'Prestataire'}`,
     clesEtrangeres: { prestataire_id: 'prestataire', prestation_id: 'prestation' },
+    // Cocher ou décocher une prestation ne crée ni ne supprime la prestation.
+    operations: { CREATION: 'Ajout', SUPPRESSION_PHYSIQUE: 'Retrait' },
   },
   'pec.lieux': { libelle: 'Lieu', designation: (l) => texte(l.nom) },
   'pec.categories_prestataire': {
@@ -234,6 +238,7 @@ export const COLONNES: Readonly<Record<string, string>> = {
   stat: 'STAT',
   dt_debut_convention: 'Début de convention',
   dt_fin_convention: 'Fin de convention',
+  // Colonne retirée le 24/12/2026, encore présente dans les anciennes entrées.
   liste_prestation: 'Prestations',
   lieu_id: 'Lieu',
   convention_path: 'Convention',

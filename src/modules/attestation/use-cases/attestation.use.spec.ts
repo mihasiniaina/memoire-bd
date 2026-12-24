@@ -78,7 +78,6 @@ beforeAll(async () => {
       stat: 'STAT',
       dateDebutConvention: jour('2026-01-01'),
       dateFinConvention: jour('2027-01-01'),
-      listePrestation: 'Consultations',
       conventionPath: 'convention.pdf',
       lieuID: lieu.id,
       categorieID: categorie.id,

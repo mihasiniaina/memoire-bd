@@ -18,7 +18,6 @@ model Prestataire {
   stat                   String
   dateDebutConvention    DateTime           @map("dt_debut_convention")
   dateFinConvention      DateTime           @map("dt_fin_convention")
-  listePrestation        String             @map("liste_prestation")
   echeanceRenouvellement String?            @map("echeance_renouvellement")
   echeanceResiliation    String?            @map("echenace_resiliation")
   observation            String?

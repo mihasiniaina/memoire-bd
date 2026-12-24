@@ -82,7 +82,6 @@ async function couvrir(prestationID: number, nom: string) {
       stat: `STAT ${nom}`,
       dateDebutConvention: new Date('2026-01-01'),
       dateFinConvention: new Date('2027-01-01'),
-      listePrestation: 'x',
       conventionPath: 'c.pdf',
       lieuID: lieu.id,
       categorieID: categorie.id,

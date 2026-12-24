@@ -5,11 +5,23 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ProviderStatus } from '../types/provider.types.js';
 import { DateCalendaire } from '../../../common/validators/date.validators.js';
+import { enTableau, NomsPrestation } from '../../prestation/dtos/prestation.dto.js';
+
+/** Identifiants reçus en JSON ou en multipart, où un seul élément arrive sans tableau. */
+function ListeIdentifiants(): PropertyDecorator {
+  return applyDecorators(
+    Transform(({ value }: { value: unknown }) => enTableau(value, Number)),
+    IsInt({ each: true, message: 'Prestation inconnue.' }),
+    Max(2_147_483_647, { each: true, message: 'Prestation inconnue.' }),
+  );
+}
 
 export class CreateProviderDto {
   @ApiProperty()
@@ -46,10 +58,22 @@ export class CreateProviderDto {
   @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateFinConvention!: Date;
 
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  listePrestation!: string;
+  @ApiPropertyOptional({
+    type: [Number],
+    description: 'Prestations existantes couvertes : la liste complète, qui remplace la précédente.',
+  })
+  @IsOptional()
+  @ListeIdentifiants()
+  prestationIDs?: number[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Noms à ajouter à la liste commune et au prestataire (droit prestations.creer). Un nom déjà connu désigne la prestation existante.',
+  })
+  @IsOptional()
+  @NomsPrestation()
+  nouvellesPrestations?: string[];
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
@@ -119,11 +143,22 @@ export class UpdateProviderDto {
   @IsDate({ message: '$property : date invalide ou inexistante.' })
   dateFinConvention?: Date;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    type: [Number],
+    description: 'Prestations existantes couvertes : la liste complète, qui remplace la précédente.',
+  })
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  listePrestation?: string;
+  @ListeIdentifiants()
+  prestationIDs?: number[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Noms à ajouter à la liste commune et au prestataire (droit prestations.creer). Un nom déjà connu désigne la prestation existante.',
+  })
+  @IsOptional()
+  @NomsPrestation()
+  nouvellesPrestations?: string[];
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()

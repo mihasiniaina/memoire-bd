@@ -5,6 +5,16 @@ export const ProviderStatus = {
 export type ProviderStatus =
   (typeof ProviderStatus)[keyof typeof ProviderStatus];
 
+export type PrestationCouverte = { id: number; nom: string };
+
+/** Prestations choisies dans la fiche. */
+export type ChoixPrestations = {
+  /** Prestations existantes. */
+  prestationIDs?: number[] | null;
+  /** Noms absents de la liste, créés avec le prestataire. */
+  nouvellesPrestations?: string[] | null;
+};
+
 export type CreateProvider = {
   nom: string;
   adresse: string;
@@ -13,7 +23,6 @@ export type CreateProvider = {
   stat: string;
   dateDebutConvention: Date;
   dateFinConvention: Date;
-  listePrestation: string;
   echeanceRenouvellement?: string | null;
   echeanceResiliation?: string | null;
   observation?: string | null;
@@ -35,7 +44,8 @@ export type ReadProvider = {
   stat: string;
   dateDebutConvention: Date;
   dateFinConvention: Date;
-  listePrestation: string;
+  /** Prestations couvertes, par nom. */
+  prestations: PrestationCouverte[];
   echeanceRenouvellement: string | null;
   echeanceResiliation: string | null;
   observation: string | null;

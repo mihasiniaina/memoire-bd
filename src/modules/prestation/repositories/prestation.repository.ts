@@ -1,9 +1,10 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 import { versionDe } from '../../../common/concurrence/version.js';
 import { cleTexte } from '../../../common/utils/cle-texte.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
+import { sansFiltreSuppression } from '../../../infrastructure/prisma/extension/soft-delete.extension.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type {
   CreatePrestation,
@@ -91,6 +92,56 @@ export class PrestationRepository {
       select: SELECTION,
     });
     return this.toReadPrestation(creee);
+  }
+
+  /**
+   * Identifiants des prestations choisies pour un prestataire, après création
+   * des noms encore inconnus. Un nom connu, même ajouté entre-temps par un autre
+   * utilisateur, désigne la prestation existante.
+   *
+   * @returns Les identifiants sans doublon, et les seules prestations créées ici.
+   * @throws BadRequestException si une prestation n'existe pas.
+   * @throws ConflictException si une prestation est en attente de suppression.
+   */
+  async choisir(
+    ids: readonly number[],
+    noms: readonly string[],
+    tx: DbClient,
+  ): Promise<{ ids: number[]; creees: { id: number; nom: string }[] }> {
+    // Ordre fixe : deux ajouts simultanés des mêmes noms ne se bloquent pas mutuellement.
+    const parCle = new Map(noms.map((nom) => [cleTexte(nom), nom]));
+    const cles = [...parCle.keys()].sort();
+    const creees =
+      cles.length === 0
+        ? []
+        : await tx.prestation.createManyAndReturn({
+            data: cles.map((cle) => ({ nom: parCle.get(cle)!, cle })),
+            skipDuplicates: true,
+            select: { id: true, nom: true },
+          });
+
+    const trouvees = await sansFiltreSuppression(async () =>
+      await tx.prestation.findMany({
+        where: {
+          AND: [
+            { OR: [{ id: { in: [...ids] } }, { cle: { in: cles } }] },
+            { OR: [{ suppressionStatut: null }, { suppressionStatut: 'EN_ATTENTE' }] },
+          ],
+        },
+        select: { id: true, nom: true, suppressionStatut: true },
+      }),
+    );
+    const enAttente = trouvees.find((p) => p.suppressionStatut !== null);
+    if (enAttente) {
+      throw new ConflictException(
+        `La prestation « ${enAttente.nom} » est en attente de suppression : elle ne peut pas être choisie.`,
+      );
+    }
+    const existantes = new Set(trouvees.map((p) => p.id));
+    if (ids.some((id) => !existantes.has(id))) {
+      throw new BadRequestException('Une prestation choisie n’existe plus. Actualisez la page.');
+    }
+    return { ids: [...existantes], creees };
   }
 
   /** Renomme la prestation si un nom est fourni. */

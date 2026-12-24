@@ -146,7 +146,7 @@ export function detailLisible(e: EntreeJournal, refs: References): DetailLisible
     ...instantane(e.nouvellesValeurs),
   };
   return {
-    operation: OPERATIONS[e.operation],
+    operation: definition?.operations?.[e.operation] ?? OPERATIONS[e.operation],
     element: definition?.libelle ?? libelleColonne(e.tableCible),
     designation: definition?.designation(ligne, refs) || '—',
     modifications: modifications(e, refs),

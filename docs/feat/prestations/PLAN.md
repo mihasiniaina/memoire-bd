@@ -1,6 +1,6 @@
 # Plan : les prestations, table métier
 
-Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée et essayée sur l'API réelle le 23/12/2026, en attente de validation. Chaque sous-étape est détaillée, validée, puis réalisée.
+Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Chaque sous-étape est détaillée, validée, puis réalisée.
 
 ## Pourquoi
 
@@ -68,3 +68,22 @@ Fichiers : migration `20261224090000_prestations`, `prestataire.prisma`, `attest
 Fichiers : module `src/modules/prestation/`, migration `20261224100000_permissions_prestations`, tests `prestation.repository.spec.ts`.
 
 À prévoir aux sous-étapes 4 et 5 : refuser de rattacher un prestataire ou une attestation à une prestation supprimée ou en attente de suppression.
+
+## Sous-étape 3 : onglet « Prestations » des référentiels
+
+- Esquisses : `memoire-fd/docs/prestations/esquisses/`.
+- Liste avec le nombre de prestataires, sans identifiant ; création, renommage et demande de suppression comme les autres onglets.
+- Un refus de l'API s'affiche dans le formulaire, pour tous les onglets.
+- Un clic sur une notification de prestation ouvre l'onglet sur la bonne ligne.
+
+## Sous-étape 4 : prestations dans la fiche d'un prestataire
+
+- Esquisses : `memoire-fd/docs/prestations/esquisses/prestataire/`.
+- La fiche envoie `prestationIDs` (la liste complète) et `nouvellesPrestations` (noms à créer). Au moins une prestation est obligatoire.
+- Les nouvelles prestations sont créées dans la même transaction que le prestataire : si la fiche est refusée, rien n'est créé.
+- Ajouter un nom demande le droit `prestations.creer`. Un nom déjà connu, même ajouté entre-temps, désigne la prestation existante.
+- Une prestation en attente de suppression ne peut pas être choisie.
+- Modifier les prestations fait avancer la version de la fiche. Seules les différences sont écrites et journalisées.
+- Migration `20261224110000_retrait_liste_prestation` : reprise des fiches créées ou modifiées depuis la première, puis retrait de la colonne.
+- `GET /providers` renvoie `prestations` (`id`, `nom`) à la place de `listePrestation`.
+- Dans les référentiels, le nombre de prestataires ouvre `/prestataires?prestation=<nom>`, liste filtrée.

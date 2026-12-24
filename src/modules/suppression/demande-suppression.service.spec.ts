@@ -100,7 +100,6 @@ async function creerPrestataire(lieuID: number, categorieID: number) {
       stat: `STAT-${n}`,
       dateDebutConvention: new Date('2026-01-01'),
       dateFinConvention: new Date('2027-01-01'),
-      listePrestation: 'Consultations',
       conventionPath: 'convention.pdf',
       lieuID,
       categorieID,
@@ -396,10 +395,10 @@ describe('décision', () => {
     // hors application (script, autre client SQL).
     await db.query(
       `INSERT INTO pec.prestataires (nom, adresse, status_prestataire, nif, stat,
-         dt_debut_convention, dt_fin_convention, liste_prestation, convention_path,
+         dt_debut_convention, dt_fin_convention, convention_path,
          lieu_id, categorie_id)
        VALUES ('Intrus', 'a', 'privee', 'NIF-INTRUS', 'STAT-INTRUS',
-         '2026-01-01', '2027-01-01', 'x', 'c.pdf', $1, $2)`,
+         '2026-01-01', '2027-01-01', 'c.pdf', $1, $2)`,
       [lieu.id, categorie.id],
     );
 
@@ -614,7 +613,6 @@ describe('unicité hors lignes supprimées (S5)', () => {
         stat: source.stat,
         dateDebutConvention: new Date('2026-01-01'),
         dateFinConvention: new Date('2027-01-01'),
-        listePrestation: 'Consultations',
         conventionPath: 'convention.pdf',
         lieuID: source.lieuID,
         categorieID: source.categorieID,

@@ -190,7 +190,7 @@ async function seedPrestataires() {
     const fin = ilYa(finJours);
     const debut = ilYa(finJours + 3 * 365);
     const nom = `${categorie.nom} ${suffixe} ${lieu.nom}`;
-    const prestations = [NATURES[i % NATURES.length], NATURES[(i + 2) % NATURES.length]].join(', ');
+    const prestations = [NATURES[i % NATURES.length], NATURES[(i + 2) % NATURES.length]];
     const cree = await ok('POST', '/providers', formulaire(
       {
         nom,
@@ -200,7 +200,8 @@ async function seedPrestataires() {
         stat: `STAT-${86100 + i}-${2010 + (i % 15)}`,
         dateDebutConvention: debut,
         dateFinConvention: fin,
-        listePrestation: prestations,
+        // Un nom déjà dans la liste commune est réutilisé, sinon il est créé.
+        nouvellesPrestations: prestations,
         echeanceRenouvellement: '3 mois avant échéance',
         echeanceResiliation: '1 mois de préavis',
         observation: i < 2 ? 'Convention expirée, renouvellement en cours.' : null,
@@ -208,7 +209,7 @@ async function seedPrestataires() {
         categorieID: categorie.id,
       },
       'convention',
-      pdf([`Convention de prise en charge - ${nom}`, `NIF : ${nif}`, `Du ${debut.slice(0, 10)} au ${fin.slice(0, 10)}`, `Prestations : ${prestations}`, 'Document fictif genere pour le seed.']),
+      pdf([`Convention de prise en charge - ${nom}`, `NIF : ${nif}`, `Du ${debut.slice(0, 10)} au ${fin.slice(0, 10)}`, `Prestations : ${prestations.join(', ')}`, 'Document fictif genere pour le seed.']),
       'application/pdf', `convention-${nif}.pdf`,
     ));
     ids.push(cree.id);
