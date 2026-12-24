@@ -1,6 +1,6 @@
 # Plan : les prestations, table métier
 
-Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Sous-étape 5 codée, testée et essayée à l'écran le 24/12/2026. Chaque sous-étape est détaillée, validée, puis réalisée.
+Statut : **validé le 23/12/2026**. Sous-étape 1 réalisée. Sous-étape 2 réalisée. Sous-étape 3 réalisée. Sous-étape 4 réalisée et essayée à l'écran le 23/12/2026. Sous-étape 5 codée, testée et essayée à l'écran le 24/12/2026. Sous-étape 6 réalisée le 24/12/2026. Chaque sous-étape est détaillée, validée, puis réalisée.
 
 ## Pourquoi
 
@@ -24,7 +24,7 @@ Les prestations sont aujourd'hui du texte libre : `liste_prestation` chez le pre
 | 3 | Frontend : onglet « Prestations » des référentiels | créer, renommer, demander la suppression à l'écran |
 | 4 | Prestataires, backend et frontend | cases à cocher au lieu du texte ; `liste_prestation` retirée |
 | 5 | Attestations, backend et frontend | choix limité aux prestations du prestataire |
-| 6 | Données factices sur plusieurs mois | |
+| 6 | Données factices sur plusieurs mois | ajout et retrait sans toucher aux vraies attestations ni au journal |
 | 7 | Statistiques | |
 | 8 | Esquisse, puis page Statistiques | |
 
@@ -98,3 +98,23 @@ Fichiers : module `src/modules/prestation/`, migration `20261224100000_permissio
 - Un doublon se reconnaît au lien ou au nom de la prestation, au cas où elle aurait été renommée.
 - Le journal n'affiche que le nom (« Prestation »), pas le lien.
 - Règles dans `attestation/domain/prestation-attestation.ts`, tests dans `attestation.prestation.spec.ts`.
+
+## Sous-étape 6 : données factices
+
+- 600 attestations dans `pec.attestations`, numéros réservés à partir de 900001. Remplace l'idée d'un schéma `simulation` séparé : les statistiques lisent une seule source.
+- Ajout, relance et retrait : `scripts/seed/03-attestations-factices.sql` et `04-retrait-attestations-factices.sql` (voir `scripts/seed/README.md`). À lancer à la main, jamais en production.
+- Le contenu suit les règles de l'application : prestation couverte, validité de 30 jours, pas de doublon, aucune date future.
+- Les dates partent du jour du lancement : relancer un autre jour change les totaux.
+
+**Totaux attendus le 24/12/2026**, vraies attestations comprises, hors suppressions en cours (607), pour contrôler la sous-étape 7 :
+
+| Mesure | Valeur |
+|---|---|
+| Validées, refusées, en attente | 459, 94, 54 |
+| Utilisées à temps, utilisées en retard | 261, 54 |
+| Non utilisées encore valables, non utilisées périmées | 16, 128 |
+| Retard : médiane, maximum | 16 jours, 25 jours |
+| Consultation, Médicaments, Analyses biologiques, Hospitalisation | 208, 89, 81, 68 |
+| Radiologie, Soins dentaires, Chirurgie, Non rattachée | 58, 49, 26, 28 |
+| Refus : Pièce manquante, Délai dépassé, Non renseigné | 45, 29, 20 |
+| Agents, conjoints, enfants | 207, 94, 306 |
