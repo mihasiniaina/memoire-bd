@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 4 validées. Étape 5 proposée, en attente de votre accord.
+Statut : étapes 0 à 5 validées. Étape 5 bis en cours.
 
 ## 1. Vue d'ensemble
 
@@ -345,6 +345,66 @@ Deux corrections de plus, trouvées pendant l'étape : une page fermée pendant 
 **Risque principal :** la mise en page réelle. Les composants viennent du prototype mais n'ont pas été essayés avec la vraie API. Le vrai Gemini peut aussi écrire du Markdown malgré la consigne : on le mesure à l'étape 8.
 
 **Terminé quand** vous avez joué le parcours vous-même avec les deux comptes, que les tests et la compilation du frontend passent, et que les autres pages sont inchangées.
+
+**Résultat, le 25/12/2026.** Les huit constats sont corrigés. 11 tests nouveaux ; frontend complet : 100 réussis sur 100, compilation, lint et build sans erreur. Aucun paquet ajouté. Joué à l'écran avec la vraie API, le faux Gemini et le compte Administrateur :
+
+| Scénario | Résultat |
+|---|---|
+| Demande vague sur le journal | Deux questions à cliquer, puis 457 actions pour décembre 2026 |
+| Sept pannes de Gemini | Le message français de chacune ; « Réessayer » seulement quand il peut servir |
+| « Réessayer » | Une seule question à l'écran |
+| « Arrêter », même aussitôt après l'envoi | « Réponse arrêtée » ; la question suivante passe, dans la même conversation |
+| Hors champ, ajout d'une ville | Refus expliqué, rien n'est fait |
+| Remonter pendant une réponse | L'écran ne bouge plus ; il suit la réponse si on reste en bas |
+| Rechargement, bouton Retour, adresse inconnue | Bonne conversation, ou « n'existe pas ou a été supprimée » |
+| API coupée : pendant une réponse, à l'envoi, à l'ouverture, à l'épinglage | Message clair ; l'échec d'épinglage s'affiche à part |
+| Renommer et épingler au clavier seul ; chercher, supprimer, masquer | Conforme ; le masquage est retenu après rechargement |
+| Téléphone, 390 pixels | Pas de débordement, la liste se referme après un choix |
+| `ASSISTANT_ACTIF=false` | « L'assistant n'est pas activé », les autres pages ne sont pas modifiées |
+
+Trois défauts de plus, trouvés à l'écran et corrigés : une barre de défilement en trop sur la page, le suivi du défilement qui ramenait en bas malgré tout, et le focus du clavier perdu après l'épinglage.
+
+**Reste non vérifié :** le compte sans droit (cadenas et « accès refusé »), que vous devez jouer car il faut son mot de passe ; un vrai lecteur d'écran ; Firefox et Safari ; le vrai Gemini (étape 8).
+
+### Étape 5 bis : moyens de compléter une demande (esquisses validées le 25/12/2026)
+
+**But.** Quand il manque une information, l'assistant affiche dans la discussion **le moyen adapté pour la donner**, et seulement pour ce qui manque. Ce n'est pas un formulaire complet. Demandé et précisé le 25/12/2026.
+
+| Il manque | Moyen affiché |
+|---|---|
+| Une période | Raccourcis (ce mois, mois dernier) et choix des mois |
+| Une personne, un prestataire | Recherche, avec des fiches à cliquer |
+| Une valeur d'une liste connue (agence, état, prestation) | Liste ou boutons, avec les valeurs de la base |
+| Une date, un nombre, un texte court | Calendrier ou petite zone de saisie |
+| Une image | Zone de dépôt |
+
+Ce que l'assistant a déjà compris est affiché au-dessus, et reste modifiable. S'il manque beaucoup d'informations, elles sont demandées par petits groupes.
+
+**Règle.** Demande complète : réponse directe. Paramètre manquant : le moyen de le donner. La question à choix ne sert plus que si l'assistant hésite entre deux fonctions. La zone de texte reste toujours utilisable.
+
+**Qui fait quoi.** Le modèle choisit la fonction et remplit ce qu'il a compris. Le serveur décrit les champs, d'après la définition de l'outil. L'application affiche le moyen qui correspond à chaque champ manquant. Le modèle ne peut donc ni inventer un champ, ni en oublier un. Les éléments libres créés par le modèle restent prévus à l'étape 7, pour ce qu'aucune fonction ne couvre.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Esquisses | Période à choisir, personne à choisir, créer un agent par petits groupes, valeur refusée, téléphone | Votre accord avant le code |
+| 2 | Description des champs | Dans chaque outil, à côté de ses paramètres : libellé, type (mois, date, texte, nombre, liste, personne, prestataire, prestation, image), obligatoire ou non | Test : chaque paramètre d'un outil a son champ |
+| 3 | `completer_demande` | Fonction donnée au modèle : nom de l'outil et valeurs connues. Droits revérifiés, valeurs fausses retirées. Appeler un outil sans un paramètre obligatoire affiche aussi les moyens | Tests avec et sans droit, valeur inventée |
+| 4 | Envoi | Route dédiée, avec les validations de l'outil. Une erreur s'affiche sous le champ, sans appel à Gemini. Lecture : le résultat est rendu au modèle, qui rédige | Valeurs fausses, double envoi |
+| 5 | Personne, prestataire, prestation | Champ de recherche qui utilise les outils de lecture existants et leurs droits | Deux personnes du même nom |
+| 6 | Relecture | Moyens affichés et valeurs envoyées gardés dans la conversation. Une migration : une colonne facultative sur les messages | Rechargement avant et après l'envoi |
+| 7 | Écran | Composants de saisie déjà utilisés dans l'application ; clavier et 390 pixels | Captures comparées aux esquisses |
+| 8 | Faux Gemini et consigne | Demandes incomplètes jouées pour les sept fonctions de lecture | Parcours à l'écran |
+
+**Esquisses :** images 20 à 29 dans `memoire-fd/docs/chatbot/esquisses`. Les images 20 à 22, 28 et 29 concernent cette étape ; 23 à 27 (créer un agent) concernent l'étape 6.
+
+**Conséquence sur l'étape 6.** Chaque action a ses moyens de saisie. Ils mènent à la carte de confirmation (D1), puis à l'exécution. Ordre : les sept actions, puis « Créer un agent », nouvelle huitième action :
+
+- 13 champs, dont certains dépendent de l'affectation (agence, direction, retraité), plus la photo de la carte professionnelle, obligatoire aujourd'hui.
+- Quatre petits groupes : identité, affectation, situation, photo. Mêmes règles que la page Agents, partagées pour ne pas les écrire deux fois.
+- La photo va du navigateur à l'application, jamais à Gemini, et n'est enregistrée qu'à la confirmation.
+- Droits : `agents.creer`, plus `agents.lire` (D8).
+
+**Risque principal :** le vrai Gemini peut appeler une fonction avec une valeur devinée au lieu de la demander. Le serveur ne peut pas toujours le voir. La consigne l'interdit, et l'étape 8 le mesure.
 
 ### Étape 6 : actions de gestion
 

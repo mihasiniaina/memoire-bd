@@ -1,6 +1,6 @@
 # Assistant : code à implémenter
 
-Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 4 sont dans `src/` ; le reste n'y est pas encore.
+Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 sont dans `src/` ; le reste n'y est pas encore.
 
 ## Backend (`memoire-bd`)
 
@@ -4085,7 +4085,7 @@ describe('Assistant', () => {
 
 ### Étape 5 : page Assistant
 
-`AssistantPage` est donnée dans sa version finale. À cette étape, retirer `ActionCard` (étape 6) et `ElementPanel` (étape 7). Commencer par `npm run api:types`, backend démarré avec `ASSISTANT_ACTIF=true`.
+Code tel qu’il est dans `src/`. Les types d’API sont générés : `npm run api:types`, API démarrée avec `ASSISTANT_ACTIF=true`. La page ignore les événements « action » et « élément », ajoutés avec leurs cartes aux étapes 6 et 7.
 
 #### Nouveau : `src/shared/infrastructure/http/eventStream.ts`
 
@@ -4124,25 +4124,91 @@ describe("takeEvents", () => {
 });
 ```
 
+#### Nouveau : `src/shared/infrastructure/http/postEventStream.test.ts`
+
+```ts
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const fetchMock = vi.fn<(request: Request) => Promise<Response>>();
+const encoder = new TextEncoder();
+let api: typeof import("./api");
+
+beforeEach(async () => {
+	vi.resetModules();
+	vi.stubGlobal("fetch", fetchMock);
+	vi.spyOn(console, "error").mockImplementation(() => undefined);
+	api = await import("./api");
+});
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+	fetchMock.mockReset();
+});
+
+/** One network chunk per byte: accents and events are cut everywhere. */
+const byteByByte = (text: string, end: (controller: ReadableStreamDefaultController) => void) =>
+	new ReadableStream({
+		start(controller) {
+			for (const byte of encoder.encode(text)) controller.enqueue(Uint8Array.of(byte));
+			end(controller);
+		},
+	});
+
+it("reads accents and events cut in two, and sends the CSRF token", async () => {
+	const events = [{ type: "texte", texte: "Été à Nosy Be : 457" }, { type: "fin" }];
+	const text = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+	fetchMock.mockResolvedValue(new Response(byteByByte(text, (controller) => controller.close())));
+	api.setCsrfToken("jeton");
+	const received: unknown[] = [];
+	await api.postEventStream("/assistant/messages", { question: "?" }, (event) => received.push(event), new AbortController().signal);
+	expect(received).toEqual(events);
+	expect(fetchMock.mock.calls[0][0].headers.get("X-CSRF-Token")).toBe("jeton");
+});
+
+it("gives what arrived before a cut, then fails", async () => {
+	const cut = new ReadableStream({
+		pull(controller) {
+			if (sent) return controller.error(new TypeError("network error"));
+			sent = true;
+			controller.enqueue(encoder.encode('data: {"type":"texte"}\n\ndata: {"ty'));
+		},
+	});
+	let sent = false;
+	fetchMock.mockResolvedValue(new Response(cut));
+	const received: unknown[] = [];
+	const reading = api.postEventStream("/assistant/messages", { question: "?" }, (event) => received.push(event), new AbortController().signal);
+	await expect(reading).rejects.toThrow();
+	expect(received).toEqual([{ type: "texte" }]);
+});
+
+it("keeps the usual French message and the sign-out on a refusal", async () => {
+	const signOut = vi.fn();
+	api.setUnauthorizedHandler(signOut);
+	fetchMock.mockResolvedValueOnce(Response.json({ message: "L’assistant répond déjà." }, { status: 409 }));
+	fetchMock.mockResolvedValueOnce(Response.json({ message: "Unauthorized" }, { status: 401 }));
+	const ask = () => api.postEventStream("/assistant/messages", { question: "?" }, () => undefined, new AbortController().signal);
+	await expect(ask()).rejects.toMatchObject({ status: 409, message: "L’assistant répond déjà." });
+	await expect(ask()).rejects.toMatchObject({ status: 401 });
+	expect(signOut).toHaveBeenCalledOnce();
+});
+```
+
 #### Modifié : `src/shared/infrastructure/http/api.ts`
 
 ```diff
-@@ -8,2 +8,3 @@
+@@ -8,2 +8,3 @@ import { fillPath } from "./contactAPI";
  import { AppError } from "../../domain/errors";
 +import { takeEvents } from "./eventStream";
  
-@@ -294,2 +295,29 @@
- 		throw error;
-+	}
-+}
-+
+@@ -297,2 +298,29 @@ export async function unwrapOpenApiResponse<T>(
+ 
 +/**
 + * POST whose answer is an event stream. `EventSource` only does GET, so the body is
 + * read by hand; cookie, CSRF, 401 and error messages go through the same middleware.
 + */
 +export async function postEventStream(
 +	path: "/assistant/messages",
-+	body: { question: string; conversationId?: string; elementId?: string },
++	body: { question: string; conversationId?: string },
 +	onEvent: (event: unknown) => void,
 +	signal: AbortSignal,
 +): Promise<void> {
@@ -4160,13 +4226,16 @@ describe("takeEvents", () => {
 +		const { events, rest } = takeEvents(buffer + value);
 +		buffer = rest;
 +		events.forEach(onEvent);
- 	}
++	}
++}
++
+ const RESOURCE_PATHS = {
 ```
 
 #### Modifié : `src/shared/domain/authorization/permissions.ts`
 
 ```diff
-@@ -38,2 +38,3 @@
+@@ -38,2 +38,3 @@ export const PERMISSIONS = {
  	categories: crud("categories"),
 +	assistant: { utiliser: "assistant.utiliser" },
  	suppression: {
@@ -4175,7 +4244,7 @@ describe("takeEvents", () => {
 #### Modifié : `src/app/routes.constants.ts`
 
 ```diff
-@@ -11,2 +11,3 @@
+@@ -11,2 +11,3 @@ export const ROUTES = {
    statistics: "/statistiques",
 +  assistant: "/assistant",
    referentials: "/referentiels",
@@ -4184,64 +4253,35 @@ describe("takeEvents", () => {
 #### Modifié : `src/app/pages.config.tsx`
 
 ```diff
-@@ -7,2 +7,3 @@
+@@ -7,2 +7,3 @@ import {
  	KeyRound,
 +	MessageCircle,
  	Settings,
-@@ -93,2 +94,9 @@
- 	{
+@@ -92,2 +93,9 @@ export const APP_PAGES: readonly AppPage[] = [
+ 	},
++	{
 +		path: ROUTES.assistant,
 +		title: "Assistant",
 +		access: P.assistant.utiliser,
 +		Page: page(() => import("../features/assistant"), "AssistantPage"),
 +		nav: { section: "Suivi", icon: MessageCircle },
 +	},
-+	{
- 		path: ROUTES.referentials,
+ 	{
 ```
 
 #### Nouveau : `src/features/assistant/domain/index.ts`
 
 ```ts
-export type ActionStatus = "EN_ATTENTE" | "EN_COURS" | "EXECUTEE" | "ANNULEE" | "ECHOUEE";
-
-/** One line of the confirmation card; `before` is undefined for a creation. */
-export interface ProposalLine {
-	field: string;
-	before?: string | null;
-	after: string | null;
-}
-
-/** Action prepared by the assistant: nothing is written until the user confirms. */
-export interface AssistantAction {
-	id: string;
-	title: string;
-	lines: ProposalLine[];
-	status: ActionStatus;
-	result: string | null;
-	expiresAt: string;
-	createdAt: string;
-}
-
-export interface ElementSummary {
-	id: string;
-	title: string;
-}
-
-/** Interactive element written by the model: `html` must only be opened in the sandbox. */
-export interface InteractiveElement extends ElementSummary {
-	html: string;
-}
-
 /** Question about a vague request, with answers to click. */
 export interface Precision {
 	question: string;
 	choices: string[];
 }
 
-/** Why the assistant did not answer or act, in words the user can act on. */
+/** Why the assistant did not answer, in words the user can act on. */
 export interface Notice {
-	kind: "error" | "limit";
+	/** `error`: a failure; `limit`: a missing right or function; `info`: the user stopped the answer. */
+	kind: "error" | "limit" | "info";
 	title: string;
 	message: string;
 	/** True when asking the same question again can work. */
@@ -4251,8 +4291,6 @@ export interface Notice {
 /** What the conversation shows, from top to bottom. */
 export type ChatItem =
 	| { type: "message"; role: "user" | "assistant"; text: string }
-	| { type: "action"; action: AssistantAction }
-	| { type: "element"; element: ElementSummary }
 	| { type: "precision"; questions: Precision[] }
 	| { type: "notice"; notice: Notice };
 
@@ -4286,16 +4324,15 @@ export type AssistantEvent =
 	| { type: "conversation"; id: string }
 	| { type: "text"; text: string }
 	| { type: "tool"; name: string }
-	| { type: "action"; action: AssistantAction }
-	| { type: "element"; element: ElementSummary }
 	| { type: "precision"; questions: Precision[] }
 	| { type: "notice"; notice: Notice }
 	| { type: "end" };
 
 export interface AssistantRepository {
+	/** Resolves when the server closes the answer; without an `end` event, the answer was cut. */
 	ask(
 		question: string,
-		context: { conversationId: string | null; elementId: string | null },
+		conversationId: string | null,
 		onEvent: (event: AssistantEvent) => void,
 		signal: AbortSignal,
 	): Promise<void>;
@@ -4304,13 +4341,6 @@ export interface AssistantRepository {
 	read(id: string): Promise<Conversation>;
 	update(id: string, change: { title?: string; pinned?: boolean }): Promise<ConversationSummary>;
 	remove(id: string): Promise<void>;
-	readElement(id: string): Promise<InteractiveElement>;
-	/** Data asked by an element, read with the user's rights. */
-	readData(tool: string, args: Record<string, unknown>): Promise<unknown>;
-	/** Card of an action asked by an element: nothing is written before `confirm`. */
-	prepare(conversationId: string, tool: string, args: Record<string, unknown>): Promise<AssistantAction>;
-	confirm(actionId: string): Promise<AssistantAction>;
-	cancel(actionId: string): Promise<AssistantAction>;
 }
 ```
 
@@ -4342,13 +4372,10 @@ export function createAssistantUseCases(repository: AssistantRepository): Assist
 ```ts
 import type { components } from "../../../shared/infrastructure/api/schema";
 import { openApiClient, postEventStream, unwrapOpenApiResponse } from "../../../shared/infrastructure/http/api";
-import type { AssistantAction, AssistantEvent, AssistantRepository, ChatItem } from "../domain";
+import type { AssistantEvent, AssistantRepository, ChatItem } from "../domain";
 
-type ActionDto = components["schemas"]["ActionAssistantDto"];
 type ResumeDto = components["schemas"]["ConversationResumeDto"];
 type ConversationDto = components["schemas"]["ConversationDto"];
-type ElementDto = components["schemas"]["ElementDto"];
-type DonneesElementDto = components["schemas"]["DonneesElementDto"];
 type PageDto = components["schemas"]["PageConversationsDto"];
 type CapaciteDto = components["schemas"]["CapaciteDto"];
 
@@ -4357,35 +4384,20 @@ type EventDto =
 	| { type: "conversation"; id: string }
 	| { type: "texte"; texte: string }
 	| { type: "outil"; nom: string }
-	| { type: "action"; action: ActionDto }
-	| { type: "element"; element: { id: string; titre: string } }
 	| { type: "precision"; questions: { question: string; choix: string[] }[] }
 	| { type: "limite"; titre: string; message: string }
 	| { type: "erreur"; code: string; titre: string; message: string; reessayer: boolean }
 	| { type: "fin" };
 
-const toAction = (dto: ActionDto): AssistantAction => ({
-	id: dto.id,
-	title: dto.titre,
-	lines: dto.lignes.map(({ champ, avant, apres }) => ({ field: champ, before: avant, after: apres })),
-	status: dto.statut,
-	result: dto.resultat,
-	expiresAt: dto.expireLe,
-	createdAt: dto.creeLe,
-});
-
-function toEvent(dto: EventDto): AssistantEvent {
+/** `null` for an event this version of the page does not know: it is ignored. */
+export function toEvent(dto: EventDto): AssistantEvent | null {
 	switch (dto.type) {
 		case "conversation":
-			return dto;
+			return { type: "conversation", id: dto.id };
 		case "texte":
 			return { type: "text", text: dto.texte };
 		case "outil":
 			return { type: "tool", name: dto.nom };
-		case "action":
-			return { type: "action", action: toAction(dto.action) };
-		case "element":
-			return { type: "element", element: { id: dto.element.id, title: dto.element.titre } };
 		case "precision":
 			return { type: "precision", questions: dto.questions.map(({ question, choix }) => ({ question, choices: choix })) };
 		case "erreur":
@@ -4394,43 +4406,27 @@ function toEvent(dto: EventDto): AssistantEvent {
 			return { type: "notice", notice: { kind: "limit", title: dto.titre, message: dto.message, retry: false } };
 		case "fin":
 			return { type: "end" };
+		default:
+			return null;
 	}
 }
 
 const toSummary = ({ id, titre, activeLe, epinglee }: ResumeDto) => ({ id, title: titre, activeAt: activeLe, pinned: epinglee });
 
-/** Messages and actions in the order they were created. */
-function toItems({ messages, actions, elements }: ConversationDto): ChatItem[] {
-	const dated = [
-		...messages.map(({ role, texte, creeLe }): { at: string; item: ChatItem } => ({
-			at: creeLe,
-			item: { type: "message", role: role === "UTILISATEUR" ? "user" : "assistant", text: texte },
-		})),
-		...actions.map((dto): { at: string; item: ChatItem } => ({
-			at: dto.creeLe,
-			item: { type: "action", action: toAction(dto) },
-		})),
-		...elements.map(({ id, titre, creeLe }): { at: string; item: ChatItem } => ({
-			at: creeLe,
-			item: { type: "element", element: { id, title: titre } },
-		})),
-	];
-	return dated.sort((a, b) => a.at.localeCompare(b.at)).map(({ item }) => item);
-}
+const toItems = ({ messages }: ConversationDto): ChatItem[] =>
+	messages.map(({ role, texte }) => ({ type: "message", role: role === "UTILISATEUR" ? "user" : "assistant", text: texte }));
 
 /** HTTP adapter of the assistant. */
 export function createAssistantRepository(): AssistantRepository {
-	const decide = async (id: string, decision: "confirmation" | "annulation") => {
-		const path = `/assistant/actions/{id}/${decision}` as const;
-		const request = openApiClient.POST(path, { params: { path: { id } } });
-		return toAction(await unwrapOpenApiResponse<ActionDto>(request, "POST", path));
-	};
 	return {
-		ask: (question, { conversationId, elementId }, onEvent, signal) =>
+		ask: (question, conversationId, onEvent, signal) =>
 			postEventStream(
 				"/assistant/messages",
-				{ question, conversationId: conversationId ?? undefined, elementId: elementId ?? undefined },
-				(event) => onEvent(toEvent(event as EventDto)),
+				{ question, conversationId: conversationId ?? undefined },
+				(dto) => {
+					const event = toEvent(dto as EventDto);
+					if (event) onEvent(event);
+				},
 				signal,
 			),
 		capabilities: async () => {
@@ -4449,45 +4445,21 @@ export function createAssistantRepository(): AssistantRepository {
 			const { conversations, suite } = await unwrapOpenApiResponse<PageDto>(request, "POST", path);
 			return { conversations: conversations.map(toSummary), hasMore: suite };
 		},
+		read: async (id) => {
+			const path = "/assistant/conversations/{id}";
+			const request = openApiClient.GET(path, { params: { path: { id } } });
+			const dto = await unwrapOpenApiResponse<ConversationDto>(request, "GET", path);
+			return { ...toSummary(dto), items: toItems(dto) };
+		},
 		update: async (id, { title, pinned }) => {
 			const path = "/assistant/conversations/{id}";
 			const request = openApiClient.PATCH(path, { params: { path: { id } }, body: { titre: title, epinglee: pinned } });
 			return toSummary(await unwrapOpenApiResponse<ResumeDto>(request, "PATCH", path));
 		},
-		read: async (id) => {
-			const path = "/assistant/conversations/{id}";
-			const dto = await unwrapOpenApiResponse<ConversationDto>(
-				openApiClient.GET(path, { params: { path: { id } } }),
-				"GET",
-				path,
-			);
-			return { ...toSummary(dto), items: toItems(dto) };
-		},
 		remove: async (id) => {
 			const path = "/assistant/conversations/{id}";
 			await unwrapOpenApiResponse(openApiClient.DELETE(path, { params: { path: { id } } }), "DELETE", path);
 		},
-		readElement: async (id) => {
-			const path = "/assistant/elements/{id}";
-			const { titre, html } = await unwrapOpenApiResponse<ElementDto>(
-				openApiClient.GET(path, { params: { path: { id } } }),
-				"GET",
-				path,
-			);
-			return { id, title: titre, html };
-		},
-		readData: async (outil, args) => {
-			const path = "/assistant/lectures";
-			const request = openApiClient.POST(path, { body: { outil, arguments: args } });
-			return (await unwrapOpenApiResponse<DonneesElementDto>(request, "POST", path)).resultat;
-		},
-		prepare: async (id, outil, args) => {
-			const path = "/assistant/conversations/{id}/propositions";
-			const request = openApiClient.POST(path, { params: { path: { id } }, body: { outil, arguments: args } });
-			return toAction(await unwrapOpenApiResponse<ActionDto>(request, "POST", path));
-		},
-		confirm: (id) => decide(id, "confirmation"),
-		cancel: (id) => decide(id, "annulation"),
 	};
 }
 ```
@@ -4501,33 +4473,56 @@ import type { AssistantUseCases } from "../../application/assistantUseCases";
 export const AssistantUseCasesContext = createContext<AssistantUseCases | null>(null);
 ```
 
-#### Nouveau : `src/features/assistant/presentation/hooks/useAssistant.ts`
+#### Nouveau : `src/features/assistant/presentation/utils/chat.ts`
 
 ```ts
-import { useEffect, useRef, useState } from "react";
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppError } from "../../../../shared/domain/errors";
-import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
-import type { AssistantEvent, ChatItem, InteractiveElement, Notice } from "../../domain";
-import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+import type { AssistantEvent, ChatItem, Notice } from "../../domain";
 
-const LIST_KEY = ["assistant", "conversations"];
+export const STOPPED: Notice = {
+	kind: "info",
+	title: "Réponse arrêtée",
+	message: "Vous pouvez poser une autre question.",
+	retry: false,
+};
+
+export const CUT: Notice = {
+	kind: "error",
+	title: "Connexion interrompue",
+	message: "La réponse n’est pas arrivée en entier. Vérifiez votre connexion, puis réessayez.",
+	retry: true,
+};
+
+const UNANSWERED: Notice = {
+	kind: "info",
+	title: "Question sans réponse",
+	message: "La réponse n’est pas arrivée.",
+	retry: true,
+};
+
+/** Refusals the same question would meet again. */
+const FINAL_STATUSES = new Set([400, 401, 403, 404, 422]);
 
 /** A browser network error has an English technical message: it is never shown. */
-const toNotice = (error: unknown, title: string): Notice =>
-	error instanceof AppError
-		? { kind: "error", title, message: error.message, retry: false }
-		: {
-				kind: "error",
-				title: "Connexion interrompue",
-				message: "La réponse n’est pas arrivée en entier. Vérifiez votre connexion, puis réessayez.",
-				retry: true,
-			};
+export function failureNotice(error: unknown): Notice {
+	if (!(error instanceof AppError)) return CUT;
+	const retry = error.status === null || !FINAL_STATUSES.has(error.status);
+	return { kind: "error", title: "Question non envoyée", message: error.message, retry };
+}
+
+/**
+ * Adds a question. Asked again after a failure without any answer, it stays single and
+ * the failure disappears: the server does not write it a second time either.
+ */
+export function addQuestion(items: ChatItem[], text: string): ChatItem[] {
+	const end = items.findLastIndex((item) => item.type !== "notice" || item.notice.kind === "limit") + 1;
+	const last = items[end - 1];
+	if (last?.type === "message" && last.role === "user" && last.text === text) return items.slice(0, end);
+	return [...items, { type: "message", role: "user", text }];
+}
 
 /** Adds an event to the conversation; text joins the answer being written. */
-function append(items: ChatItem[], event: AssistantEvent): ChatItem[] {
-	if (event.type === "action") return [...items, { type: "action", action: event.action }];
-	if (event.type === "element") return [...items, { type: "element", element: event.element }];
+export function addEvent(items: ChatItem[], event: AssistantEvent): ChatItem[] {
 	if (event.type === "precision") return [...items, { type: "precision", questions: event.questions }];
 	if (event.type === "notice") return [...items, { type: "notice", notice: event.notice }];
 	if (event.type !== "text") return items;
@@ -4538,164 +4533,346 @@ function append(items: ChatItem[], event: AssistantEvent): ChatItem[] {
 	return [...items.slice(0, -1), { ...last, text: last.text + event.text }];
 }
 
-/** State of the assistant page: open conversation, answer in progress, list and capabilities. */
-export function useAssistant() {
-	const useCases = useUseCases(AssistantUseCasesContext, "useAssistant");
+/** A conversation read again: a last question left without an answer can be asked again. */
+export function reopened(items: ChatItem[]): ChatItem[] {
+	const last = items.at(-1);
+	return last?.type === "message" && last.role === "user" ? [...items, { type: "notice", notice: UNANSWERED }] : items;
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/chat.test.ts`
+
+```ts
+import { describe, expect, it } from "vitest";
+import { AppError } from "../../../../shared/domain/errors";
+import type { AssistantEvent, ChatItem, Notice } from "../../domain";
+import { addEvent, addQuestion, CUT, failureNotice, reopened, STOPPED } from "./chat";
+
+const user = (text: string): ChatItem => ({ type: "message", role: "user", text });
+const assistant = (text: string): ChatItem => ({ type: "message", role: "assistant", text });
+const notice = (value: Notice): ChatItem => ({ type: "notice", notice: value });
+const limit: Notice = { kind: "limit", title: "Accès refusé", message: "", retry: false };
+
+describe("addEvent", () => {
+	it("joins the pieces of an answer into one message", () => {
+		const events: AssistantEvent[] = [
+			{ type: "tool", name: "resumer_journal" },
+			{ type: "text", text: "\n\nJournal : " },
+			{ type: "text", text: "457 actions" },
+			{ type: "end" },
+		];
+		expect(events.reduce(addEvent, [user("Journal ?")])).toEqual([user("Journal ?"), assistant("Journal : 457 actions")]);
+	});
+
+	it("starts a new message after a notice", () => {
+		const items = addEvent([assistant("a"), notice(limit)], { type: "text", text: "b" });
+		expect(items).toEqual([assistant("a"), notice(limit), assistant("b")]);
+	});
+});
+
+describe("addQuestion", () => {
+	it("keeps a single question when it is asked again after a failure", () => {
+		expect(addQuestion([user("Journal ?"), notice(CUT)], "Journal ?")).toEqual([user("Journal ?")]);
+		expect(addQuestion([user("Journal ?"), notice(STOPPED)], "Journal ?")).toEqual([user("Journal ?")]);
+	});
+
+	it("writes it again when something was answered, or when it is another question", () => {
+		const partial = [user("Journal ?"), assistant("Voici"), notice(CUT)];
+		expect(addQuestion(partial, "Journal ?")).toEqual([...partial, user("Journal ?")]);
+		const refused = [user("Journal ?"), notice(limit)];
+		expect(addQuestion(refused, "Journal ?")).toEqual([...refused, user("Journal ?")]);
+		const failed = [user("Journal ?"), notice(CUT)];
+		expect(addQuestion(failed, "Autre ?")).toEqual([...failed, user("Autre ?")]);
+	});
+});
+
+it("offers to ask again a last question left without an answer", () => {
+	expect(reopened([user("Journal ?")]).at(-1)).toMatchObject({ type: "notice", notice: { retry: true } });
+	expect(reopened([user("Journal ?"), assistant("457")])).toHaveLength(2);
+	expect(reopened([])).toEqual([]);
+});
+
+it("offers to retry only what can work, and never shows a technical message", () => {
+	expect(failureNotice(new AppError(null, "Serveur injoignable."))).toMatchObject({ message: "Serveur injoignable.", retry: true });
+	expect(failureNotice(new AppError(409, "Répond déjà.")).retry).toBe(true);
+	expect(failureNotice(new AppError(403, "Accès refusé.")).retry).toBe(false);
+	expect(failureNotice(new TypeError("network error"))).toBe(CUT);
+});
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/isDesktop.ts`
+
+```ts
+/** Same width as the `lg:` classes: the list and the conversation are side by side. */
+export const isDesktop = (): boolean => window.matchMedia("(min-width: 1024px)").matches;
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/precisionAnswer.ts`
+
+```ts
+import type { Precision } from "../../domain";
+
+/** Message sent for the user: the choice alone, or each question with its answer. */
+export const precisionAnswer = (questions: Precision[], chosen: Record<number, string>): string =>
+	questions.length === 1
+		? (chosen[0] ?? "")
+		: questions.map(({ question }, index) => `${question} ${chosen[index]}`).join("\n");
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/precisionAnswer.test.ts`
+
+```ts
+import { expect, it } from "vitest";
+import { precisionAnswer } from "./precisionAnswer";
+
+const period = { question: "Sur quelle période ?", choices: ["Novembre 2026", "Décembre 2026"] };
+const content = { question: "Que voulez-vous voir ?", choices: ["Tout", "Par utilisateur"] };
+
+it("sends the choice alone, or each question with its answer", () => {
+	expect(precisionAnswer([period], { 0: "Novembre 2026" })).toBe("Novembre 2026");
+	expect(precisionAnswer([period, content], { 1: "Tout", 0: "Décembre 2026" })).toBe(
+		"Sur quelle période ? Décembre 2026\nQue voulez-vous voir ? Tout",
+	);
+});
+```
+
+#### Nouveau : `src/features/assistant/presentation/hooks/useChat.ts`
+
+```ts
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { AppError } from "../../../../shared/domain/errors";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
+import type { AssistantEvent, ChatItem } from "../../domain";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+import { addEvent, addQuestion, CUT, failureNotice, reopened, STOPPED } from "../utils/chat";
+import { CONVERSATIONS_KEY } from "./useConversations";
+
+const PARAM = "conversation";
+/** After a stop, the server needs a moment to free the conversation. */
+const RELEASE_DELAY_MS = 400;
+const RELEASE_ATTEMPTS = 6;
+
+/** Statuses of an address that leads to no conversation of this user. */
+const isUnknown = (error: unknown) => error instanceof AppError && (error.status === 404 || error.status === 400);
+
+/** The open conversation, kept in the address so that reloading and going back work. */
+export function useChat() {
+	const useCases = useUseCases(AssistantUseCasesContext, "useChat");
 	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	const addressId = useSearchParams()[0].get(PARAM);
 	const [conversationId, setConversationId] = useState<string | null>(null);
 	const [items, setItems] = useState<ChatItem[]>([]);
-	const [element, setElement] = useState<InteractiveElement | null>(null);
-	/** Changes to restart the element, for example when its data have changed. */
-	const [elementRun, setElementRun] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [tool, setTool] = useState<string | null>(null);
+	const [loading, setLoading] = useState(addressId !== null);
+	const [failure, setFailure] = useState<{ message: string; retry: boolean } | null>(null);
+	/** Whole answer, read once by screen readers instead of piece by piece. */
+	const [announcement, setAnnouncement] = useState("");
+	/** Same as `conversationId`, readable by a running answer. */
+	const openId = useRef<string | null>(null);
 	const running = useRef<AbortController | null>(null);
+	/** An answer was interrupted: the server may still be closing it. */
+	const interrupted = useRef(false);
+	const stopAsked = useRef(false);
+
+	const setOpen = (id: string | null) => {
+		openId.current = id;
+		setConversationId(id);
+	};
+	const setAddress = (id: string | null, replace: boolean) =>
+		void navigate({ search: id ? `?${new URLSearchParams({ [PARAM]: id })}` : "" }, { replace });
+
+	/** Leaves the running answer: its late events are ignored. */
+	const start = () => {
+		running.current?.abort();
+		const controller = new AbortController();
+		running.current = controller;
+		stopAsked.current = false;
+		setBusy(false);
+		setTool(null);
+		setFailure(null);
+		setAnnouncement("");
+		return controller.signal;
+	};
+
+	const show = async (id: string | null) => {
+		const signal = start();
+		setOpen(id);
+		setItems([]);
+		setLoading(id !== null);
+		if (!id) return;
+		try {
+			const conversation = await useCases.read(id);
+			if (!signal.aborted) setItems(reopened(conversation.items));
+		} catch (error) {
+			if (signal.aborted) return;
+			setFailure(
+				isUnknown(error)
+					? { message: "Cette conversation n’existe pas ou a été supprimée.", retry: false }
+					: { message: error instanceof AppError ? error.message : CUT.message, retry: true },
+			);
+		} finally {
+			if (!signal.aborted) setLoading(false);
+		}
+	};
+
+	/** Reload, back and forward: the address leads. Our own changes are already open. */
+	const followAddress = useEffectEvent((id: string | null) => {
+		if (id !== openId.current) void show(id);
+	});
+	useEffect(() => followAddress(addressId), [addressId]);
+	useEffect(
+		() => () => {
+			running.current?.abort();
+			openId.current = null;
+		},
+		[],
+	);
+
+	/** Sends the question, again if the conversation is still held by an answer just stopped. */
+	const send = async (question: string, onEvent: (event: AssistantEvent) => void, signal: AbortSignal) => {
+		for (let attempt = 1; ; attempt++) {
+			try {
+				await useCases.ask(question, openId.current, onEvent, signal);
+				return;
+			} catch (error) {
+				const held = error instanceof AppError && error.status === 409;
+				if (!held || !interrupted.current || attempt === RELEASE_ATTEMPTS || signal.aborted) throw error;
+				await new Promise((resolve) => window.setTimeout(resolve, RELEASE_DELAY_MS));
+				signal.throwIfAborted();
+			}
+		}
+	};
+
+	const interrupt = () => {
+		running.current?.abort();
+		interrupted.current = true;
+		setBusy(false);
+		setTool(null);
+		setItems((all) => [...all, { type: "notice", notice: STOPPED }]);
+	};
+
+	const ask = async (question: string) => {
+		const text = question.trim();
+		if (!text) return;
+		if (busy) interrupted.current = true;
+		const signal = start();
+		let answer = "";
+		let ended = false;
+		setBusy(true);
+		setItems((all) => addQuestion(all, text));
+		const onEvent = (event: AssistantEvent) => {
+			if (signal.aborted) return;
+			if (event.type === "conversation") {
+				interrupted.current = false;
+				if (openId.current !== event.id) {
+					setOpen(event.id);
+					setAddress(event.id, true);
+				}
+				if (stopAsked.current) interrupt();
+				return;
+			}
+			if (event.type === "text") answer += event.text;
+			if (event.type === "precision") answer += event.questions.map((asked) => ` ${asked.question}`).join("");
+			if (event.type === "end") ended = true;
+			setTool(event.type === "tool" ? event.name : null);
+			setItems((all) => addEvent(all, event));
+		};
+		try {
+			await send(text, onEvent, signal);
+			if (!signal.aborted && !ended) setItems((all) => [...all, { type: "notice", notice: CUT }]);
+		} catch (error) {
+			if (!signal.aborted) setItems((all) => [...all, { type: "notice", notice: failureNotice(error) }]);
+		} finally {
+			// After a stop or a change of conversation, the state belongs to someone else.
+			if (!signal.aborted) {
+				setBusy(false);
+				setTool(null);
+				setAnnouncement(answer.trim());
+			}
+			void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+		}
+	};
+
+	/**
+	 * A new conversation has no identifier until the server answers. Cutting before that
+	 * would lose it: the stop then waits for the identifier.
+	 */
+	const stop = () => {
+		if (!busy) return;
+		if (openId.current) interrupt();
+		else stopAsked.current = true;
+	};
+
+	const open = (id: string | null, { replace = false } = {}) => {
+		if (busy) interrupted.current = true;
+		void show(id);
+		if (id !== addressId) setAddress(id, replace);
+	};
+
+	return {
+		conversationId,
+		items,
+		busy,
+		tool,
+		loading,
+		failure,
+		announcement,
+		ask: (question: string) => void ask(question),
+		stop,
+		open,
+		reload: () => void show(openId.current),
+	};
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/hooks/useConversations.ts`
+
+```ts
+import { useState } from "react";
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
+import { errorMessage } from "../../../../shared/presentation/utils/errors";
+import { notify } from "../../../../shared/presentation/utils/notify";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+
+export const CONVERSATIONS_KEY = ["assistant", "conversations"];
+
+/** The user's conversations. A failure is shown apart from the discussion. */
+export function useConversations() {
+	const useCases = useUseCases(AssistantUseCasesContext, "useConversations");
+	const queryClient = useQueryClient();
 	const [search, setSearch] = useState("");
-	const conversations = useInfiniteQuery({
-		queryKey: [...LIST_KEY, search],
+	const query = useInfiniteQuery({
+		queryKey: [...CONVERSATIONS_KEY, search],
 		queryFn: ({ pageParam }) => useCases.list(search, pageParam),
 		initialPageParam: 1,
 		getNextPageParam: (last, all) => (last.hasMore ? all.length + 1 : undefined),
 		placeholderData: keepPreviousData,
 	});
-	const capabilities = useQuery({ queryKey: ["assistant", "capabilities"], queryFn: useCases.capabilities });
 
-	useEffect(() => () => running.current?.abort(), []);
-
-	const notify = (notice: Notice) => setItems((all) => [...all, { type: "notice", notice }]);
-
-	/** Leaves the open conversation: a late event of the previous answer is ignored. */
-	const start = () => {
-		running.current?.abort();
-		const controller = new AbortController();
-		running.current = controller;
-		return controller.signal;
-	};
-
-	const openElement = async (id: string, signal = running.current?.signal) => {
+	/** True when the change was saved. */
+	const save = async (change: () => Promise<unknown>, failure: string): Promise<boolean> => {
 		try {
-			const opened = await useCases.readElement(id);
-			if (!signal?.aborted) setElement(opened);
+			await change();
+			return true;
 		} catch (error) {
-			if (!signal?.aborted) notify(toNotice(error, "Élément non ouvert"));
-		}
-	};
-
-	const ask = async (question: string) => {
-		const signal = start();
-		let ended = false;
-		setBusy(true);
-		setItems((all) => [...all, { type: "message", role: "user", text: question }]);
-		try {
-			await useCases.ask(
-				question,
-				{ conversationId, elementId: element?.id ?? null },
-				(event) => {
-					if (signal.aborted) return;
-					if (event.type === "conversation") setConversationId(event.id);
-					if (event.type === "element") void openElement(event.element.id, signal);
-					if (event.type === "end") ended = true;
-					setTool(event.type === "tool" ? event.name : null);
-					setItems((all) => append(all, event));
-				},
-				signal,
-			);
-			if (!ended && !signal.aborted) notify(toNotice(null, ""));
-		} catch (error) {
-			if (!signal.aborted) notify(toNotice(error, "Question non envoyée"));
+			notify(`${failure} : ${errorMessage(error)}`, "error");
+			return false;
 		} finally {
-			// After a stop, another question may already be running.
-			if (running.current?.signal === signal) {
-				setBusy(false);
-				setTool(null);
-			}
-			void queryClient.invalidateQueries({ queryKey: LIST_KEY });
+			void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
 		}
 	};
-
-	const decide = async (id: string, confirmed: boolean) => {
-		try {
-			const decided = await (confirmed ? useCases.confirm(id) : useCases.cancel(id));
-			setItems((all) =>
-				all.map((item) => (item.type === "action" && item.action.id === id ? { type: "action", action: decided } : item)),
-			);
-			// Other pages may show what has just changed.
-			if (decided.status === "EXECUTEE") {
-				setElementRun((run) => run + 1);
-				await queryClient.invalidateQueries();
-			}
-		} catch (error) {
-			notify(toNotice(error, "Action non effectuée"));
-		}
-	};
-
-	const startNew = () => {
-		start();
-		setBusy(false);
-		setTool(null);
-		setConversationId(null);
-		setElement(null);
-		setItems([]);
-	};
-
-	const open = async (id: string) => {
-		const signal = start();
-		setBusy(false);
-		setTool(null);
-		try {
-			const conversation = await useCases.read(id);
-			if (signal.aborted) return;
-			setConversationId(id);
-			setElement(null);
-			setItems(conversation.items);
-		} catch (error) {
-			if (!signal.aborted) notify(toNotice(error, "Conversation non ouverte"));
-		}
-	};
-
-	const update = async (id: string, change: { title?: string; pinned?: boolean }) => {
-		try {
-			await useCases.update(id, change);
-			await queryClient.invalidateQueries({ queryKey: LIST_KEY });
-		} catch (error) {
-			notify(toNotice(error, "Conversation non modifiée"));
-		}
-	};
-
-	const remove = async (id: string) => {
-		try {
-			await useCases.remove(id);
-			if (id === conversationId) startNew();
-			await queryClient.invalidateQueries({ queryKey: LIST_KEY });
-		} catch (error) {
-			notify(toNotice(error, "Conversation non supprimée"));
-		}
-	};
-
-	/** What the open element may do; see `answer` for the checks. */
-	const elementHandlers = {
-		read: useCases.readData,
-		prepare: async (name: string, args: Record<string, unknown>) => {
-			if (!conversationId) throw new Error("Conversation introuvable.");
-			const action = await useCases.prepare(conversationId, name, args);
-			setItems((all) => [...all, { type: "action", action }]);
-		},
-		reply: async (text: string) => {
-			if (busy) throw new Error("L’assistant répond déjà. Attendez la fin.");
-			void ask(text);
-		},
-	};
-
-	const stop = () => running.current?.abort();
 
 	return {
-		element,
-		elementRun,
-		elementHandlers,
-		openElement: (id: string) => void openElement(id),
-		reloadElement: () => setElementRun((run) => run + 1),
-		closeElement: () => setElement(null),
-		conversationId, items, busy, tool, conversations, capabilities, ask, decide, startNew, open, update, remove, stop, setSearch,
+		query,
+		setSearch,
+		rename: (id: string, title: string) => save(() => useCases.update(id, { title }), "Conversation non renommée"),
+		pin: (id: string, pinned: boolean) => save(() => useCases.update(id, { pinned }), "Conversation non modifiée"),
+		remove: (id: string) => save(() => useCases.remove(id), "Conversation non supprimée"),
 	};
 }
 ```
@@ -4704,9 +4881,9 @@ export function useAssistant() {
 
 ```ts
 import { useState } from "react";
+import { isDesktop } from "../utils/isDesktop";
 
 const KEY = "assistant.conversations";
-const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
 
 /** The browser may refuse storage: the choice then lasts until the page is left. */
 function readHidden(): boolean {
@@ -4719,19 +4896,13 @@ function readHidden(): boolean {
 
 /**
  * Shows or hides the list of conversations. The choice made on a computer is remembered.
- * On a phone, and beside an open element, room is short: the list starts hidden.
+ * On a phone, room is short: the list starts hidden.
  */
-export function useListVisibility(elementOpen: boolean) {
-	const [open, setOpen] = useState(() => isDesktop() && !readHidden());
-	const [openBesideElement, setOpenBesideElement] = useState(false);
-	const visible = elementOpen ? openBesideElement : open;
+export function useListVisibility() {
+	const [visible, setVisible] = useState(() => isDesktop() && !readHidden());
 
 	const toggle = () => {
-		if (elementOpen) {
-			setOpenBesideElement(!visible);
-			return;
-		}
-		setOpen(!visible);
+		setVisible(!visible);
 		if (!isDesktop()) return;
 		try {
 			localStorage.setItem(KEY, visible ? "hidden" : "visible");
@@ -4742,7 +4913,7 @@ export function useListVisibility(elementOpen: boolean) {
 
 	/** After a choice in the list, a phone goes back to the conversation. */
 	const closeOnPhone = () => {
-		if (!isDesktop()) setOpen(false);
+		if (!isDesktop()) setVisible(false);
 	};
 
 	return { visible, toggle, closeOnPhone };
@@ -4756,7 +4927,7 @@ import { AlertTriangle, Info } from "lucide-react";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import type { Notice } from "../../domain";
 
-/** An error (red) or a limit such as a missing right (neutral): what happened, then what to do. */
+/** An error (red), or something normal such as a missing right (neutral): what happened, then what to do. */
 export function NoticeCard({ notice, onRetry }: { notice: Notice; onRetry?: () => void }) {
 	const isError = notice.kind === "error";
 	const Icon = isError ? AlertTriangle : Info;
@@ -4807,33 +4978,45 @@ export function CapabilityList({ title, capabilities }: { title: string; capabil
 }
 ```
 
-#### Nouveau : `src/features/assistant/presentation/utils/precisionAnswer.ts`
+#### Nouveau : `src/features/assistant/presentation/components/Welcome.tsx`
 
-```ts
-import type { Precision } from "../../domain";
+```tsx
+import type { Capability } from "../../domain";
+import { CapabilityList } from "./CapabilityList";
 
-/** Message sent for the user: the choice alone, or each question with its answer. */
-export const precisionAnswer = (questions: Precision[], chosen: Record<number, string>): string =>
-	questions.length === 1
-		? (chosen[0] ?? "")
-		: questions.map(({ question }, index) => `${question} ${chosen[index]}`).join("\n");
-```
+/** Examples are only offered for what the user is allowed to do. */
+const EXAMPLES: Record<string, string> = {
+	statistiques_attestations: "Combien d’attestations sont en attente ce mois-ci ?",
+	resumer_journal: "Résume le journal du mois dernier.",
+	rechercher_attestations: "Montre les attestations en attente de validation.",
+};
 
-#### Nouveau : `src/features/assistant/presentation/utils/precisionAnswer.test.ts`
-
-```ts
-import { expect, it } from "vitest";
-import { precisionAnswer } from "./precisionAnswer";
-
-const period = { question: "Sur quelle période ?", choices: ["Novembre 2026", "Décembre 2026"] };
-const content = { question: "Que voulez-vous voir ?", choices: ["Tout", "Par utilisateur"] };
-
-it("sends the choice alone, or each question with its answer", () => {
-	expect(precisionAnswer([period], { 0: "Novembre 2026" })).toBe("Novembre 2026");
-	expect(precisionAnswer([period, content], { 1: "Tout", 0: "Décembre 2026" })).toBe(
-		"Sur quelle période ? Décembre 2026\nQue voulez-vous voir ? Tout",
+/** Start of a conversation: examples to click, then what the assistant can do for this user. */
+export function Welcome({ capabilities, onAsk }: { capabilities: Capability[]; onAsk: (question: string) => void }) {
+	const reads = capabilities.filter(({ kind }) => kind === "read");
+	const actions = capabilities.filter(({ kind }) => kind === "action");
+	return (
+		<>
+			<h2 className="text-lg font-semibold text-cem-ink">{actions.length > 0 ? "Que voulez-vous savoir ou faire ?" : "Que voulez-vous savoir ?"}</h2>
+			{reads
+				.filter(({ name, missingRights }) => EXAMPLES[name] && missingRights.length === 0)
+				.map(({ name }) => (
+					<button
+						key={name}
+						type="button"
+						onClick={() => onAsk(EXAMPLES[name])}
+						className="block min-h-11 w-full rounded-lg border border-cem-line bg-white px-4 py-2 text-left text-sm text-cem-ink hover:border-cem-anthracite"
+					>
+						{EXAMPLES[name]}
+					</button>
+				))}
+			<div className={`grid gap-3 pt-2 ${reads.length > 0 && actions.length > 0 ? "md:grid-cols-2" : ""}`}>
+				{reads.length > 0 && <CapabilityList title="Consulter" capabilities={reads} />}
+				{actions.length > 0 && <CapabilityList title="Agir, après votre confirmation" capabilities={actions} />}
+			</div>
+		</>
 	);
-});
+}
 ```
 
 #### Nouveau : `src/features/assistant/presentation/components/PrecisionCard.tsx`
@@ -4887,10 +5070,99 @@ export function PrecisionCard({ questions, onAnswer }: { questions: Precision[];
 }
 ```
 
+#### Nouveau : `src/features/assistant/presentation/components/ChatItems.tsx`
+
+```tsx
+import type { ChatItem } from "../../domain";
+import { NoticeCard } from "./NoticeCard";
+import { PrecisionCard } from "./PrecisionCard";
+
+/** Questions, answers and notices, from top to bottom. */
+export function ChatItems({ items, busy, onAsk }: { items: ChatItem[]; busy: boolean; onAsk: (question: string) => void }) {
+	const lastQuestion = items.findLast((item) => item.type === "message" && item.role === "user");
+	return items.map((item, index) => {
+		/** Only the last item still waits for the user. */
+		const waiting = index === items.length - 1 && !busy;
+		if (item.type === "precision") {
+			return <PrecisionCard key={index} questions={item.questions} onAnswer={waiting ? onAsk : undefined} />;
+		}
+		if (item.type === "notice") {
+			const question = waiting && item.notice.retry && lastQuestion?.type === "message" ? lastQuestion.text : null;
+			return <NoticeCard key={index} notice={item.notice} onRetry={question ? () => onAsk(question) : undefined} />;
+		}
+		const fromUser = item.role === "user";
+		return (
+			<p
+				key={index}
+				className={`w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-lg px-3.5 py-2.5 text-sm ${fromUser ? "ml-auto bg-cem-anthracite text-white" : "bg-white text-cem-ink"}`}
+			>
+				<span className="sr-only">{fromUser ? "Vous : " : "Assistant : "}</span>
+				{item.text}
+			</p>
+		);
+	});
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/components/QuestionForm.tsx`
+
+```tsx
+import { useState, type KeyboardEvent, type RefObject } from "react";
+import { Send, Square } from "lucide-react";
+import { Button } from "../../../../shared/presentation/ui/Button";
+import { QUESTION_MAX_LENGTH } from "../../application/assistantUseCases";
+
+/** Enter sends, Shift+Enter starts a new line. What is typed during an answer is kept. */
+export function QuestionForm({ inputRef, busy, disabled, onAsk, onStop }: {
+	inputRef: RefObject<HTMLTextAreaElement | null>;
+	busy: boolean;
+	disabled: boolean;
+	onAsk: (question: string) => void;
+	onStop: () => void;
+}) {
+	const [question, setQuestion] = useState("");
+	const send = () => {
+		if (busy || disabled || !question.trim()) return;
+		setQuestion("");
+		onAsk(question);
+	};
+	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+		event.preventDefault();
+		send();
+	};
+	return (
+		<form className="border-t border-cem-line bg-white p-4" onSubmit={(event) => { event.preventDefault(); send(); }}>
+			<div className="mx-auto flex max-w-3xl items-end gap-2">
+				<textarea
+					ref={inputRef}
+					aria-label="Votre question"
+					rows={2}
+					maxLength={QUESTION_MAX_LENGTH}
+					disabled={disabled}
+					value={question}
+					onChange={(event) => setQuestion(event.target.value)}
+					onKeyDown={onKeyDown}
+					placeholder="Posez une question"
+					className="min-h-11 flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm"
+				/>
+				{busy ? (
+					// The second click of a double click on "Envoyer" must not stop the answer.
+					<Button key="stop" aria-label="Arrêter la réponse" onClick={(event) => { if (event.detail < 2) onStop(); }}><Square size={16} aria-hidden="true" /></Button>
+				) : (
+					<Button key="send" type="submit" variant="primary" aria-label="Envoyer" disabled={disabled || !question.trim()}><Send size={16} aria-hidden="true" /></Button>
+				)}
+			</div>
+			<p className="mx-auto mt-2 max-w-3xl text-xs text-cem-muted">L’assistant peut se tromper. Vérifiez avant de décider.</p>
+		</form>
+	);
+}
+```
+
 #### Nouveau : `src/features/assistant/presentation/components/ConversationList.tsx`
 
 ```tsx
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import { MoreHorizontal, Pencil, Pin, PinOff, SquarePen, Trash2 } from "lucide-react";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import { ConfirmDialog } from "../../../../shared/presentation/ui/ConfirmDialog";
@@ -4900,12 +5172,17 @@ import type { ConversationSummary } from "../../domain";
 const SEARCH_DELAY_MS = 300;
 const ACTION = "flex min-h-11 flex-1 flex-col items-center justify-center gap-1 rounded-lg text-xs text-cem-ink hover:bg-white";
 
+/** The buttons of a conversation are about to close: the focus goes back to the one that opened them. */
+const focusManageButton = ({ currentTarget }: SyntheticEvent) =>
+	currentTarget.closest("li")?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+
 const day = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 /** The user's own conversations: pinned ones first, then the most recent. They are kept until the user deletes them. */
 export function ConversationList({
 	conversations,
 	currentId,
+	loading,
 	hasMore,
 	onMore,
 	onSearch,
@@ -4917,6 +5194,7 @@ export function ConversationList({
 }: {
 	conversations: ConversationSummary[];
 	currentId: string | null;
+	loading: boolean;
 	hasMore: boolean;
 	onMore: () => void;
 	onSearch: (text: string) => void;
@@ -4930,24 +5208,31 @@ export function ConversationList({
 	const [managedId, setManagedId] = useState<string | null>(null);
 	const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
 	const [removing, setRemoving] = useState<ConversationSummary | null>(null);
+	/** Conversation whose button takes the focus back when the renaming form closes. */
+	const [focusedId, setFocusedId] = useState<string | null>(null);
+	const newButton = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		const timer = window.setTimeout(() => onSearch(search.trim()), SEARCH_DELAY_MS);
 		return () => window.clearTimeout(timer);
 	}, [search, onSearch]);
 
+	const closeRenaming = () => {
+		setFocusedId(renaming?.id ?? null);
+		setRenaming(null);
+	};
 	const saveTitle = () => {
 		if (!renaming?.title.trim()) return;
 		onRename(renaming.id, renaming.title);
-		setRenaming(null);
+		closeRenaming();
 	};
 	const onTitleKey = (event: KeyboardEvent) => {
-		if (event.key === "Escape") setRenaming(null);
+		if (event.key === "Escape") closeRenaming();
 	};
 
 	return (
 		<nav aria-label="Mes conversations" className="flex min-h-0 flex-1 flex-col gap-2">
-			<Button onClick={onNew}><SquarePen size={16} aria-hidden="true" />Nouvelle conversation</Button>
+			<div ref={newButton}><Button className="w-full" onClick={onNew}><SquarePen size={16} aria-hidden="true" />Nouvelle conversation</Button></div>
 			<input type="search" aria-label="Chercher une conversation" placeholder="Chercher" maxLength={TITLE_MAX_LENGTH} value={search} onChange={(event) => setSearch(event.target.value)} className="field" />
 			<ul className="min-h-0 flex-1 space-y-1 overflow-y-auto">
 				{conversations.map((conversation) => {
@@ -4959,7 +5244,7 @@ export function ConversationList({
 								<form onSubmit={(event) => { event.preventDefault(); saveTitle(); }} className="space-y-2">
 									<input autoFocus aria-label="Nouveau nom de la conversation" maxLength={TITLE_MAX_LENGTH} value={renaming.title} onFocus={(event) => event.target.select()} onChange={(event) => setRenaming({ id, title: event.target.value })} onKeyDown={onTitleKey} className="field" />
 									<div className="flex justify-end gap-2">
-										<Button onClick={() => setRenaming(null)}>Annuler</Button>
+										<Button onClick={closeRenaming}>Annuler</Button>
 										<Button type="submit" variant="primary" disabled={!renaming.title.trim()}>Enregistrer</Button>
 									</div>
 								</form>
@@ -4985,6 +5270,7 @@ export function ConversationList({
 									type="button"
 									aria-label={`Gérer la conversation « ${title} »`}
 									aria-expanded={managed}
+									autoFocus={id === focusedId}
 									onClick={() => setManagedId(managed ? null : id)}
 									className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-cem-muted hover:text-cem-ink"
 								>
@@ -4992,30 +5278,36 @@ export function ConversationList({
 								</button>
 							</div>
 							{managed && (
-								<div className="flex gap-1 px-1 pb-1">
+								<div className="flex gap-1 px-1 pb-1" onKeyDown={(event) => { if (event.key === "Escape") { focusManageButton(event); setManagedId(null); } }}>
 									<button type="button" className={ACTION} onClick={() => { setManagedId(null); setRenaming({ id, title }); }}><Pencil size={16} aria-hidden="true" />Renommer</button>
-									<button type="button" className={ACTION} onClick={() => { setManagedId(null); onPin(id, !pinned); }}>
+									<button type="button" className={ACTION} onClick={(event) => { focusManageButton(event); setManagedId(null); onPin(id, !pinned); }}>
 										{pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
 										{pinned ? "Désépingler" : "Épingler"}
 									</button>
-									<button type="button" className={`${ACTION} text-cem-red-dark`} onClick={() => { setManagedId(null); setRemoving(conversation); }}><Trash2 size={16} aria-hidden="true" />Supprimer</button>
+									<button type="button" className={`${ACTION} text-cem-red-dark`} onClick={(event) => { focusManageButton(event); setManagedId(null); setRemoving(conversation); }}><Trash2 size={16} aria-hidden="true" />Supprimer</button>
 								</div>
 							)}
 						</li>
 					);
 				})}
-				{conversations.length === 0 && search.trim() && <li className="px-3 py-2 text-sm text-cem-muted">Aucune conversation trouvée.</li>}
+				{conversations.length === 0 && (
+					<li className="px-3 py-2 text-sm text-cem-muted">
+						{loading ? "Chargement…" : search.trim() ? "Aucune conversation trouvée." : "Aucune conversation pour l’instant."}
+					</li>
+				)}
 				{hasMore && <li><Button className="w-full" onClick={onMore}>Afficher les plus anciennes</Button></li>}
 			</ul>
 			<ConfirmDialog
 				open={removing !== null}
 				title="Supprimer la conversation"
 				subtitle={removing?.title}
-				message="Les questions, les réponses et les éléments seront effacés pour toujours. Les actions déjà faites restent dans l’application et dans le journal."
+				message="Les questions et les réponses seront effacées pour toujours."
 				onCancel={() => setRemoving(null)}
 				onConfirm={() => {
 					if (removing) onRemove(removing.id);
 					setRemoving(null);
+					// The button that opened the dialog is about to disappear.
+					window.setTimeout(() => newButton.current?.querySelector("button")?.focus());
 				}}
 			/>
 		</nav>
@@ -5026,168 +5318,145 @@ export function ConversationList({
 #### Nouveau : `src/features/assistant/presentation/pages/AssistantPage.tsx`
 
 ```tsx
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { LayoutTemplate, PanelLeftClose, PanelLeftOpen, Send, Square, SquarePen } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { isNotFoundError } from "../../../../shared/domain/errors";
 import { Button } from "../../../../shared/presentation/ui/Button";
-import { ErrorBlock } from "../../../../shared/presentation/ui/Feedback";
+import { ErrorBlock, LoadingBlock } from "../../../../shared/presentation/ui/Feedback";
 import { PageHeader } from "../../../../shared/presentation/ui/PageHeader";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import { errorMessage } from "../../../../shared/presentation/utils/errors";
-import { QUESTION_MAX_LENGTH } from "../../application/assistantUseCases";
-import { ActionCard } from "../components/ActionCard";
-import { CapabilityList } from "../components/CapabilityList";
+import type { Capability } from "../../domain";
+import { ChatItems } from "../components/ChatItems";
 import { ConversationList } from "../components/ConversationList";
-import { ElementPanel } from "../components/ElementPanel";
 import { NoticeCard } from "../components/NoticeCard";
-import { PrecisionCard } from "../components/PrecisionCard";
-import { useAssistant } from "../hooks/useAssistant";
+import { QuestionForm } from "../components/QuestionForm";
+import { Welcome } from "../components/Welcome";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+import { useChat } from "../hooks/useChat";
+import { useConversations } from "../hooks/useConversations";
 import { useListVisibility } from "../hooks/useListVisibility";
+import { isDesktop } from "../utils/isDesktop";
 
-/** Examples are only offered for what the user is allowed to do. */
-const EXAMPLES: Record<string, string> = {
-	statistiques_attestations: "Combien d’attestations sont en attente ce mois-ci ?",
-	resumer_journal: "Résume le journal du mois dernier.",
-	rechercher_attestations: "Montre les attestations en attente de validation.",
-};
+/** Closer than this to the bottom, the view follows the answer; higher up, the user is reading. */
+const FOLLOW_DISTANCE_PX = 60;
 
-/** Conversation with the assistant, the user's past conversations and what they may ask. */
+/** The server only has the assistant's routes when it is switched on. */
 export function AssistantPage() {
-	const { conversationId, items, busy, tool, conversations, capabilities, ask, decide, startNew, open, update, remove, stop, setSearch, element, elementRun, elementHandlers, openElement, reloadElement, closeElement } = useAssistant();
-	const [question, setQuestion] = useState("");
-	const list = useListVisibility(element !== null);
-	const end = useRef<HTMLDivElement>(null);
+	const useCases = useUseCases(AssistantUseCasesContext, "AssistantPage");
+	const { data = [], error, isPending, refetch } = useQuery({
+		queryKey: ["assistant", "capabilities"],
+		queryFn: useCases.capabilities,
+		retry: (count, failure) => count < 1 && !isNotFoundError(failure),
+	});
+	if (isPending) return <><PageHeader title="Assistant" /><LoadingBlock /></>;
+	if (isNotFoundError(error)) {
+		return (
+			<>
+				<PageHeader title="Assistant" />
+				<NoticeCard notice={{ kind: "info", title: "L’assistant n’est pas activé", message: "Demandez à un administrateur de l’activer sur le serveur. Les autres pages fonctionnent normalement.", retry: false }} />
+			</>
+		);
+	}
+	return <AssistantWorkspace capabilities={data} error={error} onRetry={() => void refetch()} />;
+}
+
+/** The conversation, beside the user's past conversations. */
+function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Capability[]; error: Error | null; onRetry: () => void }) {
+	const chat = useChat();
+	const { query, setSearch, rename, pin, remove } = useConversations();
+	const list = useListVisibility();
+	const scroller = useRef<HTMLDivElement>(null);
+	const input = useRef<HTMLTextAreaElement>(null);
+	/** Height of the messages before the last change: tells whether the user was at the bottom. */
+	const height = useRef(0);
+	/** A new question is always shown, wherever the user was reading. */
+	const asked = useRef(false);
 	useEffect(() => {
-		if (items.length > 0) end.current?.scrollIntoView({ block: "end" });
-	}, [items, tool]);
+		const view = scroller.current;
+		if (!view) return;
+		const atBottom = height.current - view.scrollTop - view.clientHeight < FOLLOW_DISTANCE_PX;
+		if (chat.items.length === 0) view.scrollTop = 0;
+		else if (atBottom || asked.current) view.scrollTop = view.scrollHeight;
+		asked.current = false;
+		height.current = view.scrollHeight;
+	}, [chat.items, chat.tool, chat.busy]);
 
-	const known = capabilities.data ?? [];
-	const toolTitle = known.find(({ name }) => name === tool)?.title;
-	const lastQuestion = items.findLast((item) => item.type === "message" && item.role === "user");
-
-	/** On a phone the element covers the conversation, where the card and the answer appear. */
-	const closeOnPhone = () => {
-		if (!window.matchMedia("(min-width: 1024px)").matches) closeElement();
+	const toolTitle = capabilities.find(({ name }) => name === chat.tool)?.title;
+	/** On a phone, taking the focus would open the keyboard over the answer. */
+	const focusInput = () => {
+		if (isDesktop()) input.current?.focus();
 	};
-	const send = (text: string) => {
-		if (busy || !text.trim()) return;
-		setQuestion("");
-		void ask(text);
+	const ask = (question: string) => {
+		asked.current = true;
+		chat.ask(question);
+		focusInput();
 	};
-	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-		event.preventDefault();
-		send(question);
+	const open = (id: string | null) => {
+		list.closeOnPhone();
+		chat.open(id);
+		if (!id) focusInput();
+	};
+	const removeConversation = async (id: string) => {
+		if ((await remove(id)) && id === chat.conversationId) chat.open(null, { replace: true });
 	};
 
 	return (
 		<div className="flex h-[calc(100dvh-6.5rem)] flex-col md:h-[calc(100dvh-7.5rem)]">
-			<PageHeader title="Assistant" />
-			<div className="mb-3 flex flex-wrap gap-2">
-				<Button aria-expanded={list.visible} aria-controls="assistant-conversations" onClick={list.toggle}>
-					{list.visible ? <PanelLeftClose size={16} aria-hidden="true" /> : <PanelLeftOpen size={16} aria-hidden="true" />}
-					{list.visible ? "Masquer les conversations" : "Afficher les conversations"}
-				</Button>
-				{!list.visible && <Button onClick={startNew}><SquarePen size={16} aria-hidden="true" />Nouvelle conversation</Button>}
-			</div>
+			<PageHeader
+				title="Assistant"
+				leading={
+					<>
+						<Button aria-expanded={list.visible} aria-controls="assistant-conversations" onClick={list.toggle}>
+							{list.visible ? <PanelLeftClose size={16} aria-hidden="true" /> : <PanelLeftOpen size={16} aria-hidden="true" />}
+							{list.visible ? "Masquer les conversations" : "Afficher les conversations"}
+						</Button>
+						{!list.visible && <Button onClick={() => open(null)}><SquarePen size={16} aria-hidden="true" />Nouvelle conversation</Button>}
+					</>
+				}
+			/>
 			<div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
 				<aside id="assistant-conversations" className={`min-h-0 shrink-0 flex-col rounded-lg border border-cem-line bg-white p-3 lg:w-72 ${list.visible ? "flex max-h-[60%] lg:max-h-none" : "hidden"}`}>
-					{conversations.error && <ErrorBlock message={errorMessage(conversations.error)} onRetry={() => void conversations.refetch()} />}
+					{query.error && <ErrorBlock message={errorMessage(query.error)} onRetry={() => void query.refetch()} />}
 					<ConversationList
-						conversations={conversations.data?.pages.flatMap((page) => page.conversations) ?? []}
-						currentId={conversationId}
-						hasMore={conversations.hasNextPage}
-						onMore={() => void conversations.fetchNextPage()}
+						conversations={query.data?.pages.flatMap((page) => page.conversations) ?? []}
+						currentId={chat.conversationId}
+						loading={query.isPending}
+						hasMore={query.hasNextPage}
+						onMore={() => void query.fetchNextPage()}
 						onSearch={setSearch}
-						onRename={(id, title) => void update(id, { title })}
-						onPin={(id, pinned) => void update(id, { pinned })}
-						onNew={() => { list.closeOnPhone(); startNew(); }}
-						onOpen={(id) => { list.closeOnPhone(); void open(id); }}
-						onRemove={(id) => void remove(id)}
+						onRename={(id, title) => void rename(id, title)}
+						onPin={(id, pinned) => void pin(id, pinned)}
+						onNew={() => open(null)}
+						onOpen={open}
+						onRemove={(id) => void removeConversation(id)}
 					/>
 				</aside>
-				<section aria-label="Conversation" className={`flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-cem-line bg-cem-surface ${element ? "lg:max-w-[42%]" : ""}`}>
-					<div className="flex-1 overflow-y-auto p-4 md:p-6">
-						<div className="mx-auto max-w-3xl space-y-3" aria-live="polite">
-							{items.length === 0 && (
+				<section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-cem-line bg-cem-surface">
+					<div
+						ref={scroller}
+						tabIndex={0}
+						role="region"
+						aria-label="Messages"
+						className="relative flex-1 overflow-y-auto p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cem-red/30 md:p-6"
+					>
+						<div className="mx-auto max-w-3xl space-y-3">
+							{chat.failure && <ErrorBlock message={chat.failure.message} onRetry={chat.failure.retry ? chat.reload : undefined} />}
+							{chat.loading && <LoadingBlock />}
+							{!chat.failure && !chat.loading && chat.items.length === 0 && (
 								<>
-									<h2 className="text-lg font-semibold text-cem-ink">Que voulez-vous savoir ou faire ?</h2>
-									{known.filter(({ name, missingRights }) => EXAMPLES[name] && missingRights.length === 0).map(({ name }) => (
-										<button key={name} type="button" onClick={() => send(EXAMPLES[name])} className="block min-h-11 w-full rounded-lg border border-cem-line bg-white px-4 py-2 text-left text-sm text-cem-ink hover:border-cem-anthracite">
-											{EXAMPLES[name]}
-										</button>
-									))}
-									{capabilities.error && <ErrorBlock message={errorMessage(capabilities.error)} onRetry={() => void capabilities.refetch()} />}
-									{known.length > 0 && (
-										<div className="grid gap-3 pt-2 md:grid-cols-2">
-											<CapabilityList title="Consulter" capabilities={known.filter(({ kind }) => kind === "read")} />
-											<CapabilityList title="Agir, après votre confirmation" capabilities={known.filter(({ kind }) => kind === "action")} />
-										</div>
-									)}
+									{error && <ErrorBlock message={errorMessage(error)} onRetry={onRetry} />}
+									<Welcome capabilities={capabilities} onAsk={ask} />
 								</>
 							)}
-							{items.map((item, index) => {
-								if (item.type === "action") return <ActionCard key={item.action.id} action={item.action} onDecide={decide} />;
-								if (item.type === "element") {
-									return (
-										<button key={item.element.id} type="button" onClick={() => openElement(item.element.id)} aria-pressed={item.element.id === element?.id} className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-cem-line bg-white px-4 py-3 text-left text-sm hover:border-cem-anthracite aria-pressed:border-cem-red">
-											<LayoutTemplate size={18} aria-hidden="true" className="shrink-0 text-cem-red" />
-											<span className="min-w-0"><span className="block truncate font-semibold text-cem-ink">{item.element.title}</span><span className="block text-xs text-cem-muted">Élément interactif</span></span>
-										</button>
-									);
-								}
-								if (item.type === "precision") {
-									// Only the last questions wait for an answer.
-									const waiting = index === items.length - 1 && !busy;
-									return <PrecisionCard key={index} questions={item.questions} onAnswer={waiting ? send : undefined} />;
-								}
-								if (item.type === "notice") {
-									const canRetry = item.notice.retry && index === items.length - 1 && !busy && lastQuestion?.type === "message";
-									return <NoticeCard key={index} notice={item.notice} onRetry={canRetry ? () => send(lastQuestion.text) : undefined} />;
-								}
-								return (
-									<p key={index} className={`w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-lg px-3.5 py-2.5 text-sm ${item.role === "user" ? "ml-auto bg-cem-anthracite text-white" : "bg-white text-cem-ink"}`}>
-										{item.text}
-									</p>
-								);
-							})}
-							{busy && <p role="status" className="text-sm text-cem-muted">{toolTitle ? `${toolTitle}…` : "L’assistant prépare sa réponse…"}</p>}
-							<div ref={end} />
+							<ChatItems items={chat.items} busy={chat.busy} onAsk={ask} />
+							{chat.busy && <p role="status" className="text-sm text-cem-muted">{toolTitle ? `${toolTitle}…` : "L’assistant prépare sa réponse…"}</p>}
+							<p aria-live="polite" className="sr-only">{chat.announcement}</p>
 						</div>
 					</div>
-					<form className="border-t border-cem-line bg-white p-4" onSubmit={(event) => { event.preventDefault(); send(question); }}>
-						<div className="mx-auto flex max-w-3xl items-end gap-2">
-							<textarea
-								aria-label="Votre question"
-								rows={2}
-								maxLength={QUESTION_MAX_LENGTH}
-								value={question}
-								onChange={(event) => setQuestion(event.target.value)}
-								onKeyDown={onKeyDown}
-								placeholder="Posez une question ou demandez une action"
-								className="min-h-11 flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm"
-							/>
-							{busy ? (
-								<Button aria-label="Arrêter" onClick={stop}><Square size={16} /></Button>
-							) : (
-								<Button type="submit" variant="primary" aria-label="Envoyer" disabled={!question.trim()}><Send size={16} /></Button>
-							)}
-						</div>
-						<p className="mx-auto mt-2 max-w-3xl text-xs text-cem-muted">L’assistant peut se tromper. Vérifiez avant de décider.</p>
-					</form>
+					<QuestionForm inputRef={input} busy={chat.busy} disabled={chat.loading || chat.failure !== null} onAsk={ask} onStop={chat.stop} />
 				</section>
-				{element && (
-					<ElementPanel
-						key={`${element.id}-${elementRun}`}
-						element={element}
-						handlers={{
-							...elementHandlers,
-							prepare: (name, args) => elementHandlers.prepare(name, args).then(closeOnPhone),
-							reply: (text) => elementHandlers.reply(text).then(closeOnPhone),
-						}}
-						onReload={reloadElement}
-						onClose={closeElement}
-						onFix={(error) => send(`L’élément ouvert ne fonctionne pas : ${error}. Corrige-le.`)}
-					/>
-				)}
 			</div>
 		</div>
 	);
@@ -5218,16 +5487,16 @@ export function composeAssistant(): AssistantUseCases {
 #### Modifié : `src/app/container.ts`
 
 ```diff
-@@ -14,2 +14,4 @@
+@@ -14,2 +14,4 @@ import { composeAccessControl } from "./composition/accessControl";
  import { composeAgents } from "./composition/agents";
 +import type { AssistantUseCases } from "../features/assistant/application/assistantUseCases";
 +import { composeAssistant } from "./composition/assistant";
  import { composeAuth } from "./composition/auth";
-@@ -38,2 +40,3 @@
+@@ -38,2 +40,3 @@ export interface Container {
  	statistics: StatisticsUseCases;
 +	assistant: AssistantUseCases;
  	accessControl: AccessControlUseCases;
-@@ -80,2 +83,3 @@
+@@ -80,2 +83,3 @@ export function createContainer(): Container {
  		statistics: composeStatistics(),
 +		assistant: composeAssistant(),
  		accessControl: composeAccessControl(),
@@ -5236,16 +5505,16 @@ export function composeAssistant(): AssistantUseCases {
 #### Modifié : `src/app/providers.tsx`
 
 ```diff
-@@ -14,2 +14,3 @@
- import { StatisticsUseCasesContext } from "../features/statistics/presentation/context/statisticsUseCasesContext";
+@@ -13,2 +13,3 @@ import { AccessControlUseCasesContext } from "../features/access-control/present
+ import { JournalUseCasesContext } from "../features/journal/presentation/context/journalUseCasesContext";
 +import { AssistantUseCasesContext } from "../features/assistant/presentation/context/assistantUseCasesContext";
- import { UseCasesProvider } from "../shared/presentation/useCases/UseCasesProvider";
-@@ -57,3 +58,5 @@
+ import { StatisticsUseCasesContext } from "../features/statistics/presentation/context/statisticsUseCasesContext";
+@@ -57,3 +58,5 @@ export function AppProviders({ container, children }: { container: Container; ch
  													<UseCasesProvider context={StatisticsUseCasesContext} value={container.statistics}>
 -												{children}
-+												<UseCasesProvider context={AssistantUseCasesContext} value={container.assistant}>
-+{children}
-+</UseCasesProvider>
++														<UseCasesProvider context={AssistantUseCasesContext} value={container.assistant}>
++															{children}
++														</UseCasesProvider>
  											</UseCasesProvider>
 ```
 
