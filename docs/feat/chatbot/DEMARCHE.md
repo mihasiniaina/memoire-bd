@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : proposition. Aucun code n'est dans `src/`.
+Statut : étape 0 faite, décisions prises. Étape 1 proposée, à valider. Aucun code n'est dans `src/`.
 
 ## 1. Vue d'ensemble
 
@@ -45,19 +45,19 @@ Toute erreur trouvée en chemin, sans rapport avec l'assistant, va dans `docs/er
 | Des index existent en SQL mais pas dans le schéma Prisma (erreur E7) | Utiliser `prisma migrate deploy`, jamais `migrate dev`, qui voudrait les supprimer |
 | Le conteneur atteint le serveur de Gemini | Pas de blocage réseau prévu à l'étape 8 |
 
-## 3. Ce que je vous demande dès maintenant
+## 3. Décisions prises avant l'étape 1
 
-Certaines décisions des étapes suivantes modifient l'étape 1. Les demander plus tard obligerait à refaire la migration ou les droits.
+Certaines décisions des étapes suivantes modifient l'étape 1. Elles ont donc été prises d'avance, le 25/12/2026.
 
-| # | Question | Sert à l'étape | Pourquoi maintenant | Ma recommandation |
-|---|---|---|---|---|
-| D1 | Une action exige-t-elle toujours une confirmation ? | 6 | La table `actions` est créée à l'étape 1 | Oui |
-| D2 | Les sept actions proposées conviennent-elles ? | 6 | Fixe les droits à prévoir et les comptes d'essai | Oui |
-| D3 | Quels rôles reçoivent `assistant.utiliser`, en plus d'ADMIN ? | 5 et 8 | La migration de l'étape 1 donne le droit | ADMIN seul au début ; les autres depuis « Utilisateurs et droits » |
-| D4 | La base de développement contient-elle des personnes réelles ? | 8 | Si oui, il faut une base factice, à préparer avant la migration | Si oui : base séparée, remplie par `scripts/seed` |
-| D5 | Comment installer `@google/genai` ? | 1 et 4 | Risque sur `node_modules` partagé | Ajouter les nouveaux paquets sans rien retirer (étape 1, point 1) |
-| D6 | Puis-je redémarrer l'API du conteneur pour les démonstrations ? | 3 à 8 | Coupe l'application quelques secondes | Oui |
-| D7 | Un commit par étape validée ? Avec envoi sur GitHub ? | toutes | Les documents du plan ne sont pas encore commités | Commit oui, envoi seulement quand vous le demandez |
+| # | Question | Décision | Sert à l'étape |
+|---|---|---|---|
+| D1 | Une action exige-t-elle une confirmation ? | Oui, toujours | 6 |
+| D2 | Quelles actions ? | Les sept proposées | 6 |
+| D3 | Qui reçoit `assistant.utiliser` ? | Le rôle ADMIN, seul rôle existant. Les autres personnes depuis « Utilisateurs et droits » | 1, 5 et 8 |
+| D4 | La base de développement contient-elle des personnes réelles ? | Non, données factices : elle sert à toutes les étapes | 8 |
+| D5 | Comment installer `@google/genai` ? | Ajouter les paquets manquants, sans toucher aux autres | 1 et 4 |
+| D6 | Redémarrer l'API du conteneur ? | Oui, quand il faut, en le signalant | 1 à 8 |
+| D7 | Commits ? | Un commit local par étape validée. Envoi sur GitHub seulement sur demande | toutes |
 
 À préparer de votre côté, sans urgence :
 
@@ -212,7 +212,7 @@ Sauvegarde : `memoire/sauvegardes/avant-assistant-2026-12-25.dump`, relue avec `
 
 **But.** Mesurer la qualité des réponses, puis ouvrir.
 
-**Prérequis :** la clé, et une base sans personne réelle (D4).
+**Prérequis :** la clé, et une base toujours factice (D4).
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
@@ -233,4 +233,4 @@ Sauvegarde : `memoire/sauvegardes/avant-assistant-2026-12-25.dump`, relue avec `
 | Gemini refuse un schéma d'outil | 8 | Simplifier ce schéma : un seul fichier par outil à toucher |
 | Quota gratuit trop faible | 8 | Autre modèle gratuit (`ASSISTANT_MODELE`), ou offre payante |
 | Une action ne se comporte pas comme sa page | 6 | L'action est retirée de la liste, les autres restent |
-| Données réelles envoyées à Google | 0 | Pas d'étape 8 sans base factice |
+| Données réelles envoyées à Google | 0 : base factice confirmée | Ne jamais y saisir de vraies personnes tant que l'offre gratuite est utilisée |

@@ -19,7 +19,7 @@ Le modèle n'a jamais accès à la base de données. Il ne peut pas dépasser le
 
 ## 2. Choix
 
-Décidés : le modèle (1), l'emplacement (4), la conservation des conversations (5) et la création d'éléments interactifs (6). Restent à valider : 2 et 3.
+Les six choix sont décidés. Les choix 2 et 3 l'ont été le 25/12/2026, avec les options recommandées.
 
 ### Choix 1 : le modèle de langage (décidé : Gemini, offre gratuite)
 
@@ -40,7 +40,7 @@ Le modèle se change par `ASSISTANT_MODELE`, sans toucher au code. Le fournisseu
 
 L'historique n'est pas confié à Google (`store: false`) : il reste dans notre base.
 
-### Choix 2 : comment l'assistant agit
+### Choix 2 : comment l'assistant agit (décidé : A, toujours confirmer)
 
 | Option | Principe | Avis |
 |---|---|---|
@@ -48,7 +48,7 @@ L'historique n'est pas confié à Google (`store: false`) : il reste dans notre 
 | B. Exécution directe | Le modèle écrit dès qu'on le lui demande | À écarter : une phrase mal comprise valide la mauvaise attestation |
 | C. Lecture seule | Aucun outil d'action | Plus simple, mais ne répond pas à l'objectif |
 
-### Choix 3 : actions de la première version
+### Choix 3 : actions de la première version (décidé : A, les sept actions)
 
 | Option | Contenu |
 |---|---|
@@ -516,8 +516,7 @@ Le code de CODE.md a été monté dans un prototype hors du dépôt, avec les mo
 
 ## 7. Questions ouvertes
 
-1. **Données.** La base de développement contient-elle des personnes réelles ? Si oui, il faut une base factice avant l'étape 8. Pour un usage réel, il faudra l'offre payante ou un modèle local, et l'accord du responsable de la CEM. Je n'ai pas pu lire la loi malgache 2014-038 sur les données personnelles.
-2. **Rôles.** Quels rôles, en plus d'ADMIN, reçoivent `assistant.utiliser` ?
+1. **Usage réel.** La base de développement est factice, ce qui suffit pour les essais. Avant d'utiliser de vraies données, il faudra l'offre payante ou un modèle local, et l'accord du responsable de la CEM. Je n'ai pas pu lire la loi malgache 2014-038 sur les données personnelles.
 
 ## Sources
 
