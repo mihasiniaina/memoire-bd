@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0, 1 et 2 validées. Étape 3 validée et commitée (`daab4ef`). Étape 4 proposée, à valider.
+Statut : étapes 0, 1 et 2 validées. Étape 4 codée et contrôlée, à valider par vous.
 
 ## 1. Vue d'ensemble
 
@@ -281,6 +281,28 @@ Les réponses du faux Gemini sont écrites d'avance : elles prouvent le mécanis
 **Risque principal :** l'écart entre le faux Gemini et le vrai. On ne le lève qu'à l'étape 8.
 
 **Terminé quand** les six scénarios passent par l'API, que les 317 tests existants et les nouveaux passent, et que l'application est inchangée avec `ASSISTANT_ACTIF=false`.
+
+**Résultat, le 25/12/2026.** 34 tests nouveaux. Backend complet : 351 réussis sur 351, compilation sans erreur, aucun avertissement de lint dans les fichiers de l'assistant.
+
+Avec `ASSISTANT_ACTIF=false`, `/assistant` répond 404 et les autres pages comme avant. Avec le faux Gemini, joué par l'API :
+
+| Scénario | Résultat |
+|---|---|
+| Demande vague sur le journal | Deux questions posées, puis la réponse après « Décembre 2026 » |
+| Journal de décembre 2026 | 457 actions, dont Administrateur 436, Diary 11, SYSTEME 10 : comme la page |
+| Statistiques d'octobre à décembre 2026 | 173 demandes, comme la page |
+| Capitale du Japon | « Hors de mon champ d'action », avec ce qu'il sait faire |
+| Ajouter une ville | « Fonction non disponible », rien n'est fait |
+| Huit pannes : minute, jour, service, clé, coupée, illisible, boucle, deux envois simultanés | Le message français de chaque cas |
+| Page fermée pendant la réponse | L'appel au modèle s'arrête, le texte déjà reçu est gardé |
+| Même question après une panne | Une seule question en base |
+| Renommer, épingler, chercher, supprimer, y compris pendant une réponse | Conforme |
+
+La réponse arrive mot à mot. Les logs ne contiennent aucune question. Le journal des actions compte toujours 457 actions : discuter avec l'assistant n'y écrit rien. Les conversations d'essai sont supprimées ; l'API est remise en marche avec l'assistant éteint.
+
+Deux corrections de plus, trouvées pendant l'étape : une page fermée pendant l'enregistrement de la question n'arrêtait pas le modèle, et le message hors champ doublait la ponctuation.
+
+**Reste non vérifié :** le vrai Gemini (étape 8). Les demandes simultanées sont contrôlées dans un seul processus d'API, comme aujourd'hui ; avec plusieurs, il faudrait un verrou en base.
 
 ### Étape 5 : page Assistant
 

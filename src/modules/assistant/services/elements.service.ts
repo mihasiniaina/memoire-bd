@@ -1,0 +1,52 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { HTML_MAX } from '../domain/element.js';
+import type { ElementDto, ElementResumeDto } from '../dtos/assistant.dto.js';
+import { ExecuteurOutilsService } from './executeur-outils.service.js';
+
+const RESUME = { id: true, titre: true, creeLe: true } as const;
+
+/** Éléments interactifs d'une conversation, et lectures qu'ils demandent. */
+@Injectable()
+export class ElementsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly executeur: ExecuteurOutilsService,
+  ) {}
+
+  /** Enregistre l'élément tel quel : c'est l'isolement du navigateur qui protège, pas un filtre. */
+  async creer(conversationId: string, bruts: unknown): Promise<ElementResumeDto> {
+    const { titre, html } = (bruts ?? {}) as { titre?: unknown; html?: unknown };
+    if (typeof titre !== 'string' || !titre.trim() || typeof html !== 'string' || !html.trim()) {
+      throw new BadRequestException('Le titre et le HTML sont obligatoires.');
+    }
+    if (html.length > HTML_MAX) throw new BadRequestException(`HTML trop long : ${HTML_MAX} caractères au plus.`);
+    return this.prisma.elementAssistant.create({
+      data: { conversationId, titre: titre.trim().slice(0, 120), html },
+      select: RESUME,
+    });
+  }
+
+  lister(conversationId: string): Promise<ElementResumeDto[]> {
+    return this.prisma.elementAssistant.findMany({
+      where: { conversationId }, select: RESUME, orderBy: { creeLe: 'asc' },
+    });
+  }
+
+  async lire(id: string, utilisateur: UtilisateurAuthentifie, conversationId?: string): Promise<ElementDto> {
+    const element = await this.prisma.elementAssistant.findFirst({
+      where: { id, conversationId, conversation: { utilisateurId: utilisateur.id } },
+      select: { ...RESUME, html: true },
+    });
+    if (!element) throw new NotFoundException('Élément introuvable.');
+    return element;
+  }
+
+  /** Lecture demandée par un élément : mêmes outils, mêmes droits, liste non coupée. */
+  async donnees(nom: string, bruts: unknown, utilisateur: UtilisateurAuthentifie): Promise<unknown> {
+    const outil = this.executeur.trouver(nom, utilisateur);
+    if (outil.genre !== 'consultation') throw new BadRequestException('Cette fonction ne lit pas de données.');
+    return outil.executer(await this.executeur.valider(outil, bruts, utilisateur), { utilisateur, complet: true });
+  }
+}

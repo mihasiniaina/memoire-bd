@@ -1,0 +1,346 @@
+import { PGlite } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import { IsString } from 'class-validator';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { PrismaClient } from '../../../generated/prisma/client.js';
+import type { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { JournalService } from '../../journal/journal.service.js';
+import { CODES_PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+import { action, schema, texte as champTexte } from '../domain/outil.js';
+import { ErreurAssistant } from '../domain/erreurs.js';
+import { ModeleLangage, type DemandeModele, type ReponseModele } from '../modele/modele.port.js';
+import { OutilsConsultation } from '../outils/consultation.outils.js';
+import { ActionsService } from './actions.service.js';
+import { ConversationService, type Evenement } from './conversation.service.js';
+import { ElementsService } from './elements.service.js';
+import { ExecuteurOutilsService } from './executeur-outils.service.js';
+
+const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
+
+/** Une réponse prévue ; `avant` s'exécute pendant l'appel, avec le signal d'arrêt. */
+type Reponse = ReponseModele & { texte?: string; avant?: (signal: AbortSignal) => unknown };
+
+/** Modèle scénarisé : renvoie les réponses prévues et garde les demandes reçues. */
+class FauxModele extends ModeleLangage {
+  scenario: Reponse[] = [];
+  demandes: { consigne: string; outils: string[]; messages: string[]; etapes: DemandeModele['etapes'] }[] = [];
+  async generer(demande: DemandeModele, surTexte: (t: string) => void, signal: AbortSignal): Promise<ReponseModele> {
+    this.demandes.push({
+      consigne: demande.consigne,
+      outils: demande.outils.map(({ nom }) => nom),
+      messages: demande.messages.map(({ texte: contenu }) => contenu),
+      etapes: [...demande.etapes],
+    });
+    const { texte: contenu, avant, ...reponse } = this.scenario.shift()!;
+    if (contenu) surTexte(contenu);
+    await avant?.(signal);
+    return reponse;
+  }
+}
+const appel = (nom: string, arguments_: unknown): Reponse => ({
+  brut: [`brut ${nom}`], appels: [{ id: 'a1', nom, arguments: arguments_ }], jetonsEntree: 10, jetonsSortie: 5,
+});
+const texte = (contenu: string): Reponse => ({ texte: contenu, brut: [], appels: [], jetonsEntree: 10, jetonsSortie: 5 });
+const panne = (code: 'INDISPONIBLE' | 'LIMITE_JOUR'): Reponse => ({
+  ...texte(''), avant: () => { throw new ErreurAssistant(code); },
+});
+const utilisateur = (id: number, permissions: readonly string[]): UtilisateurAuthentifie => ({
+  id, keycloakId: null, email: null, nom: `U${id}`, actif: true, roles: [], groupes: [], permissions: [...permissions],
+});
+const admin = utilisateur(7, CODES_PERMISSIONS);
+const autre = utilisateur(8, CODES_PERMISSIONS);
+const lecteur = utilisateur(8, ['assistant.utiliser', 'journal.lire']);
+
+let db: PGlite;
+let prisma: PrismaClient;
+let modele: FauxModele;
+let conversations: ConversationService;
+let actions: ActionsService;
+let executions = 0;
+
+const repondre = async (qui: UtilisateurAuthentifie, id: string, signal = new AbortController().signal) => {
+  const evenements: Evenement[] = [];
+  await conversations.repondre(qui, id, (e) => evenements.push(e), signal);
+  return evenements;
+};
+const demander = async (qui: UtilisateurAuthentifie, question: string, id?: string) => {
+  const conversationId = await conversations.ouvrir(qui, question, id);
+  return { conversationId, evenements: await repondre(qui, conversationId) };
+};
+const questionsDe = (conversationId: string) =>
+  prisma.messageAssistant.count({ where: { conversationId, saisi: true } });
+
+class NomDto {
+  @IsString()
+  nom!: string;
+}
+
+beforeAll(async () => {
+  db = new PGlite({ extensions: { btree_gist } });
+  for (const migration of readdirSync(DOSSIER).filter((nom) => !nom.endsWith('.toml')).sort()) {
+    await db.exec(readFileSync(join(DOSSIER, migration, 'migration.sql'), 'utf8'));
+  }
+  await db.exec(`SET TIME ZONE 'UTC'`);
+  await db.exec(`INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'Andrews R.'), (8, 'Autre'), (9, 'Seul')`);
+  prisma = new PrismaClient({ adapter: new PrismaPGlite(db) });
+  const service = prisma as unknown as PrismaService;
+  const absent = null as never;
+  const attestations = {
+    findAll: async () => Array.from({ length: 30 }, (_, i) => ({
+      id: i + 1, statut: 'EN_ATTENTE', beneficiary: { nom: 'N'.repeat(900), prenom: 'P' }, naturePrestation: 'Radiologie',
+      createdAt: new Date(), datePEC: new Date('2026-12-28'), dateExpiration: null, dateUtilisation: null, motifRefus: null,
+    })),
+  };
+  const lecture = new OutilsConsultation(absent, absent, absent, attestations as never, absent, absent, new JournalService(service));
+  // Les vraies actions arrivent à l'étape 6 : une action d'essai suffit à vérifier la confirmation.
+  const essai = action<NomDto>({
+    nom: 'action_essai', titre: 'Action d’essai', description: 'd', parametres: schema({ nom: champTexte('n') }), dto: NomDto,
+    permissions: ['lieux.creer'], consulte: ['lieux.lire'], libelleJournal: 'Essai',
+    preparer: async () => ({ titre: 'Essai', lignes: [{ champ: 'Nom', apres: 'X' }] }),
+    executer: async () => `Fait ${++executions} fois.`,
+  });
+  modele = new FauxModele();
+  const executeur = new ExecuteurOutilsService([...lecture.outils, essai]);
+  actions = new ActionsService(service, executeur, { setAction: () => undefined } as never);
+  conversations = new ConversationService(service, modele, executeur, actions, new ElementsService(service, executeur));
+}, 60_000);
+
+beforeEach(() => {
+  modele.demandes = [];
+  modele.scenario = [];
+});
+
+afterAll(async () => {
+  await prisma?.$disconnect();
+  await db?.close();
+});
+
+describe('Réponse à une question', () => {
+  it('appelle un outil, rend son résultat au modèle, puis répond', async () => {
+    modele.scenario = [{ ...appel('resumer_journal', { du: '2020-01', au: '2020-01' }), texte: 'Je cherche.' }, texte('Aucune action.')];
+    const { evenements, conversationId } = await demander(admin, 'Journal de janvier 2020 ?');
+    expect(evenements).toEqual([
+      { type: 'texte', texte: 'Je cherche.' }, { type: 'outil', nom: 'resumer_journal' }, { type: 'texte', texte: '\n\nAucune action.' },
+    ]);
+    const [etape] = modele.demandes[1].etapes;
+    expect(etape.brut).toEqual(['brut resumer_journal']); // rendu sans modification
+    expect(etape.resultats[0]).toMatchObject({ erreur: false, contenu: expect.stringContaining('"total":0') });
+    expect(await prisma.messageAssistant.findFirst({ where: { conversationId, role: 'ASSISTANT' } })).toMatchObject({
+      texte: 'Je cherche.\n\nAucune action.', saisi: false, jetonsEntree: 20, jetonsSortie: 10,
+    });
+  });
+
+  it('rend au modèle une erreur d’argument, un outil inconnu et un résultat trop long', async () => {
+    modele.scenario = [
+      appel('resumer_journal', { du: '2026-13', au: '2026-12' }), appel('inventer', {}), appel('rechercher_attestations', {}), texte('Désolé.'),
+    ];
+    await demander(admin, 'Journal ?');
+    expect(modele.demandes[3].etapes.map(({ resultats: [{ erreur, contenu }] }) => [erreur, contenu])).toEqual([
+      [true, 'du doit être au format AAAA-MM.'],
+      [true, 'Aucun outil ne s’appelle « inventer ».'],
+      [true, 'Résultat trop long : précise la recherche.'],
+    ]);
+  });
+
+  it('remonte une réponse coupée ou vide sans exécuter ses appels', async () => {
+    modele.scenario = [{ ...appel('action_essai', { nom: 'X' }), probleme: 'REPONSE_COUPEE' }];
+    await expect(demander(admin, 'x')).rejects.toMatchObject({ code: 'REPONSE_COUPEE' });
+    modele.scenario = [{ ...texte(''), jetonsSortie: 0 }];
+    await expect(demander(admin, 'x')).rejects.toMatchObject({ code: 'REPONSE_INVALIDE' });
+    expect(await prisma.actionAssistant.count()).toBe(0);
+  });
+
+  it('arrête une boucle sans fin après 8 appels', async () => {
+    modele.scenario = Array.from({ length: 9 }, () => appel('resumer_journal', { du: '2020-01', au: '2020-01' }));
+    await expect(demander(admin, 'Boucle')).rejects.toMatchObject({ code: 'TROP_ETAPES' });
+    expect(modele.scenario).toHaveLength(1);
+  });
+
+  it('s’arrête quand la page se ferme, en gardant le texte reçu', async () => {
+    const page = new AbortController();
+    modele.scenario = [{ ...appel('resumer_journal', { du: '2020-01', au: '2020-01' }), texte: 'Début', avant: () => page.abort() }, texte('Jamais.')];
+    const id = await conversations.ouvrir(admin, 'Long ?');
+    await expect(repondre(admin, id, page.signal)).rejects.toThrow();
+    expect(modele.scenario).toHaveLength(1);
+    expect((await conversations.lire(admin, id)).messages.map(({ texte: t }) => t)).toEqual(['Long ?', 'Début']);
+  });
+});
+
+describe('Limites et précisions', () => {
+  it('ne montre au modèle que les outils permis, et explique le droit manquant', async () => {
+    modele.scenario = [appel('statistiques_attestations', { du: '2026-12', au: '2026-12' })];
+    const { evenements, conversationId } = await demander(lecteur, 'Statistiques ?');
+    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'demander_precision', 'signaler_limite']);
+    expect(modele.demandes[0].consigne).toMatch(/Outils interdits à cet utilisateur : .*statistiques_attestations/);
+    expect(evenements).toEqual([{ type: 'limite', titre: 'Accès refusé', message: expect.stringContaining('demande un droit que vous n’avez pas : « ') }]);
+    // L'explication reste lisible quand on rouvre la conversation.
+    expect((await conversations.lire(lecteur, conversationId)).messages.at(-1)!.texte).toContain('Accès refusé');
+    expect(conversations.capacites(lecteur).filter(({ droitsManquants }) => !droitsManquants.length)).toHaveLength(2);
+  });
+
+  it('n’annonce ni action ni élément interactif dans la consigne', async () => {
+    modele.scenario = [texte('Bonjour.')];
+    await demander(admin, 'Bonjour');
+    expect(modele.demandes[0].consigne).not.toMatch(/creer_element|Confirmer|Suivi de l'application/);
+    expect(modele.demandes[0].consigne).toContain('tu ne modifies rien');
+  });
+
+  it('vérifie la limite annoncée par le modèle avant de l’afficher', async () => {
+    modele.scenario = [
+      appel('signaler_limite', { outil: 'resumer_journal', demande: 'x' }),
+      appel('signaler_limite', { outil: 'aucun', demande: 'envoyer un e-mail' }),
+    ];
+    const { evenements } = await demander(admin, 'Envoie un e-mail');
+    expect(modele.demandes[1].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: expect.stringContaining('est permis') });
+    expect(modele.demandes[1].etapes[0].brut).toEqual(['brut signaler_limite']);
+    expect(evenements.filter(({ type }) => type === 'limite')).toEqual([
+      { type: 'limite', titre: 'Fonction non disponible', message: expect.stringContaining('envoyer un e-mail') },
+    ]);
+  });
+
+  it('refuse une demande hors champ et propose seulement ce qui est permis', async () => {
+    modele.scenario = [appel('signaler_limite', { outil: 'hors_champ', demande: 'donner une recette ?' })];
+    const { evenements } = await demander(lecteur, 'Une recette ?');
+    expect(evenements).toEqual([{ type: 'limite', titre: 'Hors de mon champ d’action', message: expect.stringMatching(/donner une recette\. Rien n’a été fait\. .* : résumer le journal des actions, lire le détail du journal\.$/) }]);
+  });
+
+  it('pose des questions, attend la réponse et s’en souvient', async () => {
+    const questions = [{ question: 'Sur quelle période ?', choix: ['Novembre 2026', 'Décembre 2026', 'Décembre 2026 '] }];
+    modele.scenario = [
+      appel('demander_precision', { questions: [{ question: 'Laquelle ?', choix: ['Une seule'] }] }),
+      appel('demander_precision', { questions }),
+      texte('Voici novembre.'),
+    ];
+    const { evenements, conversationId } = await demander(admin, 'Récapitule-moi le journal d’actions');
+    expect(modele.demandes[1].etapes[0].resultats[0]).toMatchObject({ erreur: true });
+    expect(evenements.filter(({ type }) => type === 'precision')).toEqual([
+      { type: 'precision', questions: [{ question: 'Sur quelle période ?', choix: ['Novembre 2026', 'Décembre 2026'] }] },
+    ]);
+    expect(modele.scenario).toHaveLength(1); // aucun appel de plus avant la réponse
+
+    await demander(admin, 'Novembre 2026', conversationId);
+    expect(modele.demandes[2].messages).toEqual([
+      'Récapitule-moi le journal d’actions', 'Sur quelle période ?\n- Novembre 2026\n- Décembre 2026', 'Novembre 2026',
+    ]);
+  });
+});
+
+describe('Demandes simultanées et reprises', () => {
+  it('refuse une seconde question pendant la réponse, sans l’enregistrer', async () => {
+    modele.scenario = [texte('Un.'), texte('Deux.')];
+    const { conversationId } = await demander(admin, 'Une');
+    const envois = await Promise.allSettled([
+      conversations.ouvrir(admin, 'Deux', conversationId), conversations.ouvrir(admin, 'Trois', conversationId),
+    ]);
+    expect(envois.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect((envois.find(({ status }) => status === 'rejected') as PromiseRejectedResult).reason.message).toBe('L’assistant répond déjà dans cette conversation.');
+    expect(await questionsDe(conversationId)).toBe(2);
+    await repondre(admin, conversationId);
+    await expect(conversations.ouvrir(admin, 'Quatre', conversationId)).resolves.toBe(conversationId); // libérée
+  });
+
+  it('reprend la question restée sans réponse au lieu de l’écrire deux fois', async () => {
+    const id = await conversations.ouvrir(admin, 'Combien ?');
+    modele.scenario = [panne('INDISPONIBLE'), panne('LIMITE_JOUR'), texte('Trois.'), texte('Encore trois.')];
+    await expect(repondre(admin, id)).rejects.toMatchObject({ code: 'INDISPONIBLE' });
+    await expect(demander(admin, 'Combien ?', id)).rejects.toMatchObject({ code: 'LIMITE_JOUR' });
+    await demander(admin, 'Combien ?', id);
+    expect(modele.demandes[2].messages).toEqual(['Combien ?']);
+    expect(await prisma.messageAssistant.count({ where: { conversationId: id } })).toBe(2);
+    // Une fois la réponse reçue, reposer la même question est une vraie question.
+    await demander(admin, 'Combien ?', id);
+    expect(await questionsDe(id)).toBe(2);
+  });
+
+  it('n’impose aucune limite de questions par personne', async () => {
+    modele.scenario = [texte('Oui.')];
+    const { conversationId } = await demander(admin, 'Première');
+    await prisma.messageAssistant.createMany({
+      data: Array.from({ length: 200 }, () => ({ conversationId, role: 'UTILISATEUR' as const, saisi: true, texte: 'q' })),
+    });
+    modele.scenario = [texte('Toujours là.')];
+    await demander(admin, 'Encore', conversationId);
+    expect(modele.demandes[1].messages).toHaveLength(20); // seuls les derniers messages sont relus
+  });
+
+  it('arrête la réponse, sans erreur, quand la conversation est supprimée', async () => {
+    const id = await conversations.ouvrir(admin, 'À supprimer');
+    modele.scenario = [{
+      ...texte('Début'),
+      avant: async (signal) => {
+        await conversations.supprimer(admin, id);
+        signal.throwIfAborted();
+      },
+    }];
+    expect(await repondre(admin, id)).toEqual([{ type: 'texte', texte: 'Début' }]);
+    expect(await prisma.messageAssistant.count({ where: { conversationId: id } })).toBe(0);
+  });
+});
+
+describe('Conversations', () => {
+  it('sont privées : lire, continuer, modifier, supprimer ou réserver celle d’un autre est refusé', async () => {
+    modele.scenario = [texte('Oui.')];
+    const { conversationId } = await demander(admin, 'Privée');
+    for (const essai of [
+      () => conversations.lire(autre, conversationId), () => conversations.ouvrir(autre, 'x', conversationId),
+      () => conversations.modifier(autre, conversationId, { titre: 'X' }), () => conversations.supprimer(autre, conversationId),
+    ]) await expect(essai()).rejects.toThrow('introuvable');
+    await expect(conversations.ouvrir(admin, 'Suite', conversationId)).resolves.toBe(conversationId);
+  });
+
+  it('renomme, épingle, cherche et pagine ses propres conversations', async () => {
+    const seul = utilisateur(9, CODES_PERMISSIONS);
+    await prisma.conversationAssistant.createMany({
+      data: Array.from({ length: 31 }, (_, i) => ({ utilisateurId: 9, titre: `Titre ${i}`, activeLe: new Date(2000, 0, i + 1) })),
+    });
+    const premiere = await conversations.lister(seul);
+    expect(premiere.conversations).toHaveLength(30);
+    expect([premiere.conversations[0].titre, premiere.suite]).toEqual(['Titre 30', true]);
+    const { conversations: [ancienne], suite } = await conversations.lister(seul, '', 2);
+    expect([ancienne.titre, suite]).toEqual(['Titre 0', false]); // de l'an 2000 : rien n'expire
+
+    expect(await conversations.modifier(seul, ancienne.id, { titre: 'Clinique' })).toMatchObject({ titre: 'Clinique', epinglee: false, activeLe: ancienne.activeLe });
+    expect(await conversations.modifier(seul, ancienne.id, { epinglee: true })).toMatchObject({ titre: 'Clinique', epinglee: true });
+    expect((await conversations.lister(seul)).conversations[0].id).toBe(ancienne.id);
+
+    await prisma.messageAssistant.create({ data: { conversationId: ancienne.id, role: 'ASSISTANT', texte: 'Radiologie validée' } });
+    expect((await conversations.lister(seul, 'RADIO')).conversations.map(({ id }) => id)).toEqual([ancienne.id]);
+    expect((await conversations.lister(admin, 'Clinique')).conversations).toEqual([]);
+    await expect(conversations.modifier(admin, ancienne.id, { titre: 'X' })).rejects.toThrow('introuvable');
+    await conversations.supprimer(seul, ancienne.id);
+    expect(await prisma.messageAssistant.count({ where: { conversationId: ancienne.id } })).toBe(0);
+  });
+});
+
+describe('Confirmation d’une action', () => {
+  const proposer = async () => {
+    modele.scenario = [appel('action_essai', { nom: 'X' }), texte('Confirmez.')];
+    const { evenements, conversationId } = await demander(admin, 'Essai');
+    return { conversationId, carte: (evenements.find(({ type }) => type === 'action') as Extract<Evenement, { type: 'action' }>).action };
+  };
+
+  it('ne fait rien avant, puis exécute une seule fois malgré un double clic', async () => {
+    const { carte, conversationId } = await proposer();
+    expect([carte.statut, executions]).toEqual(['EN_ATTENTE', 0]);
+    const clics = await Promise.allSettled([actions.confirmer(carte.id, admin), actions.confirmer(carte.id, admin)]);
+    expect(clics.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(executions).toBe(1);
+    modele.scenario = [texte('Oui.')];
+    await demander(admin, 'C’est fait ?', conversationId);
+    expect(modele.demandes[2].messages.join()).toContain('EXECUTEE');
+  });
+
+  it('refuse l’action d’un autre, un droit retiré, une action annulée ou expirée', async () => {
+    const [{ carte: a }, { carte: b }, { carte: c }] = [await proposer(), await proposer(), await proposer()];
+    await expect(actions.confirmer(a.id, autre)).rejects.toThrow('introuvable');
+    expect((await actions.confirmer(a.id, utilisateur(7, ['assistant.utiliser']))).statut).toBe('ECHOUEE');
+    expect((await actions.annuler(b.id, admin)).statut).toBe('ANNULEE');
+    await expect(actions.confirmer(b.id, admin)).rejects.toThrow('déjà été traitée');
+    await prisma.actionAssistant.update({ where: { id: c.id }, data: { expireLe: new Date(0) } });
+    await expect(actions.confirmer(c.id, admin)).rejects.toThrow('expiré');
+    expect(executions).toBe(1);
+  });
+});

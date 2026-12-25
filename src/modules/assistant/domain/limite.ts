@@ -29,7 +29,7 @@ export const limiteDroit = (outil: Outil, manquants: readonly string[]): Limite 
 
 /** `demande` est résumée par le modèle : seul texte qui ne vient pas du serveur, donc borné. */
 const abreger = (demande: string): string => {
-  const propre = demande.replace(/\s+/g, ' ').trim() || 'cette demande';
+  const propre = demande.replace(/\s+/g, ' ').replace(/[\s.?!…]+$/, '').trim() || 'cette demande';
   return propre.length > 150 ? `${propre.slice(0, 149)}…` : propre;
 };
 

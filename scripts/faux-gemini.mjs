@@ -1,0 +1,149 @@
+/**
+ * Faux service Gemini, pour le développement seulement : il permet d'essayer l'assistant sans clé.
+ * Ses réponses sont écrites d'avance, d'après des mots de la question. Il ne comprend rien :
+ * il prouve que l'application fonctionne, pas que le modèle répond bien.
+ *
+ *   node scripts/faux-gemini.mjs            écoute sur 127.0.0.1:3999
+ *
+ * Puis démarrer l'API avec :
+ *   ASSISTANT_ACTIF=true GEMINI_API_KEY=factice GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3999
+ *
+ * Pannes : « simule » suivi de minute, jour, service, clé, coupée, illisible, boucle ou lent.
+ */
+import http from 'node:http';
+import { setTimeout as attendre } from 'node:timers/promises';
+
+const PORT = Number(process.env.PORT ?? 3999);
+const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+const PANNES = {
+  minute: [429, 'rate_limit_exceeded'],
+  jour: [429, 'quota_exceeded'],
+  service: [503, 'service_unavailable'],
+  cle: [401, 'authentication'],
+};
+
+const sansAccent = (texte) => texte.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const lire = (etape) => (etape.content ?? []).map(({ text }) => text ?? '').join('');
+const dire = (texte) => ({ texte });
+const appeler = (nom, args) => ({ nom, args });
+
+/** Premier et dernier mois nommés (« octobre à décembre 2026 »), au format AAAA-MM. */
+function periode(question) {
+  const annee = question.match(/\b20\d\d\b/)?.[0];
+  const trouves = [...question.matchAll(new RegExp(`\\b(${MOIS.join('|')})\\b`, 'g'))].map(([nom]) => MOIS.indexOf(nom) + 1);
+  if (!annee || trouves.length === 0) return null;
+  const mois = (numero) => `${annee}-${String(numero).padStart(2, '0')}`;
+  return { du: mois(trouves[0]), au: mois(trouves.at(-1)) };
+}
+
+/** Un vrai modèle ne voit que les outils permis ; pour les autres, il signale la limite. */
+const siPermis = (outils, nom, args, demande) =>
+  outils.has(nom) ? appeler(nom, args) : appeler('signaler_limite', { outil: nom, demande });
+
+const demanderPeriode = (sujet, choix) =>
+  appeler('demander_precision', {
+    questions: [
+      { question: 'Sur quelle période ?', choix: ['Décembre 2026', 'Octobre à décembre 2026'] },
+      { question: sujet, choix },
+    ],
+  });
+
+/** Phrase finale, avec les seuls chiffres renvoyés par l'outil. */
+function conclure({ name, result, is_error: erreur }) {
+  if (erreur) return dire(`Je n’ai pas pu lire ces données : ${result}`);
+  const lu = JSON.parse(result);
+  const lignes = (liste) => liste.slice(0, 5).map(({ libelle, nombre }) => `- ${libelle} : ${nombre}`).join('\n');
+  if (name === 'resumer_journal') {
+    return dire(`Journal ${lu.periode} : ${lu.total} actions.\n\nPar utilisateur :\n${lignes(lu.parUtilisateur)}\n\nActions les plus fréquentes :\n${lignes(lu.parAction)}`);
+  }
+  if (name === 'statistiques_attestations') {
+    const { demandees, enAttente, validees, refusees, utilisees } = lu.synthese;
+    return dire(`Sur cette période : ${demandees} attestations demandées.\n- En attente : ${enAttente}\n- Validées : ${validees}, dont ${utilisees} utilisées\n- Refusées : ${refusees}`);
+  }
+  if (Array.isArray(lu.elements)) return dire(`${lu.total} résultat(s) trouvé(s), ${lu.elements.length} lu(s).`);
+  return dire('Voici ce que j’ai trouvé.');
+}
+
+function choisir({ input, tools = [] }) {
+  const outils = new Set(tools.map(({ name }) => name));
+  const questions = input.filter(({ type }) => type === 'user_input').map(lire);
+  const derniere = sansAccent(questions.at(-1) ?? '');
+  const resultat = input.at(-1)?.type === 'function_result' ? input.at(-1) : null;
+
+  const panne = derniere.match(/simule\w*\s+.*?\b(minute|jour|service|cle|coupee|illisible|boucle|lent)/)?.[1];
+  if (panne === 'boucle') return appeler('resumer_journal', { du: '2026-12', au: '2026-12' });
+  if (panne === 'lent') return { ...dire('Je réponds lentement, mot après mot. '.repeat(40)), pause: 250 };
+  if (panne) return { panne };
+  if (resultat) return conclure(resultat);
+
+  // La réponse à une question de précision ne répète pas le sujet : on le cherche juste avant.
+  const connu = /journal|attestation|statistique|personne|agent|prestataire|clinique/;
+  const contexte = connu.test(derniere) || !periode(derniere) ? derniere : `${sansAccent(questions.at(-2) ?? '')} ${derniere}`;
+  const mois = periode(contexte);
+  if (/ajout|cree|valide[rz]?\b|refuse[rz]?\b|supprim|modifi/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
+  if (/journal/.test(contexte)) {
+    return mois ? siPermis(outils, 'resumer_journal', mois, 'récapituler le journal') : demanderPeriode('Que voulez-vous voir ?', ['Un récapitulatif', 'Les dernières actions']);
+  }
+  if (/attestation|statistique/.test(contexte)) {
+    return mois ? siPermis(outils, 'statistiques_attestations', mois, 'lire les statistiques') : demanderPeriode('Quel aspect ?', ['Les chiffres généraux', 'Les demandes en attente']);
+  }
+  const cherche = (questions.at(-1) ?? '').trim().split(/\s+/).at(-1).replace(/[^\p{L}\d-]/gu, '');
+  if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null }, 'chercher un prestataire');
+  if (/personne|agent/.test(derniere)) return siPermis(outils, 'rechercher_personnes', { recherche: cherche }, 'chercher une personne');
+  if (/bonjour|merci|que sais-tu/.test(derniere)) return dire('Bonjour. Je peux récapituler le journal, donner les chiffres des attestations, chercher une personne ou un prestataire.');
+  return appeler('signaler_limite', { outil: 'hors_champ', demande: (questions.at(-1) ?? '').slice(0, 100) });
+}
+
+async function repondre(reponse, demande) {
+  const { texte, nom, args, panne, pause = 25 } = choisir(demande);
+  if (PANNES[panne]) {
+    const [statut, code] = PANNES[panne];
+    reponse.writeHead(statut, { 'Content-Type': 'application/json' });
+    return reponse.end(JSON.stringify({ error: { code, message: 'Message technique du fournisseur.' } }));
+  }
+  reponse.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  const envoyer = (evenement) => reponse.write(`data: ${JSON.stringify(evenement)}\n\n`);
+  const finir = (status) => {
+    const usage = { total_input_tokens: Math.round(JSON.stringify(demande).length / 4), total_output_tokens: 50, total_thought_tokens: 10 };
+    envoyer({ event_type: 'interaction.completed', interaction: { id: 'factice', status, usage } });
+    reponse.end();
+  };
+  envoyer({ event_type: 'step.start', index: 0, step: { type: 'thought' } });
+  envoyer({ event_type: 'step.delta', index: 0, delta: { type: 'thought_signature', signature: 'factice' } });
+  envoyer({ event_type: 'step.stop', index: 0 });
+  if (nom) {
+    envoyer({ event_type: 'step.start', index: 1, step: { type: 'function_call', id: `appel-${Date.now()}`, name: nom, arguments: {} } });
+    // Les arguments arrivent en morceaux, comme avec le vrai service.
+    for (const morceau of JSON.stringify(args).match(/.{1,12}/gsu)) {
+      envoyer({ event_type: 'step.delta', index: 1, delta: { type: 'arguments_delta', arguments: morceau } });
+    }
+    envoyer({ event_type: 'step.stop', index: 1 });
+    return finir('requires_action');
+  }
+  if (panne === 'illisible') return reponse.end('data: {"event_type":"step.delta","index":9,"delta":{"type":"text","text":"?"}}\n\n');
+  envoyer({ event_type: 'step.start', index: 1, step: { type: 'model_output' } });
+  for (const mot of (texte ?? 'Voici le début de la réponse, qui va être').match(/\S+\s*/gu)) {
+    if (reponse.destroyed) return console.log('  arrêté : l’application a coupé la connexion');
+    envoyer({ event_type: 'step.delta', index: 1, delta: { type: 'text', text: mot } });
+    await attendre(pause);
+  }
+  return finir(panne === 'coupee' ? 'incomplete' : 'completed');
+}
+
+http
+  .createServer(async (requete, reponse) => {
+    try {
+      requete.setEncoding('utf8');
+      let corps = '';
+      for await (const morceau of requete) corps += morceau;
+      const demande = JSON.parse(corps);
+      // Jamais la question ni les données : seulement la forme de la demande.
+      console.log(`${requete.method} ${requete.url} : ${demande.input.length} étapes, ${demande.tools?.length ?? 0} outils`);
+      await repondre(reponse, demande);
+    } catch (erreur) {
+      console.error('Demande illisible :', erreur.message);
+      if (!reponse.headersSent) reponse.writeHead(400, { 'Content-Type': 'application/json' });
+      reponse.end(JSON.stringify({ error: { code: 'invalid_request' } }));
+    }
+  })
+  .listen(PORT, '127.0.0.1', () => console.log(`Faux Gemini sur http://127.0.0.1:${PORT}`));
