@@ -16,6 +16,8 @@ import { ReadProviderCategoryUseCase } from './use-cases/provider-category.read.
     UpdateProviderCategoryUseCase,
     ReadProviderCategoryUseCase,
   ],
-  exports: [ProviderCategoryRepository],
+  exports: [
+    ProviderCategoryRepository, SaveProviderCategoryUseCase, UpdateProviderCategoryUseCase, ReadProviderCategoryUseCase,
+  ],
 })
 export class ProviderCategoryModule {}

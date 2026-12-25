@@ -33,13 +33,12 @@ const journal = consultation<DecisionArgs>({
   permissions: [PERMISSIONS.journal.lire], executer: lire,
 });
 const valider = action<DecisionArgs>({
-  nom: 'valider_attestation', titre: 'Valider une attestation', description: '',
-  parametres: schema({ id: entier('Numéro.'), motif: facultatif(texte('Motif.')) }), dto: DecisionArgs,
+  nom: 'valider_attestation', titre: 'Valider une attestation', description: '', champs: [], route: 'x', dto: DecisionArgs,
   permissions: [PERMISSIONS.attestations.approuver], consulte: [PERMISSIONS.attestations.lire],
   libelleJournal: 'Validation', preparer, executer,
 });
 const supprimer = action<SuppressionArgs>({
-  nom: 'demander_suppression', titre: 'Demander une suppression', description: '', parametres: schema({}), dto: SuppressionArgs,
+  nom: 'demander_suppression', titre: 'Demander une suppression', description: '', champs: [], route: 'x', dto: SuppressionArgs,
   permissions: [PERMISSIONS.suppression.creer], consulte: [],
   droitsSelon: ({ ressource }) => [ressource === 'lieu' ? PERMISSIONS.lieux.supprimer : PERMISSIONS.agents.supprimer],
   libelleJournal: 'Suppression', preparer, executer,
@@ -55,7 +54,7 @@ const permis = (utilisateur: UtilisateurAuthentifie) =>
 
 describe('Contrat d’un outil', () => {
   it('interdit à la compilation une action sans préparation ou sans droits de consultation', () => {
-    const base = { nom: 'x', titre: 'X', description: '', parametres: schema({}), dto: DecisionArgs, permissions: [], libelleJournal: 'X', executer };
+    const base = { nom: 'x', titre: 'X', description: '', champs: [], route: 'x', dto: DecisionArgs, permissions: [], libelleJournal: 'X', executer };
     // @ts-expect-error `preparer` manque.
     const sansPreparer: Omit<OutilAction<DecisionArgs>, 'genre'> = { ...base, consulte: [] };
     // @ts-expect-error `consulte` manque.
@@ -64,7 +63,7 @@ describe('Contrat d’un outil', () => {
   });
 
   it('exige toutes les propriétés et marque les facultatives', () => {
-    expect(valider.parametres).toEqual({
+    expect(schema({ id: entier('Numéro.'), motif: facultatif(texte('Motif.')) })).toEqual({
       type: 'object', additionalProperties: false, required: ['id', 'motif'],
       properties: {
         id: { type: 'integer', description: 'Numéro.' },

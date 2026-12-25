@@ -58,8 +58,51 @@ function conclure({ name, result, is_error: erreur }) {
     const { demandees, enAttente, validees, refusees, utilisees } = lu.synthese;
     return dire(`Sur cette période : ${demandees} attestations demandées.\n- En attente : ${enAttente}\n- Validées : ${validees}, dont ${utilisees} utilisées\n- Refusées : ${refusees}`);
   }
+  if (name === 'lister_referentiel') {
+    const noms = lu.elements.map(({ code, nom }) => `- ${[nom, code].filter(Boolean).join(', ')}`).join('\n');
+    return dire(`${lu.total} éléments :\n${noms}`);
+  }
+  if (name === 'lire_notifications') {
+    return dire(`${lu.nonLues} non lue(s). Les dernières :\n${lu.notifications.slice(0, 5).map(({ date, message }) => `- ${date} : ${message}`).join('\n')}`);
+  }
   if (Array.isArray(lu.elements)) return dire(`${lu.total} résultat(s) trouvé(s), ${lu.elements.length} lu(s).`);
   return dire('Voici ce que j’ai trouvé.');
+}
+
+/** Référentiels reconnus : [mots, action de création, action de modification, paramètre, nom, code]. */
+const REFERENTIELS = [
+  [/lieu/, 'creer_lieu', 'modifier_lieu', 'lieu', 'nom'],
+  [/prestation/, 'creer_prestation', 'modifier_prestation', 'prestation', 'nom'],
+  [/cat[ée]gorie d.agent/, 'creer_categorie_agent', 'modifier_categorie_agent', 'categorieAgent', 'codeCategory'],
+  [/cat[ée]gorie de prestataire/, 'creer_categorie_prestataire', 'modifier_categorie_prestataire', 'categoriePrestataire', 'nom'],
+  [/agence/, 'creer_agence', 'modifier_agence', 'agence', 'nomAgence', 'codeAgence'],
+  [/direction/, 'creer_direction', 'modifier_direction', 'direction', 'nomDirection', 'codeDirection'],
+  [/service/, 'creer_service', 'renommer_service', 'service', 'nomService', 'codeService'],
+];
+
+/** « ajoute le lieu X », « renomme le lieu X en Y », « rattache le service X à la direction Y ». */
+function modifier(question, outils) {
+  const verbe = question.match(/ajoute\w*|cr[ée]e\w*|renomme\w*|modifie\w*|rattache\w*/i)?.[0].toLowerCase();
+  if (!verbe) return null;
+  const suite = question.slice(question.toLowerCase().indexOf(verbe) + verbe.length);
+  const [reconnu] = REFERENTIELS.map((r) => [r, suite.toLowerCase().match(r[0])]).filter(([, m]) => m).sort(([, a], [, b]) => a.index - b.index);
+  if (!reconnu) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier ces données' });
+  const [[, creer, renommer, element, nom, code], mots] = reconnu;
+  const reste = suite.slice(mots.index + mots[0].length).trim().replace(/[.?!]+$/, '');
+  const trouver = (motif) => reste.match(motif)?.[1]?.trim();
+  let action = renommer;
+  let valeurs = { [element]: trouver(/^(.+?)(?:\s+en\s|$)/i), [nom]: trouver(/\sen\s+(.+)$/i) };
+  if (/^(ajoute|cr)/.test(verbe)) {
+    action = creer;
+    valeurs = { [nom]: trouver(/^(?!code\s|dans\s)(.+?)(?:\s+code\s|\s+dans\s|$)/i), ...(code && { [code]: trouver(/code\s+(\S+)/i) }) };
+    if (code === 'codeService') valeurs.codeDirection = trouver(/direction\s+(.+)$/i);
+  } else if (verbe.startsWith('rattache')) {
+    action = 'rattacher_service';
+    valeurs = { service: trouver(/^(.+?)(?:\s+à\s|$)/i), codeDirection: trouver(/direction\s+(.+)$/i) };
+  }
+  if (!outils.has('preparer_action')) return appeler('signaler_limite', { outil: action, demande: 'modifier des données' });
+  const connues = Object.entries(valeurs).filter(([, valeur]) => valeur).map(([parametre, valeur]) => ({ parametre, valeur }));
+  return appeler('preparer_action', { action, valeurs: connues });
 }
 
 /** Données jointes par l'application après un choix fait à l'écran. */
@@ -83,7 +126,16 @@ function choisir({ input, tools = [] }) {
   const connu = /journal|attestation|statistique|prestation|personne|agent|prestataire|clinique/;
   const contexte = connu.test(derniere) || !periode(derniere) ? derniere : `${sansAccent(questions.at(-2) ?? '')} ${derniere}`;
   const mois = periode(contexte);
-  if (/ajout|cree|valide[rz]?\b|refuse[rz]?\b|supprim|modifi/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
+  if (/\b(role|droit|permission|compte|groupe|invit)/.test(derniere)) return appeler('signaler_limite', { outil: 'roles', demande: 'gérer les droits' });
+  if (/supprim/.test(derniere)) return appeler('signaler_limite', { outil: 'suppression', demande: 'supprimer un élément' });
+  if (/^(oui|confirme)/.test(derniere)) return dire('Pour confirmer, cliquez sur le bouton « Confirmer » de la carte.');
+  const modification = modifier(questions.at(-1) ?? '', outils);
+  if (modification) return modification;
+  if (/valide[rz]?\b|refuse[rz]?\b/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
+  if (/notification/.test(derniere)) return appeler('lire_notifications', { statut: null });
+  const liste = derniere.match(/(?:liste|quels|quelles).*?(lieux|prestations|categories d.agents|categories de prestataires|agences|directions|services)/)?.[1];
+  if (liste) return appeler('lister_referentiel', { liste: liste.replace(/ d. ?| de /, '_') });
+  if (/liste de reference/.test(derniere)) return completer(outils, 'lister_referentiel', {}, 'voir une liste');
   if (/hesite/.test(derniere)) {
     return appeler('demander_precision', { questions: [{ question: 'Que voulez-vous voir ?', choix: ['Le journal de décembre 2026', 'Les attestations de décembre 2026'] }] });
   }

@@ -1,13 +1,13 @@
-import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { messageClient } from '../../../common/errors/message-client.js';
 import { cleTexte } from '../../../common/utils/cle-texte.js';
 import { periodeMois } from '../../../common/utils/periode-mois.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
-  parametresDe, type Champ, type ChampAffiche, type Complement, type OptionChamp, type TypeChamp, type Valeurs,
+  parametresDe, ValeurRefusee, type Champ, type ChampAffiche, type Complement, type OptionChamp, type TypeChamp, type Valeurs,
 } from '../domain/complement.js';
-import type { OutilConsultation } from '../domain/outil.js';
-import { ExecuteurOutilsService } from './executeur-outils.service.js';
+import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
+import { ExecuteurOutilsService, refusParChamp } from './executeur-outils.service.js';
 
 const MOIS = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TEXTE_MAX = 100;
@@ -19,68 +19,96 @@ const MANQUE: Record<TypeChamp, string> = {
   prestataire: 'Choisissez un prestataire.',
 };
 
-/** Champ connu, absent (`null`), ou refusé avec la raison. */
-type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string } | null;
+/** Champ connu, absent (`null`), ou refusé avec la raison. `saisie` : valeur gardée pour la corriger. */
+type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string; saisie?: string } | null;
 
 const nommerMois = (mois: string, avecAnnee = true) =>
   new Date(`${mois}-01T00:00:00Z`).toLocaleDateString('fr-FR', {
     month: 'long', timeZone: 'UTC', ...(avecAnnee && { year: 'numeric' }),
   });
 
-/** Complète les paramètres d'une lecture avec l'utilisateur, au lieu de laisser le modèle deviner. */
+/** Complète les paramètres d'une lecture ou d'une action avec l'utilisateur, au lieu de laisser le modèle deviner. */
 @Injectable()
 export class ComplementsService {
   constructor(private readonly executeur: ExecuteurOutilsService) {}
 
-  /** Ce qu'il faut afficher, ou `null` si rien ne manque. Une valeur fausse est redemandée. */
+  /** Ce qui est compris, et dans `demandes` ce qu'il faut demander. Une valeur fausse est redemandée. */
   async demander(
-    outil: OutilConsultation<never>,
+    outil: Outil,
     valeurs: Valeurs,
     demander: readonly string[],
     utilisateur: UtilisateurAuthentifie,
-  ): Promise<Complement | null> {
+  ): Promise<Complement> {
     const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur);
     complement.demandes = complement.champs
       .filter((champ) => champ.nom in erreurs || (!(champ.nom in complement.libelles) && parametresDe(champ).some((nom) => demander.includes(nom))))
       .map(({ nom }) => nom);
-    return complement.demandes.length > 0 ? complement : null;
+    // Un nom à chercher n'est pas une faute : l'écran affiche les résultats.
+    const refus = Object.entries(erreurs).filter(([nom]) => !(nom in complement.recherches) && !this.manque(complement, nom, erreurs));
+    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
+    return complement;
   }
 
   /**
    * Vérifie la réponse de l'utilisateur.
    *
-   * @throws BadRequestException avec un message par champ dans `champs`.
+   * @throws ValeurRefusee avec un message par champ.
    */
-  async verifier(outil: OutilConsultation<never>, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
+  async verifier(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
     const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur);
-    if (Object.keys(erreurs).length > 0) {
-      throw new BadRequestException({ statusCode: 400, message: Object.values(erreurs).join(' '), champs: erreurs });
-    }
+    if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
     return complement;
   }
 
-  private async lire(outil: OutilConsultation<never>, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
+  private manque({ champs }: Complement, nom: string, erreurs: Record<string, string>): boolean {
+    const champ = champs.find((connu) => connu.nom === nom);
+    return champ !== undefined && erreurs[nom] === MANQUE[champ.type];
+  }
+
+  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
     const complement: Complement = {
-      outil: outil.nom, titre: outil.titre, champs: [], demandes: [], valeurs: {}, libelles: {}, recherches: {},
+      outil: outil.nom, titre: outil.titre, genre: outil.genre, champs: [], demandes: [], valeurs: {}, libelles: {}, recherches: {},
     };
     const erreurs: Record<string, string> = {};
     for (const champ of outil.champs) {
       const { type, nom, libelle, question, facultatif } = champ;
       const affiche: ChampAffiche = { type, nom, libelle, question, obligatoire: !facultatif };
-      if (champ.options) affiche.options = await champ.options();
+      const options = (await champ.options?.()) ?? [];
+      if (champ.options) affiche.options = options.map((option) => ({ valeur: option.valeur, libelle: option.libelle }));
       complement.champs.push(affiche);
-      const lu = await this.lireChamp(champ, affiche.options ?? [], valeurs, utilisateur);
+      const lu = await this.lireChamp(champ, options, valeurs, utilisateur);
       if (!lu) {
         if (!facultatif) erreurs[nom] = MANQUE[type];
       } else if ('erreur' in lu) {
         erreurs[nom] = lu.erreur;
         if (lu.recherche) complement.recherches[nom] = lu.recherche;
+        if (lu.saisie) complement.valeurs[nom] = lu.saisie;
       } else {
         Object.assign(complement.valeurs, lu.valeurs);
         complement.libelles[nom] = lu.libelle;
       }
     }
+    if (outil.genre === 'action' && Object.keys(erreurs).length === 0) {
+      Object.assign(erreurs, await this.essayer(outil, complement.valeurs, utilisateur));
+      // La valeur refusée reste dans le champ, sans passer pour acceptée.
+      for (const nom of Object.keys(erreurs)) delete complement.libelles[nom];
+    }
     return { complement, erreurs };
+  }
+
+  /** Règles de l'API puis préparation, sans rien enregistrer : un refus se voit avant la carte. */
+  private async essayer(
+    outil: OutilAction<never>, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie,
+  ): Promise<Record<string, string>> {
+    const refus = await refusParChamp(outil, valeurs);
+    if (Object.keys(refus).length > 0) return refus;
+    try {
+      await outil.preparer(await this.executeur.valider(outil, valeurs, utilisateur), { utilisateur });
+      return {};
+    } catch (erreur) {
+      if (erreur instanceof ValeurRefusee) return erreur.champs;
+      throw erreur;
+    }
   }
 
   private async lireChamp(
@@ -95,10 +123,10 @@ export class ComplementsService {
     switch (type) {
       case 'texte':
         return valeur.length > TEXTE_MAX
-          ? { erreur: `${TEXTE_MAX} caractères au plus.` }
+          ? { erreur: `${TEXTE_MAX} caractères au plus.`, saisie: valeur.slice(0, TEXTE_MAX) }
           : { valeurs: { [nom]: valeur }, libelle: valeur };
       case 'choix': {
-        const option = options.find((o) => o.valeur === valeur || cleTexte(o.libelle) === cleTexte(valeur));
+        const option = choisir(options, valeur);
         return option
           ? { valeurs: { [nom]: option.valeur }, libelle: option.libelle }
           : { erreur: `« ${valeur.slice(0, 40)} » n’est pas dans la liste.` };
@@ -138,6 +166,15 @@ export class ComplementsService {
     const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
     return ((await outil.executer(arguments_, { utilisateur, complet: true })) as { elements: T[] }).elements;
   }
+}
+
+/** Valeur exacte, ou même nom à l'écriture près. Deux options de même nom : l'utilisateur choisit. */
+function choisir(options: readonly OptionChamp[], saisie: string): OptionChamp | undefined {
+  const exacte = options.find(({ valeur }) => valeur === saisie);
+  if (exacte) return exacte;
+  const cle = cleTexte(saisie);
+  const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? ''].some((texte) => cleTexte(texte) === cle)) : [];
+  return proches.length === 1 ? proches[0] : undefined;
 }
 
 function lirePeriode(valeurs: Valeurs): Lecture {

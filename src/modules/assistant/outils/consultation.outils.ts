@@ -8,6 +8,7 @@ import { BeneficiaryRepository } from '../../beneficiary/repositories/beneficiar
 import type { ActionLisibleDto } from '../../journal/dtos/journal.dto.js';
 import { JournalService } from '../../journal/journal.service.js';
 import { LocationRepository } from '../../location/repositories/location.repository.js';
+import { NotificationLectureService } from '../../notification/notification-lecture.service.js';
 import { ReadProviderUseCase } from '../../provider/use-cases/provider.read.js';
 import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
 import { StatistiquesRepository } from '../../statistiques/repositories/statistiques.repository.js';
@@ -17,7 +18,9 @@ import type { Champ, OptionChamp } from '../domain/complement.js';
 import { choix, consultation, entier, facultatif, schema, texte, type Outil } from '../domain/outil.js';
 import {
   ETATS,
+  LECTURES_NOTIFICATIONS,
   JournalArgs,
+  NotificationsArgs,
   RechercheAttestationsArgs,
   RecherchePrestatairesArgs,
   RechercheTexteArgs,
@@ -44,6 +47,7 @@ const contient = (valeur: string, cherche: string): boolean => {
 };
 
 const ACTIONS_PAR_PAGE = 10;
+const NOTIFICATIONS_MAXIMUM = 20;
 const court = (valeur: string) => (valeur.length > 80 ? `${valeur.slice(0, 80)}…` : valeur);
 
 /** Une action peut toucher plus de 1 000 lignes : on en donne le nombre et les premières. */
@@ -92,6 +96,7 @@ export class OutilsConsultation {
     private readonly statistiques: StatistiquesService,
     private readonly statistiquesNominatives: StatistiquesRepository,
     private readonly journal: JournalService,
+    private readonly notifications: NotificationLectureService,
   ) {}
 
   readonly outils: readonly Outil[] = [
@@ -258,6 +263,32 @@ export class OutilsConsultation {
       executer: async ({ du, au, page }) => {
         const { total, actions } = await this.journal.lister(du, au, page, ACTIONS_PAR_PAGE);
         return { total, page, pages: Math.ceil(total / ACTIONS_PAR_PAGE), actions: actions.map(condenser) };
+      },
+    }),
+
+    consultation<NotificationsArgs>({
+      nom: 'lire_notifications',
+      titre: 'Lire les notifications',
+      description: 'Notifications de l’utilisateur, les plus récentes d’abord, et nombre de non lues. Ne les marque pas comme lues.',
+      parametres: schema({ statut: facultatif(choix(LECTURES_NOTIFICATIONS, 'Lues ou non lues.')) }),
+      champs: [{
+        type: 'choix', nom: 'statut', libelle: 'Notifications', question: 'Lesquelles ?', facultatif: true,
+        options: async () => [{ valeur: 'NON_LUE', libelle: 'Non lues' }, { valeur: 'LUE', libelle: 'Lues' }],
+      }],
+      dto: NotificationsArgs,
+      permissions: [PERMISSIONS.assistant.utiliser],
+      executer: async ({ statut }, { utilisateur }) => {
+        const [page, nonLues] = await Promise.all([
+          this.notifications.lister(utilisateur.id, { statut, taille: NOTIFICATIONS_MAXIMUM }),
+          this.notifications.compterNonLues(utilisateur.id),
+        ]);
+        return {
+          nonLues,
+          listeComplete: page.curseurSuivant === null,
+          notifications: page.notifications.map(({ titre, message, acteurNom, creeeLe, statut: lecture }) => ({
+            titre, message, auteur: acteurNom, date: jourLocal(new Date(creeeLe)), lue: lecture === 'LUE',
+          })),
+        };
       },
     }),
   ];

@@ -14,7 +14,7 @@ import {
 import { ERREURS, ErreurAssistant } from './domain/erreurs.js';
 import { ActionsService } from './services/actions.service.js';
 import { ElementsService } from './services/elements.service.js';
-import { ConversationService, type Evenement, type LectureComplete } from './services/conversation.service.js';
+import { ConversationService, type DemandeComplete, type Evenement } from './services/conversation.service.js';
 
 /** Assistant : chacun ne voit que ses propres conversations. */
 @ApiTags('Assistant')
@@ -55,17 +55,17 @@ export class AssistantController {
   @ApiProduces('text/event-stream')
   @ApiOkResponse({ schema: { type: 'string' } })
   completer(
-    @Body() { conversationId, outil, valeurs }: ReponseComplementDto,
+    @Body() { conversationId, outil, valeurs, remplace }: ReponseComplementDto,
     @AuthCourante() { utilisateur }: AuthContext,
     @Res() reponse: Response,
   ): Promise<void> {
-    return this.diffuser(utilisateur, reponse, () => this.conversations.completer(utilisateur, conversationId, outil, valeurs));
+    return this.diffuser(utilisateur, reponse, () => this.conversations.completer(utilisateur, conversationId, outil, valeurs, remplace));
   }
 
   private async diffuser(
     utilisateur: AuthContext['utilisateur'],
     reponse: Response,
-    ouvrir: () => Promise<{ id: string; elementOuvert?: string; lecture?: LectureComplete }>,
+    ouvrir: () => Promise<{ id: string; elementOuvert?: string; complete?: DemandeComplete }>,
   ): Promise<void> {
     // Écouté dès maintenant : la page peut se fermer pendant l'enregistrement de la question.
     const interruption = new AbortController();

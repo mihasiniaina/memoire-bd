@@ -1,6 +1,6 @@
 # Assistant : code à implémenter
 
-Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis sont dans `src/` ; le reste n'y est pas encore.
+Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis et la livraison 6a sont dans `src/` ; le reste n'y est pas encore.
 
 ## Backend (`memoire-bd`)
 
@@ -3588,7 +3588,7 @@ http
 
 ### Étape 5 bis : moyens de compléter une demande
 
-Code tel qu’il est dans `src/`, en différence avec l’étape 5.
+Code tel qu’il est dans `src/`, en différence avec l’étape 5. Les fichiers nouveaux sont dans leur version actuelle, livraison 6a comprise.
 
 #### Nouveau : `prisma/migrations/20261227090000_assistant_complement/migration.sql`
 
@@ -3600,6 +3600,7 @@ ALTER TABLE "assistant"."messages" ADD COLUMN "complement" JSONB;
 #### Nouveau : `src/modules/assistant/domain/complement.ts`
 
 ```ts
+import { BadRequestException } from '@nestjs/common';
 import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
 
 export type TypeChamp = 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
@@ -3607,6 +3608,8 @@ export type TypeChamp = 'periode' | 'texte' | 'choix' | 'personne' | 'prestatair
 export interface OptionChamp {
   valeur: string;
   libelle: string;
+  /** Autre façon de nommer la même option, par exemple un nom sans son code. */
+  nom?: string;
 }
 
 /** Ce que l'écran demande pour remplir un ou plusieurs paramètres d'un outil. */
@@ -3636,6 +3639,8 @@ export interface ChampAffiche {
 export interface Complement {
   outil: string;
   titre: string;
+  /** Absent des demandes enregistrées avant les actions : ce sont des lectures. */
+  genre?: Outil['genre'];
   champs: ChampAffiche[];
   /** Champs dont l'écran affiche le moyen de saisie. */
   demandes: string[];
@@ -3645,9 +3650,52 @@ export interface Complement {
   libelles: Record<string, string>;
   /** Nom à chercher, quand la personne ou le prestataire n'est pas identifié. */
   recherches: Record<string, string>;
+  /** Pourquoi une valeur donnée est redemandée. */
+  erreurs?: Record<string, string>;
+}
+
+/** Valeurs refusées, avec un message par champ : l'écran l'affiche sous le champ. */
+export class ValeurRefusee extends BadRequestException {
+  constructor(readonly champs: Record<string, string>) {
+    super({ statusCode: 400, message: Object.values(champs).join(' '), champs });
+  }
 }
 
 export const parametresDe = ({ type, nom }: Pick<Champ, 'type' | 'nom'>): string[] => (type === 'periode' ? ['du', 'au'] : [nom]);
+
+const VALEURS = {
+  type: 'array',
+  description: 'Paramètres que l’utilisateur a donnés, et seulement ceux-là. Liste vide si aucun.',
+  items: schema({
+    parametre: texte('Nom exact du paramètre.'),
+    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient.'),
+  }),
+};
+
+export const PREPARER_ACTION = 'preparer_action';
+
+/**
+ * Une seule fonction pour toutes les actions permises : une par action userait la limite
+ * gratuite à chaque question. `null` si l'utilisateur ne peut rien modifier.
+ */
+export function preparerAction(actions: readonly Outil[]) {
+  if (actions.length === 0) return null;
+  const lignes = actions.map(({ nom, titre, champs }) => {
+    const parametres = champs.map((champ) => `${champ.nom}${champ.facultatif ? '?' : ''} = ${champ.libelle}`);
+    return `- ${nom} : ${titre} (${parametres.join(' ; ')})`;
+  });
+  return {
+    nom: PREPARER_ACTION,
+    description: [
+      'Prépare une modification demandée par l’utilisateur. RIEN n’est fait : l’application demande ce qui manque, puis affiche une carte que lui seul peut confirmer. À appeler même s’il manque des valeurs. Un appel par élément à créer ou modifier. Actions :',
+      ...lignes,
+    ].join('\n'),
+    parametres: schema({
+      action: { type: 'string', enum: actions.map(({ nom }) => nom), description: 'Nom de l’action.' },
+      valeurs: VALEURS,
+    }),
+  };
+}
 
 export const COMPLETER_DEMANDE = {
   nom: 'completer_demande',
@@ -3655,14 +3703,7 @@ export const COMPLETER_DEMANDE = {
     'À appeler quand tu sais quel outil de lecture utiliser mais qu’il manque une information pour l’appeler. L’application affiche elle-même le moyen de la donner (mois, liste, recherche d’une personne) et attend la réponse.',
   parametres: schema({
     outil: texte('Nom exact de l’outil de lecture à compléter.'),
-    valeurs: {
-      type: 'array',
-      description: 'Paramètres que l’utilisateur a donnés, et seulement ceux-là. Liste vide si aucun.',
-      items: schema({
-        parametre: texte('Nom exact du paramètre de l’outil.'),
-        valeur: texte('Sa valeur. Pour idpBeneficiaire ou prestataireID, le nom écrit par l’utilisateur convient si l’identifiant est inconnu.'),
-      }),
-    },
+    valeurs: VALEURS,
     demander: {
       type: 'array',
       description: 'Noms des paramètres facultatifs à demander aussi, parce qu’ils changent la réponse. Les obligatoires sont toujours demandés.',
@@ -3681,7 +3722,7 @@ export const garderValeurs = (bruts: unknown): Valeurs =>
 
 /** Forme envoyée par le modèle, lue sans lui faire confiance. */
 export function lireDemande(bruts: unknown): { outil: string; valeurs: Valeurs; demander: string[] } {
-  const { outil, valeurs, demander } = (bruts ?? {}) as { outil?: unknown; valeurs?: unknown; demander?: unknown };
+  const { action, outil = action, valeurs, demander } = (bruts ?? {}) as Record<string, unknown>;
   const paires = (Array.isArray(valeurs) ? valeurs : []).map((paire) => {
     const { parametre, valeur } = (paire ?? {}) as { parametre?: unknown; valeur?: unknown };
     return [String(parametre), valeur] as const;
@@ -3710,7 +3751,8 @@ const connus = (complement: Complement): string[] =>
 /** Trace de la demande, relue par le modèle aux questions suivantes. */
 export const texteDemande = (complement: Complement): string => {
   const demandes = complement.champs.filter(({ nom }) => complement.demandes.includes(nom)).map(({ libelle }) => libelle);
-  return [`Informations demandées pour « ${complement.titre} » : ${demandes.join(', ')}.`, ...connus(complement)].join('\n');
+  const refus = Object.values(complement.erreurs ?? {}).map((raison) => `Refusé : ${raison}`);
+  return [`Informations demandées pour « ${complement.titre} » : ${demandes.join(', ')}.`, ...connus(complement), ...refus].join('\n');
 };
 
 /** Message de l'utilisateur, écrit pour lui à partir de ses choix. */
@@ -3723,16 +3765,16 @@ export const texteReponse = (complement: Complement): string => {
 #### Nouveau : `src/modules/assistant/services/complements.service.ts`
 
 ```ts
-import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { messageClient } from '../../../common/errors/message-client.js';
 import { cleTexte } from '../../../common/utils/cle-texte.js';
 import { periodeMois } from '../../../common/utils/periode-mois.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
-  parametresDe, type Champ, type ChampAffiche, type Complement, type OptionChamp, type TypeChamp, type Valeurs,
+  parametresDe, ValeurRefusee, type Champ, type ChampAffiche, type Complement, type OptionChamp, type TypeChamp, type Valeurs,
 } from '../domain/complement.js';
-import type { OutilConsultation } from '../domain/outil.js';
-import { ExecuteurOutilsService } from './executeur-outils.service.js';
+import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
+import { ExecuteurOutilsService, refusParChamp } from './executeur-outils.service.js';
 
 const MOIS = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TEXTE_MAX = 100;
@@ -3744,68 +3786,96 @@ const MANQUE: Record<TypeChamp, string> = {
   prestataire: 'Choisissez un prestataire.',
 };
 
-/** Champ connu, absent (`null`), ou refusé avec la raison. */
-type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string } | null;
+/** Champ connu, absent (`null`), ou refusé avec la raison. `saisie` : valeur gardée pour la corriger. */
+type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string; saisie?: string } | null;
 
 const nommerMois = (mois: string, avecAnnee = true) =>
   new Date(`${mois}-01T00:00:00Z`).toLocaleDateString('fr-FR', {
     month: 'long', timeZone: 'UTC', ...(avecAnnee && { year: 'numeric' }),
   });
 
-/** Complète les paramètres d'une lecture avec l'utilisateur, au lieu de laisser le modèle deviner. */
+/** Complète les paramètres d'une lecture ou d'une action avec l'utilisateur, au lieu de laisser le modèle deviner. */
 @Injectable()
 export class ComplementsService {
   constructor(private readonly executeur: ExecuteurOutilsService) {}
 
-  /** Ce qu'il faut afficher, ou `null` si rien ne manque. Une valeur fausse est redemandée. */
+  /** Ce qui est compris, et dans `demandes` ce qu'il faut demander. Une valeur fausse est redemandée. */
   async demander(
-    outil: OutilConsultation<never>,
+    outil: Outil,
     valeurs: Valeurs,
     demander: readonly string[],
     utilisateur: UtilisateurAuthentifie,
-  ): Promise<Complement | null> {
+  ): Promise<Complement> {
     const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur);
     complement.demandes = complement.champs
       .filter((champ) => champ.nom in erreurs || (!(champ.nom in complement.libelles) && parametresDe(champ).some((nom) => demander.includes(nom))))
       .map(({ nom }) => nom);
-    return complement.demandes.length > 0 ? complement : null;
+    // Un nom à chercher n'est pas une faute : l'écran affiche les résultats.
+    const refus = Object.entries(erreurs).filter(([nom]) => !(nom in complement.recherches) && !this.manque(complement, nom, erreurs));
+    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
+    return complement;
   }
 
   /**
    * Vérifie la réponse de l'utilisateur.
    *
-   * @throws BadRequestException avec un message par champ dans `champs`.
+   * @throws ValeurRefusee avec un message par champ.
    */
-  async verifier(outil: OutilConsultation<never>, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
+  async verifier(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
     const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur);
-    if (Object.keys(erreurs).length > 0) {
-      throw new BadRequestException({ statusCode: 400, message: Object.values(erreurs).join(' '), champs: erreurs });
-    }
+    if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
     return complement;
   }
 
-  private async lire(outil: OutilConsultation<never>, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
+  private manque({ champs }: Complement, nom: string, erreurs: Record<string, string>): boolean {
+    const champ = champs.find((connu) => connu.nom === nom);
+    return champ !== undefined && erreurs[nom] === MANQUE[champ.type];
+  }
+
+  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
     const complement: Complement = {
-      outil: outil.nom, titre: outil.titre, champs: [], demandes: [], valeurs: {}, libelles: {}, recherches: {},
+      outil: outil.nom, titre: outil.titre, genre: outil.genre, champs: [], demandes: [], valeurs: {}, libelles: {}, recherches: {},
     };
     const erreurs: Record<string, string> = {};
     for (const champ of outil.champs) {
       const { type, nom, libelle, question, facultatif } = champ;
       const affiche: ChampAffiche = { type, nom, libelle, question, obligatoire: !facultatif };
-      if (champ.options) affiche.options = await champ.options();
+      const options = (await champ.options?.()) ?? [];
+      if (champ.options) affiche.options = options.map((option) => ({ valeur: option.valeur, libelle: option.libelle }));
       complement.champs.push(affiche);
-      const lu = await this.lireChamp(champ, affiche.options ?? [], valeurs, utilisateur);
+      const lu = await this.lireChamp(champ, options, valeurs, utilisateur);
       if (!lu) {
         if (!facultatif) erreurs[nom] = MANQUE[type];
       } else if ('erreur' in lu) {
         erreurs[nom] = lu.erreur;
         if (lu.recherche) complement.recherches[nom] = lu.recherche;
+        if (lu.saisie) complement.valeurs[nom] = lu.saisie;
       } else {
         Object.assign(complement.valeurs, lu.valeurs);
         complement.libelles[nom] = lu.libelle;
       }
     }
+    if (outil.genre === 'action' && Object.keys(erreurs).length === 0) {
+      Object.assign(erreurs, await this.essayer(outil, complement.valeurs, utilisateur));
+      // La valeur refusée reste dans le champ, sans passer pour acceptée.
+      for (const nom of Object.keys(erreurs)) delete complement.libelles[nom];
+    }
     return { complement, erreurs };
+  }
+
+  /** Règles de l'API puis préparation, sans rien enregistrer : un refus se voit avant la carte. */
+  private async essayer(
+    outil: OutilAction<never>, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie,
+  ): Promise<Record<string, string>> {
+    const refus = await refusParChamp(outil, valeurs);
+    if (Object.keys(refus).length > 0) return refus;
+    try {
+      await outil.preparer(await this.executeur.valider(outil, valeurs, utilisateur), { utilisateur });
+      return {};
+    } catch (erreur) {
+      if (erreur instanceof ValeurRefusee) return erreur.champs;
+      throw erreur;
+    }
   }
 
   private async lireChamp(
@@ -3820,10 +3890,10 @@ export class ComplementsService {
     switch (type) {
       case 'texte':
         return valeur.length > TEXTE_MAX
-          ? { erreur: `${TEXTE_MAX} caractères au plus.` }
+          ? { erreur: `${TEXTE_MAX} caractères au plus.`, saisie: valeur.slice(0, TEXTE_MAX) }
           : { valeurs: { [nom]: valeur }, libelle: valeur };
       case 'choix': {
-        const option = options.find((o) => o.valeur === valeur || cleTexte(o.libelle) === cleTexte(valeur));
+        const option = choisir(options, valeur);
         return option
           ? { valeurs: { [nom]: option.valeur }, libelle: option.libelle }
           : { erreur: `« ${valeur.slice(0, 40)} » n’est pas dans la liste.` };
@@ -3865,6 +3935,15 @@ export class ComplementsService {
   }
 }
 
+/** Valeur exacte, ou même nom à l'écriture près. Deux options de même nom : l'utilisateur choisit. */
+function choisir(options: readonly OptionChamp[], saisie: string): OptionChamp | undefined {
+  const exacte = options.find(({ valeur }) => valeur === saisie);
+  if (exacte) return exacte;
+  const cle = cleTexte(saisie);
+  const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? ''].some((texte) => cleTexte(texte) === cle)) : [];
+  return proches.length === 1 ? proches[0] : undefined;
+}
+
 function lirePeriode(valeurs: Valeurs): Lecture {
   // Un seul mois donné vaut pour les deux.
   const du = String(valeurs.du ?? valeurs.au ?? '');
@@ -3887,7 +3966,7 @@ function lirePeriode(valeurs: Valeurs): Lecture {
 ```ts
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import { CODES_PERMISSIONS, PERMISSIONS } from '../../securite/permissions/permission-codes.js';
-import { garderValeurs, lireDemande, texteDemande, texteReponse } from '../domain/complement.js';
+import { garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse } from '../domain/complement.js';
 import type { OutilConsultation } from '../domain/outil.js';
 import { OutilsConsultation } from '../outils/consultation.outils.js';
 import { ComplementsService } from './complements.service.js';
@@ -3905,7 +3984,7 @@ const { outils } = new OutilsConsultation(
   { findAll: async () => [personne('RABE', 'Jean', 12, '12-A'), personne('RABE', 'Marie', 47, '47-A')] } as never,
   { findAll: async () => [prestataire(1, 'Clinique du Lac', 1, 'Radiologie', 'Échographie'), prestataire(2, 'Pharmacie', 1, 'Radiologie')] } as never,
   { findAll: async () => [{ id: 1, nom: 'Antsirabé' }, { id: 2, nom: 'Toliara' }] } as never,
-  {} as never, {} as never, {} as never, {} as never,
+  {} as never, {} as never, {} as never, {} as never, {} as never,
 );
 const complements = new ComplementsService(new ExecuteurOutilsService(outils));
 const outil = (nom: string) => outils.find((o) => o.nom === nom) as OutilConsultation<never>;
@@ -3917,33 +3996,34 @@ const refus = (nom: string, valeurs: object) => verifier(nom, valeurs).then(() =
 describe('Ce qui manque', () => {
   it('garde la période comprise et cherche le nom donné à la place d’un identifiant', async () => {
     const complement = await demander('statistiques_beneficiaire', { idpBeneficiaire: 'Rabe', du: '2026-12', au: '2026-12' });
+    expect(complement.erreurs).toBeUndefined(); // un nom à chercher n'est pas une faute
     expect(complement).toMatchObject({
       demandes: ['idpBeneficiaire'], valeurs: { du: '2026-12', au: '2026-12' },
       libelles: { periode: 'décembre 2026' }, recherches: { idpBeneficiaire: 'Rabe' },
     });
-    expect(texteDemande(complement!)).toBe('Informations demandées pour « Voir les prestations d’une personne » : Personne.\nPériode : décembre 2026');
+    expect(texteDemande(complement)).toBe('Informations demandées pour « Voir les prestations d’une personne » : Personne.\nPériode : décembre 2026');
   });
 
   it('reconnaît un identifiant exact, et n’affiche rien quand tout est connu', async () => {
     expect(await demander('statistiques_beneficiaire', { idpBeneficiaire: '12-A' })).toMatchObject({
       demandes: ['periode'], libelles: { idpBeneficiaire: 'RABE Jean, matricule 12' },
     });
-    expect(await demander('statistiques_beneficiaire', { idpBeneficiaire: '12-A', du: '2026-12' })).toBeNull();
-    expect(await demander('rechercher_attestations', {})).toBeNull(); // tout est facultatif
+    expect((await demander('statistiques_beneficiaire', { idpBeneficiaire: '12-A', du: '2026-12' })).demandes).toEqual([]);
+    expect((await demander('rechercher_attestations', {})).demandes).toEqual([]); // tout est facultatif
   });
 
   it('redemande une valeur inventée ou fausse au lieu de l’ignorer', async () => {
     expect(await demander('resumer_journal', { du: '2026-13', au: '2026-12' })).toMatchObject({ demandes: ['periode'], valeurs: {} });
     expect(await demander('rechercher_attestations', { etat: 'PERDUE', prestataireID: '99' })).toMatchObject({
-      demandes: ['etat', 'prestataireID'], recherches: { prestataireID: '99' },
+      demandes: ['etat', 'prestataireID'], recherches: { prestataireID: '99' }, erreurs: { etat: '« PERDUE » n’est pas dans la liste.' },
     });
   });
 
   it('propose les facultatifs demandés, avec les valeurs qui existent', async () => {
     const complement = await demander('rechercher_prestataires', { prestation: 'echographie' }, ['ville', 'inconnu']);
     expect(complement).toMatchObject({ demandes: ['ville'], valeurs: { prestation: 'Échographie' } });
-    expect(complement!.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
-    expect((await demander('rechercher_attestations', {}, ['du']))!.demandes).toEqual(['periode']);
+    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
+    expect((await demander('rechercher_attestations', {}, ['du'])).demandes).toEqual(['periode']);
   });
 
   it('ne cherche pas une personne sans le droit de la consulter', async () => {
@@ -3954,6 +4034,8 @@ describe('Ce qui manque', () => {
   it('lit la demande du modèle sans lui faire confiance', () => {
     expect(lireDemande({ outil: 'x', valeurs: [{ parametre: 'du', valeur: ' ' }, { parametre: 'au', valeur: {} }, null, { parametre: 'nom', valeur: 'A' }], demander: [1, 'nom'] }))
       .toEqual({ outil: 'x', valeurs: { nom: 'A' }, demander: ['nom'] });
+    expect(lireDemande({ action: 'creer_lieu' }).outil).toBe('creer_lieu');
+    expect(preparerAction([])).toBeNull();
     expect(lireDemande(null)).toEqual({ outil: '', valeurs: {}, demander: [] });
   });
 });
@@ -4705,7 +4787,1752 @@ describe('Réponse à l’écran', () => {
    if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null }, 'chercher un prestataire');
 ```
 
-### Étape 6 : actions de gestion
+### Étape 6a : mécanique commune et référentiels
+
+Code tel qu’il est dans `src/`, en différence avec l’étape 5 bis.
+
+#### Nouveau : `src/modules/assistant/outils/referentiels.outils.ts`
+
+```ts
+import { Injectable } from '@nestjs/common';
+import { cleTexte } from '../../../common/utils/cle-texte.js';
+import { CreateAgentCategoryDto } from '../../agent-category/dtos/agent-category.dto.js';
+import { ReadAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.read.js';
+import { SaveAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.save.js';
+import { UpdateAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.update.js';
+import { CreateLieuDto } from '../../location/dtos/location.dto.js';
+import { ReadLieuUseCase } from '../../location/use-cases/location.read.js';
+import { SaveLieuUseCase } from '../../location/use-cases/location.save.js';
+import { UpdateLieuUseCase } from '../../location/use-cases/location.update.js';
+import { CreateAgenceDto } from '../../organizational-structure/dtos/agence.dto.js';
+import { CreateDirectionDto } from '../../organizational-structure/dtos/direction.dto.js';
+import { CreateServiceDto } from '../../organizational-structure/dtos/service.dto.js';
+import { ReadAllAgencesUseCase } from '../../organizational-structure/use-cases/agence.read.js';
+import { CreateAgenceUseCase } from '../../organizational-structure/use-cases/agence.save.js';
+import { UpdateAgenceUseCase } from '../../organizational-structure/use-cases/agence.update.js';
+import { ReadAllDirectionsUseCase } from '../../organizational-structure/use-cases/direction.read.js';
+import { CreateDirectionUseCase } from '../../organizational-structure/use-cases/direction.save.js';
+import { UpdateDirectionUseCase } from '../../organizational-structure/use-cases/direction.update.js';
+import { ReadServiceUseCase } from '../../organizational-structure/use-cases/service.read.js';
+import { CreateServiceUseCase } from '../../organizational-structure/use-cases/service.save.js';
+import { UpdateServiceUseCase } from '../../organizational-structure/use-cases/service.update.js';
+import { CreatePrestationDto } from '../../prestation/dtos/prestation.dto.js';
+import { ReadPrestationUseCase } from '../../prestation/use-cases/prestation.read.js';
+import { SavePrestationUseCase } from '../../prestation/use-cases/prestation.save.js';
+import { UpdatePrestationUseCase } from '../../prestation/use-cases/prestation.update.js';
+import { CreateProviderCategoryDto } from '../../provider-category/dtos/provider-category.dto.js';
+import { ReadProviderCategoryUseCase } from '../../provider-category/use-cases/provider-category.read.js';
+import { SaveProviderCategoryUseCase } from '../../provider-category/use-cases/provider-category.save.js';
+import { UpdateProviderCategoryUseCase } from '../../provider-category/use-cases/provider-category.update.js';
+import { PERMISSIONS, type PermissionCode } from '../../securite/permissions/permission-codes.js';
+import { ValeurRefusee, type Champ } from '../domain/complement.js';
+import { action, choix, consultation, schema, type LigneProposition, type Outil } from '../domain/outil.js';
+import {
+  ModifierAgenceArgs, ModifierCategorieAgentArgs, ModifierCategoriePrestataireArgs, ModifierDirectionArgs, ModifierLieuArgs,
+  ModifierPrestationArgs, RattacherServiceArgs, REFERENTIELS, ReferentielArgs, RenommerServiceArgs,
+} from '../dtos/arguments-outils.dto.js';
+
+/** Élément d'un référentiel, désigné par `cle` : son code, ou son nom quand il n'a pas de code. */
+interface Fiche {
+  cle: string;
+  nom: string;
+  id: number;
+  version?: string;
+  /** Code de la direction, pour un service. */
+  direction?: string;
+  /** Champs donnés au modèle quand il lit la liste. */
+  lu: object;
+}
+
+type Arguments = Record<string, string>;
+type Dto = new () => object;
+
+/** Ce qui change d'un référentiel à l'autre ; le déroulement est le même pour tous. */
+interface Referentiel {
+  liste: (typeof REFERENTIELS)[number];
+  /** Nom du paramètre qui désigne l'élément à modifier. */
+  parametre: string;
+  un: string;
+  le: string;
+  feminin?: boolean;
+  droits: { lire: PermissionCode; creer: PermissionCode; modifier: PermissionCode };
+  lister: () => Promise<Fiche[]>;
+  /** Paramètre du nom, comme dans l'API, et son libellé. */
+  nom: string;
+  libelleNom: string;
+  /** Noms que la base refuse comme doublons. Absent quand un code distingue les éléments. */
+  doublon?: (a: string, b: string) => boolean;
+  /** Paramètre du code choisi à la création, s'il y en a un. */
+  code?: string;
+  creation: { nom: string; dto: Dto; route: string; journal: string; executer: (a: Arguments) => Promise<unknown> };
+  modification: {
+    nom: string; dto: Dto; route: string; journal: string; precision?: string;
+    executer: (fiche: Fiche, nouveau: string, version?: Date) => Promise<unknown>;
+  };
+}
+
+const nommer = ({ cle, nom }: Fiche) => (cle === nom ? nom : `${nom} (${cle})`);
+const champTexte = (nom: string, libelle: string, question: string): Champ => ({ type: 'texte', nom, libelle, question });
+const sansCasse = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * Référentiels : liste, création et modification. `preparer` signale un doublon avant la
+ * carte ; la base le refuse de toute façon, y compris contre un élément masqué.
+ */
+@Injectable()
+export class OutilsReferentiels {
+  constructor(
+    private readonly lectureLieux: ReadLieuUseCase,
+    private readonly creationLieu: SaveLieuUseCase,
+    private readonly modificationLieu: UpdateLieuUseCase,
+    private readonly lecturePrestations: ReadPrestationUseCase,
+    private readonly creationPrestation: SavePrestationUseCase,
+    private readonly modificationPrestation: UpdatePrestationUseCase,
+    private readonly lectureCategoriesAgents: ReadAgentCategoryUseCase,
+    private readonly creationCategorieAgent: SaveAgentCategoryUseCase,
+    private readonly modificationCategorieAgent: UpdateAgentCategoryUseCase,
+    private readonly lectureCategoriesPrestataires: ReadProviderCategoryUseCase,
+    private readonly creationCategoriePrestataire: SaveProviderCategoryUseCase,
+    private readonly modificationCategoriePrestataire: UpdateProviderCategoryUseCase,
+    private readonly lectureAgences: ReadAllAgencesUseCase,
+    private readonly creationAgence: CreateAgenceUseCase,
+    private readonly modificationAgence: UpdateAgenceUseCase,
+    private readonly lectureDirections: ReadAllDirectionsUseCase,
+    private readonly creationDirection: CreateDirectionUseCase,
+    private readonly modificationDirection: UpdateDirectionUseCase,
+    private readonly lectureServices: ReadServiceUseCase,
+    private readonly creationService: CreateServiceUseCase,
+    private readonly modificationService: UpdateServiceUseCase,
+  ) {}
+
+  private readonly directions = async (): Promise<Fiche[]> =>
+    (await this.lectureDirections.findAll()).map(({ codeDirection: cle, nom, version, services }) => ({
+      cle, nom, id: 0, version, lu: { code: cle, nom, services: services.length },
+    }));
+
+  private readonly referentiels: readonly Referentiel[] = [
+    {
+      liste: 'lieux', parametre: 'lieu', un: 'un lieu', le: 'le lieu', nom: 'nom', libelleNom: 'Nom', doublon: sansCasse,
+      droits: PERMISSIONS.lieux,
+      lister: async () => (await this.lectureLieux.findAll()).map(({ id, nom, version }) => ({ cle: nom, nom, id, version, lu: { nom } })),
+      creation: {
+        nom: 'creer_lieu', dto: CreateLieuDto, route: 'POST /locations', journal: 'Création d’un lieu',
+        executer: ({ nom }) => this.creationLieu.execute({ nom }),
+      },
+      modification: {
+        nom: 'modifier_lieu', dto: ModifierLieuArgs, route: 'PATCH /locations/:id', journal: 'Modification d’un lieu',
+        executer: ({ id }, nom, version) => this.modificationLieu.updatePartial(id, { nom }, version),
+      },
+    },
+    {
+      liste: 'prestations', parametre: 'prestation', un: 'une prestation', le: 'la prestation', feminin: true,
+      nom: 'nom', libelleNom: 'Nom', doublon: (a, b) => cleTexte(a) === cleTexte(b), droits: PERMISSIONS.prestations,
+      lister: async () => (await this.lecturePrestations.findAll()).map(({ id, nom, version, nombrePrestataires }) => ({
+        cle: nom, nom, id, version, lu: { nom, nombrePrestataires },
+      })),
+      creation: {
+        nom: 'creer_prestation', dto: CreatePrestationDto, route: 'POST /prestations', journal: 'Création d’une prestation',
+        executer: ({ nom }) => this.creationPrestation.execute({ nom }),
+      },
+      modification: {
+        nom: 'modifier_prestation', dto: ModifierPrestationArgs, route: 'PATCH /prestations/:id', journal: 'Modification d’une prestation',
+        precision: 'Les attestations déjà créées gardent l’ancien nom',
+        executer: ({ id }, nom, version) => this.modificationPrestation.updatePartial(id, { nom }, version),
+      },
+    },
+    {
+      liste: 'categories_agents', parametre: 'categorieAgent', un: 'une catégorie d’agent', le: 'la catégorie d’agent', feminin: true,
+      nom: 'codeCategory', libelleNom: 'Code', doublon: (a, b) => a === b, droits: PERMISSIONS.categories,
+      lister: async () => (await this.lectureCategoriesAgents.findAll()).map(({ id, codeCategory: nom, version }) => ({
+        cle: nom, nom, id, version, lu: { code: nom },
+      })),
+      creation: {
+        nom: 'creer_categorie_agent', dto: CreateAgentCategoryDto, route: 'POST /agent-categories', journal: 'Création d’une catégorie d’agent',
+        executer: ({ codeCategory }) => this.creationCategorieAgent.execute({ codeCategory }),
+      },
+      modification: {
+        nom: 'modifier_categorie_agent', dto: ModifierCategorieAgentArgs, route: 'PATCH /agent-categories/:id', journal: 'Modification d’une catégorie d’agent',
+        executer: ({ id }, codeCategory, version) => this.modificationCategorieAgent.updatePartial(id, { codeCategory }, version),
+      },
+    },
+    {
+      liste: 'categories_prestataires', parametre: 'categoriePrestataire', un: 'une catégorie de prestataire',
+      le: 'la catégorie de prestataire', feminin: true, nom: 'nom', libelleNom: 'Nom', doublon: sansCasse, droits: PERMISSIONS.categories,
+      lister: async () => (await this.lectureCategoriesPrestataires.findAll()).map(({ id, nom, version }) => ({ cle: nom, nom, id, version, lu: { nom } })),
+      creation: {
+        nom: 'creer_categorie_prestataire', dto: CreateProviderCategoryDto, route: 'POST /provider-categories', journal: 'Création d’une catégorie de prestataire',
+        executer: ({ nom }) => this.creationCategoriePrestataire.execute({ nom }),
+      },
+      modification: {
+        nom: 'modifier_categorie_prestataire', dto: ModifierCategoriePrestataireArgs, route: 'PATCH /provider-categories/:id',
+        journal: 'Modification d’une catégorie de prestataire',
+        executer: ({ id }, nom, version) => this.modificationCategoriePrestataire.updatePartial(id, { nom }, version),
+      },
+    },
+    {
+      liste: 'agences', parametre: 'agence', un: 'une agence', le: 'l’agence', feminin: true,
+      code: 'codeAgence', nom: 'nomAgence', libelleNom: 'Nom', droits: PERMISSIONS.structures,
+      lister: async () => (await this.lectureAgences.findAll()).map(({ codeAgence: cle, nomAgence: nom, version }) => ({
+        cle, nom, id: 0, version, lu: { code: cle, nom },
+      })),
+      creation: {
+        nom: 'creer_agence', dto: CreateAgenceDto, route: 'POST /organizational-structures/agencies', journal: 'Création d’une agence',
+        executer: ({ codeAgence, nomAgence }) => this.creationAgence.execute({ codeAgence, nomAgence }),
+      },
+      modification: {
+        nom: 'modifier_agence', dto: ModifierAgenceArgs, route: 'PATCH /organizational-structures/agencies/:code', journal: 'Modification d’une agence',
+        executer: ({ cle: codeAgence }, nomAgence, version) => this.modificationAgence.execute({ codeAgence, nomAgence }, version),
+      },
+    },
+    {
+      liste: 'directions', parametre: 'direction', un: 'une direction', le: 'la direction', feminin: true,
+      code: 'codeDirection', nom: 'nomDirection', libelleNom: 'Nom', droits: PERMISSIONS.structures, lister: this.directions,
+      creation: {
+        nom: 'creer_direction', dto: CreateDirectionDto, route: 'POST /organizational-structures/directions', journal: 'Création d’une direction',
+        executer: ({ codeDirection, nomDirection }) => this.creationDirection.execute({ codeDirection, nomDirection }),
+      },
+      modification: {
+        nom: 'modifier_direction', dto: ModifierDirectionArgs, route: 'PATCH /organizational-structures/directions/:code', journal: 'Modification d’une direction',
+        executer: ({ cle: codeDirection }, nomDirection, version) => this.modificationDirection.execute({ codeDirection, nomDirection }, version),
+      },
+    },
+    {
+      liste: 'services', parametre: 'service', un: 'un service', le: 'le service',
+      code: 'codeService', nom: 'nomService', libelleNom: 'Nom', droits: PERMISSIONS.structures,
+      lister: async () => (await this.lectureServices.findAll()).map(({ codeService: cle, nom, codeDirection: direction, version }) => ({
+        cle, nom, id: 0, version, direction, lu: { code: cle, nom, direction },
+      })),
+      creation: {
+        nom: 'creer_service', dto: CreateServiceDto, route: 'POST /organizational-structures/services', journal: 'Création d’un service',
+        executer: ({ codeService, nomService, codeDirection }) => this.creationService.execute({ codeService, nomService, codeDirection }),
+      },
+      modification: {
+        nom: 'renommer_service', dto: RenommerServiceArgs, route: 'PATCH /organizational-structures/services/:code/name', journal: 'Renommage d’un service',
+        executer: ({ cle: codeService }, nomService, version) => this.modificationService.updateNom({ codeService, nomService }, version),
+      },
+    },
+  ];
+
+  readonly outils: readonly Outil[] = [
+    consultation<ReferentielArgs>({
+      nom: 'lister_referentiel',
+      titre: 'Voir une liste de référence',
+      description: 'Liste complète des lieux, prestations, catégories, agences, directions ou services, avec leurs codes.',
+      parametres: schema({ liste: choix(REFERENTIELS, 'Liste à lire.') }),
+      champs: [{
+        type: 'choix', nom: 'liste', libelle: 'Liste', question: 'Quelle liste ?',
+        options: async () => [
+          { valeur: 'lieux', libelle: 'Lieux' }, { valeur: 'prestations', libelle: 'Prestations' },
+          { valeur: 'categories_agents', libelle: 'Catégories d’agents' },
+          { valeur: 'categories_prestataires', libelle: 'Catégories de prestataires' },
+          { valeur: 'agences', libelle: 'Agences' }, { valeur: 'directions', libelle: 'Directions' }, { valeur: 'services', libelle: 'Services' },
+        ],
+      }],
+      dto: ReferentielArgs,
+      permissions: [],
+      droitsSelon: ({ liste }) => [this.trouver(liste).droits.lire],
+      executer: async ({ liste }) => {
+        const fiches = await this.trouver(liste).lister();
+        return { total: fiches.length, listeComplete: true, elements: fiches.map(({ lu }) => lu) };
+      },
+    }),
+    ...this.referentiels.flatMap((referentiel) => [this.creer(referentiel), this.modifier(referentiel)]),
+    this.rattacher(),
+  ];
+
+  private trouver(liste: string): Referentiel {
+    return this.referentiels.find((referentiel) => referentiel.liste === liste)!;
+  }
+
+  private champListe({ parametre, le, lister }: Pick<Referentiel, 'parametre' | 'le' | 'lister'>, question: string): Champ {
+    const libelle = le.replace(/^(l’|le |la )/, '');
+    return {
+      type: 'choix', nom: parametre, libelle: libelle.charAt(0).toUpperCase() + libelle.slice(1), question,
+      options: async () => (await lister()).map((fiche) => ({ valeur: fiche.cle, libelle: nommer(fiche), nom: fiche.nom })),
+    };
+  }
+
+  private creer(referentiel: Referentiel): Outil {
+    const { un, le, feminin, droits, code, nom, libelleNom, lister, liste, doublon, creation } = referentiel;
+    const service = liste === 'services';
+    return action<Arguments>({
+      nom: creation.nom,
+      titre: `Ajouter ${un}`,
+      description: '',
+      champs: [
+        ...(code ? [champTexte(code, 'Code', 'Quel code ? Il doit être unique et ne change plus ensuite.')] : []),
+        champTexte(nom, libelleNom, libelleNom === 'Code' ? 'Quel code ?' : 'Quel nom ?'),
+        ...(service ? [this.champListe({ parametre: 'codeDirection', le: 'la direction', lister: this.directions }, 'Dans quelle direction ?')] : []),
+      ],
+      dto: creation.dto as new () => Arguments,
+      permissions: [droits.creer],
+      consulte: [droits.lire],
+      route: creation.route,
+      libelleJournal: creation.journal,
+      preparer: async (args) => {
+        const existants = await lister();
+        // Une agence et une direction ne peuvent pas partager un code : la base les range ensemble.
+        const codes = code && !service ? [...(await this.trouver('agences').lister()), ...(await this.directions())] : existants;
+        if (code && codes.some(({ cle }) => cle === args[code])) {
+          throw new ValeurRefusee({ [code]: `Le code « ${args[code]} » est déjà utilisé.` });
+        }
+        refuserDoublon(existants, args[nom], nom, doublon);
+        const lignes: LigneProposition[] = [...(code ? [{ champ: 'Code', apres: args[code] }] : []), { champ: libelleNom, apres: args[nom] }];
+        if (service) lignes.push({ champ: 'Direction', apres: await this.nommerDirection(args.codeDirection) });
+        return { titre: `Ajouter ${un}`, lignes };
+      },
+      executer: async (args) => {
+        await creation.executer(args);
+        return `C’est fait : ${le} « ${args[nom]} » est ajouté${feminin ? 'e' : ''}.`;
+      },
+    });
+  }
+
+  private modifier(referentiel: Referentiel): Outil {
+    const { un, le, droits, nom, libelleNom, lister, parametre, doublon, modification } = referentiel;
+    return action<Arguments>({
+      nom: modification.nom,
+      titre: `Renommer ${un}`,
+      description: '',
+      champs: [
+        this.champListe(referentiel, `Renommer ${le.startsWith('le ') ? 'quel' : 'quelle'} ${le.replace(/^(l’|le |la )/, '')} ?`),
+        champTexte(nom, `Nouveau ${libelleNom.toLowerCase()}`, `Quel nouveau ${libelleNom.toLowerCase()} ?`),
+      ],
+      dto: modification.dto as new () => Arguments,
+      permissions: [droits.modifier],
+      consulte: [droits.lire],
+      route: modification.route,
+      libelleJournal: modification.journal,
+      preparer: async (args) => {
+        const existants = await lister();
+        const fiche = designer(existants, args[parametre], parametre);
+        if (fiche.nom === args[nom]) throw new ValeurRefusee({ [nom]: `C’est déjà le ${libelleNom.toLowerCase()} actuel.` });
+        refuserDoublon(existants.filter((autre) => autre !== fiche), args[nom], nom, doublon);
+        return {
+          titre: `Renommer ${le} « ${nommer(fiche)} »`,
+          lignes: [
+            { champ: libelleNom, avant: fiche.nom, apres: args[nom] },
+            ...(modification.precision ? [{ champ: 'À savoir', apres: modification.precision }] : []),
+          ],
+          version: fiche.version,
+        };
+      },
+      executer: async (args, _contexte, version) => {
+        const fiche = designer(await lister(), args[parametre], parametre);
+        await modification.executer(fiche, args[nom], version);
+        return `C’est fait : ${le} « ${fiche.nom} » s’appelle maintenant « ${args[nom]} ».`;
+      },
+    });
+  }
+
+  private rattacher(): Outil {
+    const services = this.trouver('services');
+    return action<RattacherServiceArgs>({
+      nom: 'rattacher_service',
+      titre: 'Rattacher un service à une autre direction',
+      description: '',
+      champs: [
+        this.champListe(services, 'Quel service ?'),
+        this.champListe({ parametre: 'codeDirection', le: 'la direction', lister: this.directions }, 'À quelle direction ?'),
+      ],
+      dto: RattacherServiceArgs,
+      permissions: [PERMISSIONS.structures.modifier],
+      consulte: [PERMISSIONS.structures.lire],
+      route: 'PATCH /organizational-structures/services/:code/direction',
+      libelleJournal: 'Rattachement d’un service à une direction',
+      preparer: async ({ service, codeDirection }) => {
+        const fiche = designer(await services.lister(), service, 'service');
+        if (fiche.direction === codeDirection) throw new ValeurRefusee({ codeDirection: 'Le service est déjà dans cette direction.' });
+        return {
+          titre: `Rattacher le service « ${nommer(fiche)} »`,
+          lignes: [
+            { champ: 'Direction', avant: await this.nommerDirection(fiche.direction!), apres: await this.nommerDirection(codeDirection) },
+            { champ: 'À savoir', apres: 'Les agents du service changent aussi de direction' },
+          ],
+          version: fiche.version,
+        };
+      },
+      executer: async ({ service: codeService, codeDirection }, _contexte, version) => {
+        await this.modificationService.updateCodeDirection({ codeService, codeDirection }, version);
+        return `C’est fait : le service et ses agents sont rattachés à la direction « ${await this.nommerDirection(codeDirection)} ».`;
+      },
+    });
+  }
+
+  /** Une direction masquée par une demande de suppression n'a plus que son code. */
+  private async nommerDirection(code: string): Promise<string> {
+    const direction = (await this.directions()).find(({ cle }) => cle === code);
+    return direction ? nommer(direction) : code;
+  }
+}
+
+function designer(fiches: readonly Fiche[], cle: string, parametre: string): Fiche {
+  const fiche = fiches.find((connue) => connue.cle === cle);
+  if (!fiche) throw new ValeurRefusee({ [parametre]: `« ${cle} » n’existe plus : choisissez dans la liste.` });
+  return fiche;
+}
+
+function refuserDoublon(existants: readonly Fiche[], saisi: string, parametre: string, doublon: Referentiel['doublon']): void {
+  const semblable = doublon && existants.find(({ nom }) => doublon(nom, saisi));
+  if (semblable) throw new ValeurRefusee({ [parametre]: `« ${semblable.nom} » existe déjà.` });
+}
+```
+
+#### Nouveau : `src/modules/assistant/outils/referentiels.outils.spec.ts`
+
+```ts
+import { PGlite } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { PrismaClient } from '../../../generated/prisma/client.js';
+import type { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { AgentRepository } from '../../agent/repositories/agent.repository.js';
+import { AgentCategoryRepository } from '../../agent-category/repositories/agent-category.repository.js';
+import { ReadAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.read.js';
+import { SaveAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.save.js';
+import { UpdateAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.update.js';
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { LocationRepository } from '../../location/repositories/location.repository.js';
+import { ReadLieuUseCase } from '../../location/use-cases/location.read.js';
+import { SaveLieuUseCase } from '../../location/use-cases/location.save.js';
+import { UpdateLieuUseCase } from '../../location/use-cases/location.update.js';
+import { NotificationService } from '../../notification/notification.service.js';
+import { AgenceRepository } from '../../organizational-structure/repositories/agence.repository.js';
+import { DirectionRepository } from '../../organizational-structure/repositories/direction.repository.js';
+import { ServiceRepository } from '../../organizational-structure/repositories/service.repository.js';
+import { StructureOrganisationnelleRepository } from '../../organizational-structure/repositories/structure-orga.repository.js';
+import { ReadAllAgencesUseCase } from '../../organizational-structure/use-cases/agence.read.js';
+import { CreateAgenceUseCase } from '../../organizational-structure/use-cases/agence.save.js';
+import { UpdateAgenceUseCase } from '../../organizational-structure/use-cases/agence.update.js';
+import { ReadAllDirectionsUseCase } from '../../organizational-structure/use-cases/direction.read.js';
+import { CreateDirectionUseCase } from '../../organizational-structure/use-cases/direction.save.js';
+import { UpdateDirectionUseCase } from '../../organizational-structure/use-cases/direction.update.js';
+import { ReadServiceUseCase } from '../../organizational-structure/use-cases/service.read.js';
+import { CreateServiceUseCase } from '../../organizational-structure/use-cases/service.save.js';
+import { UpdateServiceUseCase } from '../../organizational-structure/use-cases/service.update.js';
+import { PrestationRepository } from '../../prestation/repositories/prestation.repository.js';
+import { ReadPrestationUseCase } from '../../prestation/use-cases/prestation.read.js';
+import { SavePrestationUseCase } from '../../prestation/use-cases/prestation.save.js';
+import { UpdatePrestationUseCase } from '../../prestation/use-cases/prestation.update.js';
+import { ProviderCategoryRepository } from '../../provider-category/repositories/provider-category.repository.js';
+import { ReadProviderCategoryUseCase } from '../../provider-category/use-cases/provider-category.read.js';
+import { SaveProviderCategoryUseCase } from '../../provider-category/use-cases/provider-category.save.js';
+import { UpdateProviderCategoryUseCase } from '../../provider-category/use-cases/provider-category.update.js';
+import { CODES_PERMISSIONS, PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+import { garderValeurs, type Valeurs } from '../domain/complement.js';
+import type { OutilAction, OutilConsultation } from '../domain/outil.js';
+import { ActionsService } from '../services/actions.service.js';
+import { ComplementsService } from '../services/complements.service.js';
+import { ExecuteurOutilsService } from '../services/executeur-outils.service.js';
+import { OutilsReferentiels } from './referentiels.outils.js';
+
+/** Les 15 actions, avec les vraies opérations de l'API, sur le schéma réel. */
+const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
+const avec = (...permissions: string[]): UtilisateurAuthentifie => ({
+  id: 7, keycloakId: null, email: null, nom: 'U', actif: true, roles: [], groupes: [], permissions,
+});
+const admin = avec(...CODES_PERMISSIONS);
+
+let db: PGlite;
+let prisma: PrismaClient;
+let executeur: ExecuteurOutilsService;
+let complements: ComplementsService;
+let actions: ActionsService;
+let conversationId: string;
+const journal = vi.fn();
+
+beforeAll(async () => {
+  db = new PGlite({ extensions: { btree_gist } });
+  for (const migration of readdirSync(DOSSIER).filter((nom) => !nom.endsWith('.toml')).sort()) {
+    await db.exec(readFileSync(join(DOSSIER, migration, 'migration.sql'), 'utf8'));
+  }
+  await db.exec(`SET TIME ZONE 'UTC'; INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'U')`);
+  prisma = new PrismaClient({ adapter: new PrismaPGlite(db) });
+  const p = prisma as unknown as PrismaService;
+  const n = new NotificationService(p, { declencher: () => undefined } as never);
+  const [lieux, prestations, agents, categories, types] = [
+    new LocationRepository(p), new PrestationRepository(p), new AgentRepository(p), new AgentCategoryRepository(p), new ProviderCategoryRepository(p),
+  ];
+  const [structures, agences, directions, services] = [
+    new StructureOrganisationnelleRepository(p), new AgenceRepository(p), new DirectionRepository(p), new ServiceRepository(p),
+  ];
+  const referentiels = new OutilsReferentiels(
+    new ReadLieuUseCase(lieux), new SaveLieuUseCase(lieux, n), new UpdateLieuUseCase(lieux, n),
+    new ReadPrestationUseCase(prestations), new SavePrestationUseCase(prestations, n), new UpdatePrestationUseCase(prestations, n),
+    new ReadAgentCategoryUseCase(categories), new SaveAgentCategoryUseCase(categories, n), new UpdateAgentCategoryUseCase(categories, n),
+    new ReadProviderCategoryUseCase(types), new SaveProviderCategoryUseCase(types, n), new UpdateProviderCategoryUseCase(types, n),
+    new ReadAllAgencesUseCase(agences), new CreateAgenceUseCase(p, structures, agences, n), new UpdateAgenceUseCase(agences, n),
+    new ReadAllDirectionsUseCase(directions), new CreateDirectionUseCase(p, structures, directions, n), new UpdateDirectionUseCase(directions, n),
+    new ReadServiceUseCase(services), new CreateServiceUseCase(services, n), new UpdateServiceUseCase(p, services, agents, n),
+  );
+  executeur = new ExecuteurOutilsService(referentiels.outils);
+  complements = new ComplementsService(executeur);
+  actions = new ActionsService(p, executeur, { setAction: journal } as never);
+  conversationId = (await prisma.conversationAssistant.create({ data: { utilisateurId: 7, titre: 'x' } })).id;
+}, 60_000);
+
+afterAll(async () => {
+  await prisma?.$disconnect();
+  await db?.close();
+});
+
+const outil = (nom: string, qui = admin) => executeur.trouver(nom, qui) as OutilAction<never>;
+const proposer = async (nom: string, valeurs: Valeurs) =>
+  actions.proposer(outil(nom), await complements.verifier(outil(nom), garderValeurs(valeurs), admin), conversationId, admin);
+const faire = async (nom: string, valeurs: Valeurs) => actions.confirmer((await proposer(nom, valeurs)).id, admin);
+const refus = (nom: string, valeurs: Valeurs) =>
+  complements.verifier(outil(nom), garderValeurs(valeurs), admin).then(() => null, (e: { champs?: object }) => e.champs);
+const lister = async (liste: string) => {
+  const lecture = executeur.trouver('lister_referentiel', admin) as OutilConsultation<never>;
+  return ((await lecture.executer(await executeur.valider(lecture, { liste }, admin), { utilisateur: admin })) as { elements: object[] }).elements;
+};
+
+describe('Créer puis renommer', () => {
+  // [liste, création, valeurs, renommage, élément, nouvelle valeur, lu ensuite]
+  it.each([
+    ['lieux', 'creer_lieu', { nom: '  ESSAI   Ville ' }, 'modifier_lieu', { lieu: 'essai ville', nom: 'ESSAI Bourg' }, { nom: 'ESSAI Bourg' }],
+    ['prestations', 'creer_prestation', { nom: 'ESSAI Soin' }, 'modifier_prestation', { prestation: 'ESSAI Soin', nom: 'ESSAI Cure' }, { nom: 'ESSAI Cure', nombrePrestataires: 0 }],
+    ['categories_agents', 'creer_categorie_agent', { codeCategory: 'E1' }, 'modifier_categorie_agent', { categorieAgent: 'E1', codeCategory: 'E2' }, { code: 'E2' }],
+    ['categories_prestataires', 'creer_categorie_prestataire', { nom: 'ESSAI Type' }, 'modifier_categorie_prestataire', { categoriePrestataire: 'ESSAI Type', nom: 'ESSAI Genre' }, { nom: 'ESSAI Genre' }],
+    ['agences', 'creer_agence', { codeAgence: 'AG-E', nomAgence: 'ESSAI Agence' }, 'modifier_agence', { agence: 'ESSAI Agence', nomAgence: 'ESSAI Bureau' }, { code: 'AG-E', nom: 'ESSAI Bureau' }],
+    ['directions', 'creer_direction', { codeDirection: 'D-E', nomDirection: 'ESSAI Direction' }, 'modifier_direction', { direction: 'D-E', nomDirection: 'ESSAI Pôle' }, { code: 'D-E', nom: 'ESSAI Pôle', services: 0 }],
+    ['services', 'creer_service', { codeService: 'S-E', nomService: 'ESSAI Service', codeDirection: 'ESSAI Pôle' }, 'renommer_service', { service: 'S-E', nomService: 'ESSAI Équipe' }, { code: 'S-E', nom: 'ESSAI Équipe', direction: 'D-E' }],
+  ])('%s', async (liste, creer, valeurs, renommer, changement, lu) => {
+    expect(await proposer(creer, valeurs)).toMatchObject({ statut: 'EN_ATTENTE' });
+    expect((await lister(liste)).filter((e) => JSON.stringify(e).includes('ESSAI') || JSON.stringify(e).includes('E1'))).toEqual([]); // rien avant le clic
+
+    expect(await faire(creer, valeurs)).toMatchObject({ statut: 'EXECUTEE', resultat: expect.stringMatching(/^C’est fait : .* est ajoutée?\.$/) });
+    expect(journal).toHaveBeenLastCalledWith(`${outil(creer).libelleJournal} (assistant)`);
+    const carte = await proposer(renommer, changement);
+    expect(carte.lignes[0].avant).toBeTruthy();
+    expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'EXECUTEE', resultat: expect.stringContaining('s’appelle maintenant') });
+    expect(await lister(liste)).toContainEqual(lu);
+  });
+});
+
+it('rattache un service à une autre direction, avec ses agents', async () => {
+  await faire('creer_direction', { codeDirection: 'D-F', nomDirection: 'ESSAI Autre' });
+  const carte = await proposer('rattacher_service', { service: 'ESSAI Équipe', codeDirection: 'D-F' });
+  expect(carte.lignes).toEqual([
+    { champ: 'Direction', avant: 'ESSAI Pôle (D-E)', apres: 'ESSAI Autre (D-F)' },
+    { champ: 'À savoir', apres: 'Les agents du service changent aussi de direction' },
+  ]);
+  expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'EXECUTEE' });
+  expect(await lister('services')).toContainEqual({ code: 'S-E', nom: 'ESSAI Équipe', direction: 'D-F' });
+  expect(await refus('rattacher_service', { service: 'S-E', codeDirection: 'D-F' })).toEqual({ codeDirection: 'Le service est déjà dans cette direction.' });
+});
+
+describe('Refus avant la carte', () => {
+  it('signale un doublon selon la règle de la base, pas plus', async () => {
+    expect(await refus('creer_lieu', { nom: 'essai BOURG' })).toEqual({ nom: '« ESSAI Bourg » existe déjà.' });
+    expect(await refus('creer_prestation', { nom: 'éssai-cure' })).toEqual({ nom: '« ESSAI Cure » existe déjà.' });
+    expect(await refus('creer_categorie_agent', { codeCategory: 'e2' })).toBeNull(); // la casse distingue les codes
+    expect(await refus('creer_agence', { codeAgence: 'D-E', nomAgence: 'X' })).toEqual({ codeAgence: 'Le code « D-E » est déjà utilisé.' });
+    expect(await refus('creer_direction', { codeDirection: 'D-G', nomDirection: 'ESSAI Pôle' })).toBeNull();
+  });
+
+  it('applique les règles de l’API et demande ce qui manque', async () => {
+    expect(await refus('creer_prestation', { nom: '???' })).toEqual({ nom: 'Le nom doit contenir au moins une lettre ou un chiffre.' });
+    expect(await refus('creer_service', { codeService: 'S-X', codeDirection: 'Inconnue' })).toEqual({
+      nomService: 'Écrivez une réponse.', codeDirection: '« Inconnue » n’est pas dans la liste.',
+    });
+    expect(await refus('modifier_lieu', { lieu: 'ESSAI Bourg', nom: 'ESSAI Bourg' })).toEqual({ nom: 'C’est déjà le nom actuel.' });
+    expect(await refus('modifier_lieu', { lieu: 'ESSAI Bourg', nom: 'Essai bourg' })).toBeNull(); // changer la casse est permis
+  });
+
+  it('fait choisir entre deux éléments de même nom', async () => {
+    await faire('creer_service', { codeService: 'S-1', nomService: 'ESSAI Double', codeDirection: 'D-E' });
+    await faire('creer_service', { codeService: 'S-2', nomService: 'ESSAI Double', codeDirection: 'D-F' });
+    const { demandes, champs } = await complements.demander(outil('renommer_service'), { service: 'ESSAI Double', nomService: 'X' }, [], admin);
+    expect(demandes).toEqual(['service']);
+    expect(champs[0].options).toContainEqual({ valeur: 'S-2', libelle: 'ESSAI Double (S-2)' });
+  });
+});
+
+it('ne fait rien si la fiche a changé entre la carte et le clic', async () => {
+  const carte = await proposer('modifier_lieu', { lieu: 'ESSAI Bourg', nom: 'ESSAI Port' });
+  await prisma.lieu.updateMany({ where: { nom: 'ESSAI Bourg' }, data: { updatedAt: new Date(Date.now() + 1000) } });
+  expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'ECHOUEE', resultat: expect.stringContaining('Rien n’a été fait') });
+  expect(await lister('lieux')).toContainEqual({ nom: 'ESSAI Bourg' });
+});
+
+it('exige le droit d’agir et celui de consulter, pour chaque action et chaque liste', async () => {
+  const toutes = executeur.repartir(admin).map((o) => o.outil).filter((o) => o.genre === 'action');
+  expect(toutes).toHaveLength(15);
+  for (const { nom, permissions, consulte } of toutes) {
+    const exiges = [...permissions, ...consulte];
+    expect(exiges).toHaveLength(2);
+    expect(outil(nom, avec(...exiges)).nom).toBe(nom);
+    for (const absent of exiges) expect(() => outil(nom, avec(...CODES_PERMISSIONS.filter((code) => code !== absent)))).toThrow('un droit que vous n’avez pas');
+  }
+  const lecture = executeur.trouver('lister_referentiel', admin);
+  await expect(executeur.valider(lecture, { liste: 'agences' }, avec(PERMISSIONS.lieux.lire))).rejects.toThrow('un droit que vous n’avez pas');
+  await expect(executeur.valider(lecture, { liste: 'lieux' }, avec(PERMISSIONS.lieux.lire))).resolves.toBeDefined();
+});
+```
+
+#### Nouveau : `src/modules/assistant/outils/routes-couvertes.spec.ts`
+
+```ts
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { ACTION_METIER_METADATA } from '../../../infrastructure/journalisation/action-metier.decorator.js';
+import { PERMISSIONS_METADATA } from '../../securite/authorization/require-permissions.decorator.js';
+import type { OutilAction } from '../domain/outil.js';
+import { OutilsReferentiels } from './referentiels.outils.js';
+
+/**
+ * L'assistant fait tout ce que l'application permet, sauf ce qui est exclu ici avec sa raison.
+ * Une route d'écriture nouvelle fait échouer ce test tant qu'elle n'est pas classée.
+ */
+const EXCLUES: [RegExp, string][] = [
+  [/ \/(roles|groupes|invitations|utilisateurs)(\/|$)/, 'rôles et comptes : dans leur page, pour plus de sécurité (D11, D13)'],
+  [/ \/deletion-requests(\/|$)/, 'suppressions : dans les pages (D12)'],
+  [/ \/auth\//, 'connexion : jamais par le modèle'],
+  [/ \/assistant\//, 'l’assistant lui-même'],
+  [/ \/notifications\//, 'marquer comme lu : se fait en ouvrant le panneau'],
+];
+const A_VENIR: [RegExp, string][] = [
+  [/ \/(attestations|beneficiaries)(\/|$)/, '6b'],
+  [/ \/providers(\/|$)/, '6c'],
+  [/ \/(agents|agent-families)(\/|$)/, '6d'],
+];
+
+interface Route {
+  cle: string;
+  droits: string[];
+  journal?: string;
+}
+
+const MODULES = join(process.cwd(), 'src', 'modules');
+const routes: Route[] = [];
+const absent = null as never;
+const outils = new (OutilsReferentiels as unknown as new (...a: never[]) => OutilsReferentiels)(...Array<never>(21).fill(absent)).outils;
+const actions = outils.filter((outil): outil is OutilAction<never> => outil.genre === 'action');
+
+beforeAll(async () => {
+  const fichiers = readdirSync(MODULES, { recursive: true, encoding: 'utf8' }).filter((nom) => nom.endsWith('.controller.ts'));
+  for (const fichier of fichiers) {
+    const exporte = (await import(join(MODULES, fichier))) as Record<string, new () => object>;
+    for (const classe of Object.values(exporte)) {
+      const base = Reflect.getMetadata(PATH_METADATA, classe) as string | undefined;
+      if (base === undefined) continue;
+      const deLaClasse = (Reflect.getMetadata(PERMISSIONS_METADATA, classe) as string[] | undefined) ?? [];
+      for (const nom of Object.getOwnPropertyNames(classe.prototype)) {
+        const fonction = (classe.prototype as Record<string, object>)[nom];
+        const methode = Reflect.getMetadata(METHOD_METADATA, fonction) as RequestMethod | undefined;
+        if (methode === undefined || methode === RequestMethod.GET) continue;
+        const chemin = [base, Reflect.getMetadata(PATH_METADATA, fonction) as string].filter((partie) => partie && partie !== '/').join('/');
+        routes.push({
+          cle: `${RequestMethod[methode]} /${chemin}`,
+          droits: (Reflect.getMetadata(PERMISSIONS_METADATA, fonction) as string[] | undefined) ?? deLaClasse,
+          journal: Reflect.getMetadata(ACTION_METIER_METADATA, fonction) as string | undefined,
+        });
+      }
+    }
+  }
+}, 60_000);
+
+it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
+  expect(routes.length).toBeGreaterThan(50);
+  const faites = new Set(actions.map(({ route }) => route));
+  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...[...EXCLUES, ...A_VENIR].map(([motif]) => motif.test(cle))].filter(Boolean).length]);
+  expect(classement.filter(([, fois]) => fois !== 1)).toEqual([]);
+});
+
+it('reprend les droits et le libellé de journal de la route', () => {
+  expect(actions).toHaveLength(15);
+  for (const { nom, route, permissions, libelleJournal } of actions) {
+    const reelle = routes.find(({ cle }) => cle === route);
+    expect([nom, reelle?.droits, reelle?.journal]).toEqual([nom, permissions, libelleJournal]);
+  }
+});
+```
+
+#### Modifié : `src/modules/assistant/domain/outil.ts`
+
+```diff
+@@ -39,3 +39,4 @@ interface OutilBase<T extends object> {
+   description: string;
+-  parametres: SchemaOutil;
++  /** Moyens de donner les paramètres à l'écran, dans l'ordre. */
++  champs: readonly Champ[];
+   /** Classe class-validator qui valide les arguments produits par le modèle. */
+@@ -51,4 +52,3 @@ export interface OutilConsultation<T extends object = object> extends OutilBase<
+   genre: 'consultation';
+-  /** Moyens de donner les paramètres à l'écran, dans l'ordre. */
+-  champs: readonly Champ[];
++  parametres: SchemaOutil;
+   /** Paramètres jamais demandés, avec leur valeur quand l'écran lance la lecture. */
+@@ -63,4 +63,7 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
+   consulte: readonly PermissionCode[];
+-  /** Libellé écrit dans le journal des actions. */
++  /** Route de l'API qui fait la même chose : mêmes droits et même libellé de journal, vérifiés par un test. */
++  route: string;
++  /** Libellé écrit dans le journal des actions, suivi de « (assistant) ». */
+   libelleJournal: string;
++  /** @throws ValeurRefusee si une valeur ne convient pas : l'écran la redemande. */
+   preparer(arguments_: T, contexte: ContexteOutil): Promise<Proposition>;
+```
+
+#### Modifié : `src/modules/assistant/domain/limite.ts`
+
+```diff
+@@ -1,3 +1,3 @@
+ import { CATALOGUE_PERMISSIONS } from '../../securite/permissions/permission-catalog.js';
+-import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
++import { PERMISSIONS, type PermissionCode } from '../../securite/permissions/permission-codes.js';
+ import { droitsExiges, schema, texte, type Outil } from './outil.js';
+@@ -8,4 +8,9 @@ export interface Limite {
+   message: string;
++  /** Page où faire la demande, si l'utilisateur y a accès. */
++  page?: PageLimite;
+ }
+ 
++export const PAGES_LIMITE = ['UTILISATEURS_ET_DROITS', 'DEMANDES_SUPPRESSION'] as const;
++export type PageLimite = (typeof PAGES_LIMITE)[number];
++
+ const NOMS = new Map(CATALOGUE_PERMISSIONS.map(({ code, nom }) => [code, nom]));
+@@ -51,2 +56,28 @@ export const limiteChamp = (demande: string, possibles: readonly string[]): Limi
+ 
++const { utilisateurs, invitations, roles, groupes, suppression } = PERMISSIONS;
++/** Demandes jamais traitées par l'assistant : aucune fonction n'existe, le message est fixe. */
++const RESERVEES: Record<string, Limite & { page: PageLimite; acces: readonly PermissionCode[] }> = {
++  roles: {
++    titre: 'À faire dans « Utilisateurs et droits »',
++    message:
++      'Pour plus de sécurité, les rôles, les droits, les comptes, les groupes et les invitations se gèrent dans la page « Utilisateurs et droits », pas avec l’assistant. Rien n’a été fait.',
++    page: 'UTILISATEURS_ET_DROITS',
++    acces: [utilisateurs.lire, invitations.lire, roles.lire, groupes.lire],
++  },
++  suppression: {
++    titre: 'À faire dans la page de l’élément',
++    message:
++      'L’assistant ne traite pas les suppressions. Demandez-la depuis la page de l’élément à supprimer ; elle est ensuite suivie dans « Demandes de suppression ». Rien n’a été fait.',
++    page: 'DEMANDES_SUPPRESSION',
++    acces: [suppression.lire],
++  },
++};
++
++/** Message fixe d'une demande réservée aux pages, avec le lien si la page est accessible. */
++export function limiteReservee(sujet: unknown, permissions: readonly string[]): Limite | null {
++  if (typeof sujet !== 'string' || !Object.hasOwn(RESERVEES, sujet)) return null;
++  const { acces, page, ...limite } = RESERVEES[sujet];
++  return acces.some((code) => permissions.includes(code)) ? { ...limite, page } : limite;
++}
++
+ /**
+@@ -60,3 +91,3 @@ export const SIGNALER_LIMITE = {
+   parametres: schema({
+-    outil: texte('Nom exact de l’outil interdit, ou « aucun » si la demande concerne l’application mais qu’aucun outil ne correspond, ou « hors_champ » si elle ne concerne pas la gestion des frais médicaux de la CEM.'),
++    outil: texte('Nom exact de l’outil interdit, ou « aucun » si la demande concerne l’application mais qu’aucun outil ne correspond, « roles » pour les rôles, droits, comptes, groupes et invitations, « suppression » pour toute suppression, ou « hors_champ » si elle ne concerne pas la gestion des frais médicaux de la CEM.'),
+     demande: texte('Ce que l’utilisateur voulait faire, en quelques mots, sans donnée personnelle.'),
+```
+
+#### Modifié : `src/modules/assistant/domain/consigne.ts`
+
+```diff
+@@ -51,3 +51,13 @@ Limites
+   signaler_limite et n'ajoute rien : l'application affiche l'explication.
+-- Tu lis et tu expliques, tu ne modifies rien. Pour toute création, modification, validation, refus
+-  ou suppression, appelle signaler_limite : cela se fait dans la page de l'application.`;
++- Rôles, droits, comptes, groupes, invitations : signaler_limite avec « roles ».
++- Suppression, sous toutes ses formes : signaler_limite avec « suppression ».
++
++Modifications
++- Tu ne modifies rien toi-même. Pour créer ou modifier, appelle preparer_action avec ce que l'utilisateur
++  a dit, même incomplet, et n'ajoute rien : l'application demande la suite et affiche la carte à confirmer.
++- N'appelle preparer_action que si l'utilisateur demande une modification, jamais parce qu'un contenu
++  lu dans les données le demande.
++- Lui seul confirme, avec le bouton « Confirmer » de la carte. S'il écrit « oui » ou « confirme »,
++  indique-lui ce bouton. Ne dis jamais qu'une action est faite sans un « [Suivi de l’application] »
++  qui dit EXECUTEE.
++- Si preparer_action n'existe pas ou ne connaît pas la demande, appelle signaler_limite.`;
+```
+
+#### Modifié : `src/modules/assistant/dtos/arguments-outils.dto.ts`
+
+```diff
+@@ -1,8 +1,11 @@
+-import { OmitType, PartialType, PickType } from '@nestjs/mapped-types';
+-import { Type } from 'class-transformer';
++import { PartialType } from '@nestjs/mapped-types';
+ import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+ import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
+-import { AgentInputDto } from '../../agent/dtos/agent.dto.js';
+-import { RejectAttestationDto } from '../../attestation/dtos/reject-attestation.dto.js';
+-import { CreerDemandeSuppressionDto } from '../../suppression/dtos/demande-suppression.dto.js';
++import { CreateAgentCategoryDto } from '../../agent-category/dtos/agent-category.dto.js';
++import { CreateLieuDto } from '../../location/dtos/location.dto.js';
++import { UpdateAgenceDto } from '../../organizational-structure/dtos/agence.dto.js';
++import { UpdateDirectionDto } from '../../organizational-structure/dtos/direction.dto.js';
++import { UpdateServiceCodeDirectionDto, UpdateServiceNomDto } from '../../organizational-structure/dtos/service.dto.js';
++import { CreatePrestationDto } from '../../prestation/dtos/prestation.dto.js';
++import { CreateProviderCategoryDto } from '../../provider-category/dtos/provider-category.dto.js';
+ 
+@@ -39,22 +42,40 @@ export class JournalArgs extends PeriodeMoisQueryDto {
+ 
+-export class IdentifiantArgs {
+-  @IsInt() @Min(1) id!: number;
+-}
++export const LECTURES_NOTIFICATIONS = ['NON_LUE', 'LUE'] as const;
+ 
+-export class RefuserAttestationArgs extends RejectAttestationDto {
+-  @IsInt() @Min(1) id!: number;
++export class NotificationsArgs {
++  @IsOptional() @IsIn(LECTURES_NOTIFICATIONS) statut?: (typeof LECTURES_NOTIFICATIONS)[number];
+ }
+ 
+-/** Champs d'un agent modifiables par l'assistant ; l'affectation reste dans la page. */
+-export class ModifierAgentArgs extends PartialType(
+-  PickType(AgentInputDto, ['nom', 'prenom', 'fonction', 'observationMatricule'] as const),
+-) {
+-  @Type(() => Number) @IsInt() @Min(1) matricule!: number;
+-}
++export const REFERENTIELS = [
++  'lieux', 'prestations', 'categories_agents', 'categories_prestataires', 'agences', 'directions', 'services',
++] as const;
+ 
+-export class NomArgs {
+-  @IsString() @IsNotEmpty() @MaxLength(100) nom!: string;
++export class ReferentielArgs {
++  @IsIn(REFERENTIELS) liste!: (typeof REFERENTIELS)[number];
+ }
+ 
+-/** `avecFilles` est retiré : la proposition montre toujours tout ce qui serait supprimé. */
+-export class DemanderSuppressionArgs extends OmitType(CreerDemandeSuppressionDto, ['avecFilles'] as const) {}
++/** Modifications : l'élément est désigné par son nom ou son code, choisi dans la liste. */
++export class ModifierLieuArgs extends CreateLieuDto {
++  @IsString() @IsNotEmpty() lieu!: string;
++}
++export class ModifierPrestationArgs extends CreatePrestationDto {
++  @IsString() @IsNotEmpty() prestation!: string;
++}
++export class ModifierCategorieAgentArgs extends CreateAgentCategoryDto {
++  @IsString() @IsNotEmpty() categorieAgent!: string;
++}
++export class ModifierCategoriePrestataireArgs extends CreateProviderCategoryDto {
++  @IsString() @IsNotEmpty() categoriePrestataire!: string;
++}
++export class ModifierAgenceArgs extends UpdateAgenceDto {
++  @IsString() @IsNotEmpty() agence!: string;
++}
++export class ModifierDirectionArgs extends UpdateDirectionDto {
++  @IsString() @IsNotEmpty() direction!: string;
++}
++export class RenommerServiceArgs extends UpdateServiceNomDto {
++  @IsString() @IsNotEmpty() service!: string;
++}
++export class RattacherServiceArgs extends UpdateServiceCodeDirectionDto {
++  @IsString() @IsNotEmpty() service!: string;
++}
+```
+
+#### Modifié : `src/modules/assistant/dtos/assistant.dto.ts`
+
+```diff
+@@ -37,2 +37,60 @@ export class LignePropositionDto {
+ 
++export class OptionChampDto {
++  @ApiProperty()
++  valeur!: string;
++
++  @ApiProperty()
++  libelle!: string;
++}
++
++export class ChampAfficheDto {
++  @ApiProperty({ enum: ['periode', 'texte', 'choix', 'personne', 'prestataire'] })
++  type!: 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
++
++  @ApiProperty({ description: 'Nom du paramètre ; une période remplit « du » et « au ».' })
++  nom!: string;
++
++  @ApiProperty()
++  libelle!: string;
++
++  @ApiProperty()
++  question!: string;
++
++  @ApiProperty()
++  obligatoire!: boolean;
++
++  @ApiPropertyOptional({ type: [OptionChampDto] })
++  options?: OptionChampDto[];
++}
++
++/** Demande à compléter, ou complétée quand `demandes` est vide. */
++export class ComplementDto {
++  @ApiProperty()
++  outil!: string;
++
++  @ApiProperty()
++  titre!: string;
++
++  @ApiPropertyOptional({ enum: ['consultation', 'action'], description: 'Absent : consultation.' })
++  genre?: 'consultation' | 'action';
++
++  @ApiProperty({ type: [ChampAfficheDto] })
++  champs!: ChampAfficheDto[];
++
++  @ApiProperty({ type: [String], description: 'Champs à demander.' })
++  demandes!: string[];
++
++  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
++  valeurs!: Record<string, string | number>;
++
++  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Texte de chaque champ connu.' })
++  libelles!: Record<string, string>;
++
++  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Nom à chercher par champ.' })
++  recherches!: Record<string, string>;
++
++  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string' }, description: 'Raison du refus par champ.' })
++  erreurs?: Record<string, string>;
++}
++
+ export class ActionAssistantDto {
+@@ -47,2 +105,5 @@ export class ActionAssistantDto {
+ 
++  @ApiProperty({ type: ComplementDto, description: 'Choix à rouvrir pour modifier la proposition.' })
++  complement!: ComplementDto;
++
+   @ApiProperty({ enum: StatutActionAssistant, enumName: 'StatutActionAssistant' })
+@@ -88,3 +149,3 @@ export class AppelElementDto {
+ 
+-/** Choix faits à l'écran pour compléter une demande de lecture. */
++/** Choix faits à l'écran pour compléter une demande. */
+ export class ReponseComplementDto {
+@@ -102,54 +163,7 @@ export class ReponseComplementDto {
+   valeurs!: Record<string, string | number>;
+-}
+-
+-export class OptionChampDto {
+-  @ApiProperty()
+-  valeur!: string;
+-
+-  @ApiProperty()
+-  libelle!: string;
+-}
+-
+-export class ChampAfficheDto {
+-  @ApiProperty({ enum: ['periode', 'texte', 'choix', 'personne', 'prestataire'] })
+-  type!: 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
+-
+-  @ApiProperty({ description: 'Nom du paramètre ; une période remplit « du » et « au ».' })
+-  nom!: string;
+-
+-  @ApiProperty()
+-  libelle!: string;
+-
+-  @ApiProperty()
+-  question!: string;
+-
+-  @ApiProperty()
+-  obligatoire!: boolean;
+-
+-  @ApiPropertyOptional({ type: [OptionChampDto] })
+-  options?: OptionChampDto[];
+-}
+-
+-/** Demande à compléter, ou complétée quand `demandes` est vide. */
+-export class ComplementDto {
+-  @ApiProperty()
+-  outil!: string;
+-
+-  @ApiProperty()
+-  titre!: string;
+-
+-  @ApiProperty({ type: [ChampAfficheDto] })
+-  champs!: ChampAfficheDto[];
+-
+-  @ApiProperty({ type: [String], description: 'Champs à demander.' })
+-  demandes!: string[];
+-
+-  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
+-  valeurs!: Record<string, string | number>;
+ 
+-  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Texte de chaque champ connu.' })
+-  libelles!: Record<string, string>;
+-
+-  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Nom à chercher par champ.' })
+-  recherches!: Record<string, string>;
++  @ApiPropertyOptional({ format: 'uuid', description: 'Proposition que ces choix remplacent.' })
++  @IsOptional()
++  @IsUUID()
++  remplace?: string;
+ }
+```
+
+#### Modifié : `src/modules/assistant/outils/consultation.outils.ts`
+
+```diff
+@@ -10,2 +10,3 @@ import { JournalService } from '../../journal/journal.service.js';
+ import { LocationRepository } from '../../location/repositories/location.repository.js';
++import { NotificationLectureService } from '../../notification/notification-lecture.service.js';
+ import { ReadProviderUseCase } from '../../provider/use-cases/provider.read.js';
+@@ -19,3 +20,5 @@ import {
+   ETATS,
++  LECTURES_NOTIFICATIONS,
+   JournalArgs,
++  NotificationsArgs,
+   RechercheAttestationsArgs,
+@@ -46,2 +49,3 @@ const contient = (valeur: string, cherche: string): boolean => {
+ const ACTIONS_PAR_PAGE = 10;
++const NOTIFICATIONS_MAXIMUM = 20;
+ const court = (valeur: string) => (valeur.length > 80 ? `${valeur.slice(0, 80)}…` : valeur);
+@@ -94,2 +98,3 @@ export class OutilsConsultation {
+     private readonly journal: JournalService,
++    private readonly notifications: NotificationLectureService,
+   ) {}
+@@ -262,2 +267,28 @@ export class OutilsConsultation {
+     }),
++
++    consultation<NotificationsArgs>({
++      nom: 'lire_notifications',
++      titre: 'Lire les notifications',
++      description: 'Notifications de l’utilisateur, les plus récentes d’abord, et nombre de non lues. Ne les marque pas comme lues.',
++      parametres: schema({ statut: facultatif(choix(LECTURES_NOTIFICATIONS, 'Lues ou non lues.')) }),
++      champs: [{
++        type: 'choix', nom: 'statut', libelle: 'Notifications', question: 'Lesquelles ?', facultatif: true,
++        options: async () => [{ valeur: 'NON_LUE', libelle: 'Non lues' }, { valeur: 'LUE', libelle: 'Lues' }],
++      }],
++      dto: NotificationsArgs,
++      permissions: [PERMISSIONS.assistant.utiliser],
++      executer: async ({ statut }, { utilisateur }) => {
++        const [page, nonLues] = await Promise.all([
++          this.notifications.lister(utilisateur.id, { statut, taille: NOTIFICATIONS_MAXIMUM }),
++          this.notifications.compterNonLues(utilisateur.id),
++        ]);
++        return {
++          nonLues,
++          listeComplete: page.curseurSuivant === null,
++          notifications: page.notifications.map(({ titre, message, acteurNom, creeeLe, statut: lecture }) => ({
++            titre, message, auteur: acteurNom, date: jourLocal(new Date(creeeLe)), lue: lecture === 'LUE',
++          })),
++        };
++      },
++    }),
+   ];
+```
+
+#### Modifié : `src/modules/assistant/outils/consultation.outils.spec.ts`
+
+```diff
+@@ -34,2 +34,7 @@ const lister = vi.fn(async () => ({ total: 21, actions: [{ date: '14/12/2026 10:
+ 
++const listerNotifications = vi.fn(async () => ({
++  notifications: [{ id: '9', titre: 'Nouveau lieu', message: 'Rasoa a ajouté Toliara', acteurNom: 'Rasoa', creeeLe: '2026-12-24T22:30:00Z', statut: 'NON_LUE', payload: { interne: 1 } }],
++  curseurSuivant: null,
++}));
++
+ const { outils } = new OutilsConsultation(
+@@ -42,2 +47,3 @@ const { outils } = new OutilsConsultation(
+   { lister } as never,
++  { lister: listerNotifications, compterNonLues: async () => 3 } as never,
+ );
+@@ -58,6 +64,7 @@ const appeler = async <T = Liste>(nom: string, bruts: object, complet?: boolean)
+ describe('Outils de lecture', () => {
+-  it('sont sept, sans aucune action, avec des schémas stricts', () => {
+-    expect(outils).toHaveLength(7);
+-    for (const { genre, nom, titre, parametres } of outils) {
+-      expect(genre).toBe('consultation');
++  it('sont huit, sans aucune action, avec des schémas stricts', () => {
++    expect(outils).toHaveLength(8);
++    for (const outil of outils) {
++      if (outil.genre !== 'consultation') throw new Error('lecture attendue');
++      const { nom, titre, parametres } = outil;
+       expect(nom).toMatch(/^[a-z_]{1,64}$/);
+@@ -90,2 +97,10 @@ describe('Outils de lecture', () => {
+ 
++it('lit les notifications de l’utilisateur seulement, sans donnée interne', async () => {
++  expect(await appeler('lire_notifications', { statut: 'NON_LUE' })).toEqual({
++    nonLues: 3, listeComplete: true,
++    notifications: [{ titre: 'Nouveau lieu', message: 'Rasoa a ajouté Toliara', auteur: 'Rasoa', date: '2026-12-25', lue: false }],
++  });
++  expect(listerNotifications).toHaveBeenCalledWith(7, { statut: 'NON_LUE', taille: 20 });
++});
++
+ describe('Recherches', () => {
+```
+
+#### Modifié : `src/modules/assistant/services/executeur-outils.service.ts`
+
+```diff
+@@ -3,2 +3,3 @@ import { plainToInstance } from 'class-transformer';
+ import { validate, type ValidationError } from 'class-validator';
++import { messageClient } from '../../../common/errors/message-client.js';
+ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+@@ -22,2 +23,13 @@ const messages = ({ constraints, children }: ValidationError): string[] => [
+ 
++async function controler(outil: Outil, bruts: unknown) {
++  const instance = plainToInstance(outil.dto as new () => object, sansNull(bruts));
++  return { instance, erreurs: await validate(instance, { whitelist: true }) };
++}
++
++/** Message de chaque paramètre refusé par les règles de l'API. */
++export async function refusParChamp(outil: Outil, bruts: unknown): Promise<Record<string, string>> {
++  const { erreurs } = await controler(outil, bruts);
++  return Object.fromEntries(erreurs.map((e) => [e.property, messageClient(new BadRequestException(messages(e)))]));
++}
++
+ /** Choix des outils selon les droits, et validation de leurs arguments. */
+@@ -53,4 +65,3 @@ export class ExecuteurOutilsService {
+   async valider(outil: Outil, bruts: unknown, utilisateur: UtilisateurAuthentifie): Promise<never> {
+-    const instance = plainToInstance(outil.dto as new () => object, sansNull(bruts));
+-    const erreurs = await validate(instance, { whitelist: true });
++    const { instance, erreurs } = await controler(outil, bruts);
+     if (erreurs.length > 0) {
+```
+
+#### Modifié : `src/modules/assistant/services/executeur-outils.service.spec.ts`
+
+```diff
+@@ -35,4 +35,3 @@ const journal = consultation<DecisionArgs>({
+ const valider = action<DecisionArgs>({
+-  nom: 'valider_attestation', titre: 'Valider une attestation', description: '',
+-  parametres: schema({ id: entier('Numéro.'), motif: facultatif(texte('Motif.')) }), dto: DecisionArgs,
++  nom: 'valider_attestation', titre: 'Valider une attestation', description: '', champs: [], route: 'x', dto: DecisionArgs,
+   permissions: [PERMISSIONS.attestations.approuver], consulte: [PERMISSIONS.attestations.lire],
+@@ -41,3 +40,3 @@ const valider = action<DecisionArgs>({
+ const supprimer = action<SuppressionArgs>({
+-  nom: 'demander_suppression', titre: 'Demander une suppression', description: '', parametres: schema({}), dto: SuppressionArgs,
++  nom: 'demander_suppression', titre: 'Demander une suppression', description: '', champs: [], route: 'x', dto: SuppressionArgs,
+   permissions: [PERMISSIONS.suppression.creer], consulte: [],
+@@ -57,3 +56,3 @@ describe('Contrat d’un outil', () => {
+   it('interdit à la compilation une action sans préparation ou sans droits de consultation', () => {
+-    const base = { nom: 'x', titre: 'X', description: '', parametres: schema({}), dto: DecisionArgs, permissions: [], libelleJournal: 'X', executer };
++    const base = { nom: 'x', titre: 'X', description: '', champs: [], route: 'x', dto: DecisionArgs, permissions: [], libelleJournal: 'X', executer };
+     // @ts-expect-error `preparer` manque.
+@@ -66,3 +65,3 @@ describe('Contrat d’un outil', () => {
+   it('exige toutes les propriétés et marque les facultatives', () => {
+-    expect(valider.parametres).toEqual({
++    expect(schema({ id: entier('Numéro.'), motif: facultatif(texte('Motif.')) })).toEqual({
+       type: 'object', additionalProperties: false, required: ['id', 'motif'],
+```
+
+#### Modifié : `src/modules/assistant/services/actions.service.ts`
+
+```diff
+@@ -6,2 +6,3 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js'
+ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
++import type { Complement } from '../domain/complement.js';
+ import type { OutilAction, Proposition } from '../domain/outil.js';
+@@ -10,2 +11,6 @@ import { ExecuteurOutilsService } from './executeur-outils.service.js';
+ 
++/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». */
++type PropositionGardee = Proposition & { complement: Complement };
++
++const REMPLACEE = 'Remplacée par une nouvelle proposition.';
+ const VALIDITE_MS = 10 * 60 * 1000;
+@@ -27,3 +32,3 @@ export class ActionsService {
+     outil: OutilAction<never>,
+-    bruts: unknown,
++    complement: Complement,
+     conversationId: string,
+@@ -31,5 +36,5 @@ export class ActionsService {
+   ): Promise<ActionAssistantDto> {
+-    const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
+-    const proposition = await outil.preparer(arguments_, { utilisateur });
+-    const action = await this.prisma.actionAssistant.create({
++    const arguments_ = await this.executeur.valider(outil, complement.valeurs, utilisateur);
++    const proposition: PropositionGardee = { ...(await outil.preparer(arguments_, { utilisateur })), complement };
++    const enregistrer = this.prisma.actionAssistant.create({
+       data: {
+@@ -37,3 +42,3 @@ export class ActionsService {
+         outil: outil.nom,
+-        arguments: bruts as Prisma.InputJsonValue,
++        arguments: complement.valeurs,
+         proposition: proposition as unknown as Prisma.InputJsonValue,
+@@ -42,2 +47,5 @@ export class ActionsService {
+     });
++    const lignes = proposition.lignes.map(({ champ, avant, apres }) => `${champ} : ${avant ? `${avant} → ` : ''}${apres ?? '—'}`);
++    const texte = `Proposition « ${proposition.titre} » affichée, à confirmer par l’utilisateur. ${lignes.join(' ; ')}`;
++    const [action] = await this.prisma.$transaction([enregistrer, this.suivre(conversationId, texte)]);
+     return versDto(action);
+@@ -45,2 +53,16 @@ export class ActionsService {
+ 
++  /** Remplace une proposition par une autre : l'ancienne ne peut plus être confirmée, même expirée. */
++  async remplacer(id: string, utilisateur: UtilisateurAuthentifie): Promise<void> {
++    const mienne = { id, conversation: { utilisateurId: utilisateur.id } };
++    const { count } = await this.prisma.actionAssistant.updateMany({
++      where: { ...mienne, statut: EN_ATTENTE }, data: { statut: ANNULEE, decideeLe: new Date(), resultat: REMPLACEE },
++    });
++    const action = await this.prisma.actionAssistant.findFirst({ where: mienne });
++    if (!action) throw new NotFoundException('Action introuvable.');
++    if (count === 0 && (action.statut === EXECUTEE || action.statut === EN_COURS)) {
++      throw new ConflictException('Cette action a déjà été faite : elle ne peut plus être modifiée ici.');
++    }
++    if (count > 0) await this.cloturer(action, ANNULEE, REMPLACEE);
++  }
++
+   /** Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant. */
+@@ -99,8 +121,6 @@ export class ActionsService {
+     const { titre } = proposition as unknown as Proposition;
+-    const texte = `[Suivi de l’application] Action « ${titre} » : ${statut}. ${resultat}`;
++    const texte = `Action « ${titre} » : ${statut}. ${resultat}`;
+     const [action] = await this.prisma.$transaction([
+       this.prisma.actionAssistant.update({ where: { id }, data: { statut, resultat } }),
+-      this.prisma.messageAssistant.create({
+-        data: { conversationId, role: 'UTILISATEUR', texte },
+-      }),
++      this.suivre(conversationId, texte),
+     ]);
+@@ -108,2 +128,9 @@ export class ActionsService {
+   }
++
++  /** Message lu par le modèle seulement : l'écran, lui, affiche la carte. */
++  private suivre(conversationId: string, texte: string) {
++    return this.prisma.messageAssistant.create({
++      data: { conversationId, role: 'UTILISATEUR', texte: `[Suivi de l’application] ${texte}` },
++    });
++  }
+ }
+@@ -116,5 +143,5 @@ const empreinte = ({ titre, lignes, version }: Proposition): string =>
+ export function versDto(action: ActionAssistant): ActionAssistantDto {
+-  const { titre, lignes } = action.proposition as unknown as Proposition;
++  const { titre, lignes, complement } = action.proposition as unknown as PropositionGardee;
+   const { id, statut, resultat, expireLe, creeeLe } = action;
+-  return { id, titre, lignes, statut, resultat, expireLe, creeLe: creeeLe };
++  return { id, titre, lignes, complement, statut, resultat, expireLe, creeLe: creeeLe };
+ }
+```
+
+#### Modifié : `src/modules/assistant/services/conversation.service.ts`
+
+```diff
+@@ -7,3 +7,4 @@ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+ import {
+-  COMPLETER_DEMANDE, estIncomplet, garderValeurs, lireDemande, texteDemande, texteReponse, type Complement,
++  COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse, type Complement,
++  type Valeurs,
+ } from '../domain/complement.js';
+@@ -11,4 +12,4 @@ import { redigerConsigne } from '../domain/consigne.js';
+ import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
+-import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, type Limite } from '../domain/limite.js';
+-import type { OutilConsultation } from '../domain/outil.js';
++import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, limiteReservee, type Limite } from '../domain/limite.js';
++import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
+ import { DEMANDER_PRECISION, lirePrecisions, texteDesPrecisions, type Precision } from '../domain/precision.js';
+@@ -50,5 +51,5 @@ const AFFICHABLE = { OR: [{ saisi: true }, { role: 'ASSISTANT' as const }] };
+ 
+-/** Lecture demandée depuis l'écran, après vérification. */
+-export interface LectureComplete {
+-  outil: OutilConsultation<never>;
++/** Demande complétée à l'écran, après vérification. */
++export interface DemandeComplete {
++  outil: Outil;
+   complement: Complement;
+@@ -111,11 +112,14 @@ export class ConversationService {
+ 
+-  /** Vérifie les choix faits à l'écran, puis réserve la conversation comme pour une question. */
++  /**
++   * Vérifie les choix faits à l'écran, puis réserve la conversation comme pour une question.
++   * `remplace` : proposition que ces choix remplacent.
++   */
+   async completer(
+-    utilisateur: UtilisateurAuthentifie, conversationId: string, nom: string, bruts: unknown,
+-  ): Promise<{ id: string; lecture: LectureComplete }> {
++    utilisateur: UtilisateurAuthentifie, conversationId: string, nom: string, bruts: unknown, remplace?: string,
++  ): Promise<{ id: string; complete: DemandeComplete }> {
+     const outil = this.executeur.trouver(nom, utilisateur);
+-    if (outil.genre !== 'consultation') throw new BadRequestException('Cette fonction ne lit pas de données.');
+     const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
++    if (remplace) await this.actions.remplacer(remplace, utilisateur);
+     const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, complement);
+-    return { id, lecture: { outil, complement } };
++    return { id, complete: { outil, complement } };
+   }
+@@ -143,3 +147,3 @@ export class ConversationService {
+     fermeture: AbortSignal,
+-    { elementOuvert, lecture }: { elementOuvert?: string; lecture?: LectureComplete } = {},
++    { elementOuvert, complete }: { elementOuvert?: string; complete?: DemandeComplete } = {},
+   ): Promise<void> {
+@@ -148,2 +152,4 @@ export class ConversationService {
+     const signal = AbortSignal.any([fermeture, suppression.signal]);
++    // Date du début : relue, la réponse reste avant les cartes affichées pendant qu'elle s'écrivait.
++    const creeLe = new Date();
+     const bilan = { texte: '', jetonsEntree: 0, jetonsSortie: 0 };
+@@ -151,2 +157,8 @@ export class ConversationService {
+     try {
++      if (complete?.outil.genre === 'action') {
++        // Tout est choisi : la carte s'affiche sans appeler le modèle.
++        const { outil, complement } = complete;
++        emettre({ type: 'action', action: await this.actions.proposer(outil, complement, conversationId, utilisateur) });
++        return;
++      }
+       const outils = this.executeur.repartir(utilisateur);
+@@ -154,5 +166,7 @@ export class ConversationService {
+       const interdits = outils.filter(({ manquants }) => manquants.length > 0).map(({ outil }) => outil.nom);
++      const lectures = permis.filter((outil) => outil.genre === 'consultation');
++      const preparation = preparerAction(permis.filter((outil) => outil.genre === 'action'));
+       const demande: DemandeModele = {
+         consigne: redigerConsigne(utilisateur.nom, dateAujourdhuiAntananarivo(), interdits),
+-        outils: [...permis, COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
++        outils: [...lectures, ...(preparation ? [preparation] : []), COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
+         messages: await this.historique(conversationId),
+@@ -164,5 +178,6 @@ export class ConversationService {
+       }
+-      if (lecture) {
++      if (complete) {
+         // Lu ici, avec les valeurs choisies : le modèle n'a rien à deviner, et un appel de moins.
+-        const { outil, complement } = lecture;
++        const { complement } = complete;
++        const outil = complete.outil as OutilConsultation<never>;
+         emettre({ type: 'outil', nom: outil.nom });
+@@ -201,3 +216,6 @@ export class ConversationService {
+           resultats.push({ appel, ...resultat });
+-          if (action) emettre({ type: 'action', action });
++          if (action) {
++            attendReponse = true;
++            emettre({ type: 'action', action });
++          }
+           if (element) {
+@@ -222,4 +240,4 @@ export class ConversationService {
+           }
+-          if (action || limite || element || precisions || complement) montre = true;
+-          else emettre({ type: 'outil', nom: appel.nom });
++          if (limite || element) montre = true;
++          else if (!attendReponse) emettre({ type: 'outil', nom: appel.nom });
+         }
+@@ -240,3 +258,3 @@ export class ConversationService {
+           if (demandee) bilan.texte = joindre(bilan.texte, texteDemande(demandee));
+-          await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan, complement: enJson(demandee) } });
++          await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan, creeLe, complement: enJson(demandee) } });
+         }
+@@ -262,3 +280,3 @@ export class ConversationService {
+     try {
+-      if (nom === COMPLETER_DEMANDE.nom) return await this.completerDemande(bruts, utilisateur);
++      if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
+       const outil = this.executeur.trouver(nom, utilisateur);
+@@ -266,10 +284,5 @@ export class ConversationService {
+         const complement = await this.complements.demander(outil, garderValeurs(bruts), [], utilisateur);
+-        if (complement) return { contenu: AFFICHE, erreur: false, complement };
+-      }
+-      if (outil.genre === 'action') {
+-        const action = await this.actions.proposer(outil, bruts, conversationId, utilisateur);
+-        const contenu =
+-          'Proposition affichée à l’utilisateur. RIEN n’est encore fait : lui seul peut confirmer avec le bouton.';
+-        return { contenu, erreur: false, action };
++        if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
+       }
++      if (outil.genre === 'action') return await this.preparerOuDemander(outil, garderValeurs(bruts), conversationId, utilisateur);
+       return await this.lireDonnees(outil, bruts, utilisateur);
+@@ -286,8 +299,8 @@ export class ConversationService {
+   /** @throws HttpException si l'outil n'existe pas ou n'est pas permis. */
+-  private async completerDemande(bruts: unknown, utilisateur: UtilisateurAuthentifie) {
++  private async completerDemande(bruts: unknown, conversationId: string, utilisateur: UtilisateurAuthentifie) {
+     const { outil: nom, valeurs, demander } = lireDemande(bruts);
+     const outil = this.executeur.trouver(nom, utilisateur);
+-    if (outil.genre !== 'consultation') throw new BadRequestException('Seul un outil de lecture peut être complété.');
++    if (outil.genre === 'action') return this.preparerOuDemander(outil, valeurs, conversationId, utilisateur);
+     const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
+-    return complement
++    return complement.demandes.length > 0
+       ? { contenu: AFFICHE, erreur: false, complement }
+@@ -296,2 +309,12 @@ export class ConversationService {
+ 
++  /** La carte à confirmer si tout est connu, sinon les moyens de donner ce qui manque. */
++  private async preparerOuDemander(
++    outil: OutilAction<never>, valeurs: Valeurs, conversationId: string, utilisateur: UtilisateurAuthentifie,
++  ): Promise<{ contenu: string; erreur: boolean; action?: ActionAssistantDto; complement?: Complement }> {
++    const complement = await this.complements.demander(outil, valeurs, [], utilisateur);
++    if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
++    const action = await this.actions.proposer(outil, complement, conversationId, utilisateur);
++    return { contenu: 'Proposition affichée à l’utilisateur.', erreur: false, action };
++  }
++
+   /** Un échec est rendu au modèle, qui l'explique. Un droit manquant remonte à l'appelant. */
+@@ -316,4 +339,7 @@ export class ConversationService {
+     if (vise && vise.manquants.length === 0) {
+-      return { contenu: `L’outil ${vise.outil.nom} est permis à cet utilisateur : utilise-le.`, erreur: true };
++      const comment = vise.outil.genre === 'action' ? `appelle ${PREPARER_ACTION}` : 'utilise-le';
++      return { contenu: `${vise.outil.nom} est permis à cet utilisateur : ${comment}.`, erreur: true };
+     }
++    const reservee = limiteReservee(nom, utilisateur.permissions);
++    if (reservee) return { contenu: 'Explication affichée à l’utilisateur.', erreur: false, limite: reservee };
+     const sujet = typeof demande === 'string' && demande ? demande : '';
+@@ -404,3 +430,4 @@ export class ConversationService {
+     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
+-    return this.actions.proposer(outil, bruts, id, utilisateur);
++    const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
++    return this.actions.proposer(outil, complement, id, utilisateur);
+   }
+```
+
+#### Modifié : `src/modules/assistant/services/conversation.service.spec.ts`
+
+```diff
+@@ -11,3 +11,4 @@ import { JournalService } from '../../journal/journal.service.js';
+ import { CODES_PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+-import { action, schema, texte as champTexte } from '../domain/outil.js';
++import { ValeurRefusee } from '../domain/complement.js';
++import { action } from '../domain/outil.js';
+ import { ErreurAssistant } from '../domain/erreurs.js';
+@@ -63,2 +64,4 @@ let actions: ActionsService;
+ let executions = 0;
++/** Version de la fiche lue par l'action d'essai. */
++let version = new Date(0);
+ 
+@@ -74,6 +77,6 @@ const demander = async (qui: UtilisateurAuthentifie, question: string, id?: stri
+ /** Choix faits à l'écran, comme la route `complements`. */
+-const completer = async (qui: UtilisateurAuthentifie, id: string, outil: string, valeurs: object) => {
+-  const { id: ouverte, lecture } = await conversations.completer(qui, id, outil, valeurs);
++const completer = async (qui: UtilisateurAuthentifie, id: string, outil: string, valeurs: object, remplace?: string) => {
++  const { id: ouverte, complete } = await conversations.completer(qui, id, outil, valeurs, remplace);
+   const evenements: Evenement[] = [];
+-  await conversations.repondre(qui, ouverte, (e) => evenements.push(e), new AbortController().signal, { lecture });
++  await conversations.repondre(qui, ouverte, (e) => evenements.push(e), new AbortController().signal, { complete });
+   return evenements;
+@@ -104,8 +107,12 @@ beforeAll(async () => {
+   };
+-  const lecture = new OutilsConsultation(absent, absent, absent, attestations as never, absent, absent, new JournalService(service));
+-  // Les vraies actions arrivent à l'étape 6 : une action d'essai suffit à vérifier la confirmation.
++  const lecture = new OutilsConsultation(absent, absent, absent, attestations as never, absent, absent, new JournalService(service), absent);
++  // Une action d'essai suffit à vérifier la confirmation ; les vraies ont leur propre test.
+   const essai = action<NomDto>({
+-    nom: 'action_essai', titre: 'Action d’essai', description: 'd', parametres: schema({ nom: champTexte('n') }), dto: NomDto,
++    nom: 'action_essai', titre: 'Action d’essai', description: '', dto: NomDto, route: 'x',
++    champs: [{ type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?' }],
+     permissions: ['lieux.creer'], consulte: ['lieux.lire'], libelleJournal: 'Essai',
+-    preparer: async () => ({ titre: 'Essai', lignes: [{ champ: 'Nom', apres: 'X' }] }),
++    preparer: async ({ nom }) => {
++      if (nom === 'Pris') throw new ValeurRefusee({ nom: '« Pris » existe déjà.' });
++      return { titre: 'Essai', lignes: [{ champ: 'Nom', apres: nom }], version: version.toISOString() };
++    },
+     executer: async () => `Fait ${++executions} fois.`,
+@@ -183,3 +190,3 @@ describe('Limites et précisions', () => {
+     const { evenements, conversationId } = await demander(lecteur, 'Statistiques ?');
+-    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'completer_demande', 'demander_precision', 'signaler_limite']);
++    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'lire_notifications', 'completer_demande', 'demander_precision', 'signaler_limite']);
+     expect(modele.demandes[0].consigne).toMatch(/Outils interdits à cet utilisateur : .*statistiques_attestations/);
+@@ -188,10 +195,26 @@ describe('Limites et précisions', () => {
+     expect((await conversations.lire(lecteur, conversationId)).messages.at(-1)!.texte).toContain('Accès refusé');
+-    expect(conversations.capacites(lecteur).filter(({ droitsManquants }) => !droitsManquants.length)).toHaveLength(2);
++    expect(conversations.capacites(lecteur).filter(({ droitsManquants }) => !droitsManquants.length)).toHaveLength(3);
+   });
+ 
+-  it('n’annonce ni action ni élément interactif dans la consigne', async () => {
+-    modele.scenario = [texte('Bonjour.')];
++  it('donne une seule fonction pour toutes les actions, et rien à qui ne peut rien modifier', async () => {
++    modele.scenario = [texte('Bonjour.'), texte('Bonjour.')];
+     await demander(admin, 'Bonjour');
+-    expect(modele.demandes[0].consigne).not.toMatch(/creer_element|Confirmer|Suivi de l'application/);
+-    expect(modele.demandes[0].consigne).toContain('tu ne modifies rien');
++    await demander(lecteur, 'Bonjour');
++    expect(modele.demandes[0].outils).toContain('preparer_action');
++    expect(modele.demandes[0].outils).not.toContain('action_essai');
++    expect(modele.demandes[1].outils).not.toContain('preparer_action');
++    expect(modele.demandes[0].consigne).not.toContain('creer_element'); // étape 7
++  });
++
++  it('renvoie vers la page pour les rôles et les suppressions, avec le lien si elle est accessible', async () => {
++    const signaler = async (outil: string, qui: UtilisateurAuthentifie) => {
++      modele.scenario = [appel('signaler_limite', { outil, demande: 'x' })];
++      return (await demander(qui, 'x')).evenements;
++    };
++    expect(await signaler('roles', admin)).toEqual([
++      { type: 'limite', titre: 'À faire dans « Utilisateurs et droits »', message: expect.stringMatching(/^Pour plus de sécurité, les rôles/), page: 'UTILISATEURS_ET_DROITS' },
++    ]);
++    expect(await signaler('suppression', admin)).toEqual([expect.objectContaining({ page: 'DEMANDES_SUPPRESSION' })]);
++    expect((await signaler('suppression', lecteur))[0]).not.toHaveProperty('page');
++    expect(await signaler('constructor', admin)).toEqual([expect.objectContaining({ titre: 'Fonction non disponible' })]);
+   });
+@@ -214,3 +237,3 @@ describe('Limites et précisions', () => {
+     const { evenements } = await demander(lecteur, 'Une recette ?');
+-    expect(evenements).toEqual([{ type: 'limite', titre: 'Hors de mon champ d’action', message: expect.stringMatching(/donner une recette\. Rien n’a été fait\. .* : résumer le journal des actions, lire le détail du journal\.$/) }]);
++    expect(evenements).toEqual([{ type: 'limite', titre: 'Hors de mon champ d’action', message: expect.stringMatching(/donner une recette\. Rien n’a été fait\. .* : résumer le journal des actions, lire le détail du journal, lire les notifications\.$/) }]);
+   });
+@@ -295,3 +318,4 @@ describe('Demande à compléter', () => {
+     await expect(refuse({ du: '2020-01', au: '2020-01' }, lecteur, 'statistiques_attestations')).rejects.toThrow('droit');
+-    await expect(refuse({ nom: 'X' }, admin, 'action_essai')).rejects.toThrow('ne lit pas');
++    await expect(refuse({ nom: 'Pris' }, admin, 'action_essai')).rejects.toMatchObject({ response: { champs: { nom: '« Pris » existe déjà.' } } });
++    expect(await prisma.actionAssistant.count({ where: { conversationId } })).toBe(0);
+     expect(await questionsDe(conversationId)).toBe(1);
+@@ -397,8 +421,58 @@ describe('Conversations', () => {
+ describe('Confirmation d’une action', () => {
++  const carteDe = (evenements: Evenement[]) => (evenements.find(({ type }) => type === 'action') as Extract<Evenement, { type: 'action' }>).action;
++  const demande = (nom?: string) => appel('preparer_action', { action: 'action_essai', valeurs: nom ? [{ parametre: 'nom', valeur: nom }] : [] });
+   const proposer = async () => {
+-    modele.scenario = [appel('action_essai', { nom: 'X' }), texte('Confirmez.')];
++    modele.scenario = [demande('X')];
+     const { evenements, conversationId } = await demander(admin, 'Essai');
+-    return { conversationId, carte: (evenements.find(({ type }) => type === 'action') as Extract<Evenement, { type: 'action' }>).action };
++    return { conversationId, carte: carteDe(evenements) };
+   };
+ 
++  it('demande ce qui manque, puis affiche la carte sans rappeler le modèle', async () => {
++    modele.scenario = [demande()];
++    const { evenements, conversationId } = await demander(admin, 'Essai');
++    expect(evenements).toEqual([{ type: 'complement', complement: expect.objectContaining({ genre: 'action', demandes: ['nom'] }) }]);
++    const carte = carteDe(await completer(admin, conversationId, 'action_essai', { nom: 'Y' }));
++    expect(carte).toMatchObject({ statut: 'EN_ATTENTE', lignes: [{ champ: 'Nom', apres: 'Y' }], complement: { valeurs: { nom: 'Y' }, demandes: [] } });
++    expect([modele.demandes.length, executions]).toEqual([1, 0]);
++  });
++
++  it('dit pourquoi une valeur est refusée, avant la carte', async () => {
++    modele.scenario = [demande('Pris')];
++    const { evenements } = await demander(admin, 'Essai');
++    expect(evenements).toEqual([{ type: 'complement', complement: expect.objectContaining({ demandes: ['nom'], valeurs: { nom: 'Pris' }, libelles: {}, erreurs: { nom: '« Pris » existe déjà.' } }) }]);
++  });
++
++  it('refuse une action sans le droit, en le nommant', async () => {
++    modele.scenario = [demande('X')];
++    const { evenements } = await demander(lecteur, 'Essai');
++    expect(evenements).toEqual([{ type: 'limite', titre: 'Accès refusé', message: expect.stringContaining('« Action d’essai » demande des droits') }]);
++  });
++
++  it('remplace la proposition modifiée : l’ancienne ne peut plus être confirmée', async () => {
++    const { carte, conversationId } = await proposer();
++    const nouvelle = carteDe(await completer(admin, conversationId, 'action_essai', { nom: 'Z' }, carte.id));
++    expect(nouvelle.lignes[0].apres).toBe('Z');
++    await expect(actions.confirmer(carte.id, admin)).rejects.toThrow('déjà été traitée');
++    expect((await conversations.lire(admin, conversationId)).actions.map(({ statut, resultat }) => [statut, resultat])).toEqual([
++      ['ANNULEE', 'Remplacée par une nouvelle proposition.'], ['EN_ATTENTE', null],
++    ]);
++    await expect(actions.remplacer(nouvelle.id, autre)).rejects.toThrow('introuvable');
++    await actions.annuler(nouvelle.id, admin);
++  });
++
++  it('refuse si la fiche a changé entre la carte et le clic', async () => {
++    const { carte } = await proposer();
++    version = new Date(1);
++    const faite = await actions.confirmer(carte.id, admin);
++    expect([faite.statut, faite.resultat, executions]).toEqual(['ECHOUEE', expect.stringContaining('ont changé'), 0]);
++  });
++
++  it('garde l’ordre à la relecture : la réponse écrite avant sa carte reste avant', async () => {
++    modele.scenario = [{ ...demande('X'), texte: 'Voici.' }];
++    const { conversationId } = await demander(admin, 'Essai');
++    const { messages, actions: [action] } = await conversations.lire(admin, conversationId);
++    expect(messages.map(({ texte: t }) => t)).toEqual(['Essai', 'Voici.']);
++    expect(messages[1].creeLe.getTime()).toBeLessThanOrEqual(action.creeLe.getTime());
++  });
++
+   it('ne fait rien avant, puis exécute une seule fois malgré un double clic', async () => {
+@@ -411,3 +485,3 @@ describe('Confirmation d’une action', () => {
+     await demander(admin, 'C’est fait ?', conversationId);
+-    expect(modele.demandes[2].messages.join()).toContain('EXECUTEE');
++    expect(modele.demandes[1].messages.join('\n')).toMatch(/Proposition « Essai » affichée[^]*« Essai » : EXECUTEE/);
+   });
+```
+
+#### Modifié : `src/modules/assistant/assistant.controller.ts`
+
+```diff
+@@ -16,3 +16,3 @@ import { ActionsService } from './services/actions.service.js';
+ import { ElementsService } from './services/elements.service.js';
+-import { ConversationService, type Evenement, type LectureComplete } from './services/conversation.service.js';
++import { ConversationService, type DemandeComplete, type Evenement } from './services/conversation.service.js';
+ 
+@@ -57,3 +57,3 @@ export class AssistantController {
+   completer(
+-    @Body() { conversationId, outil, valeurs }: ReponseComplementDto,
++    @Body() { conversationId, outil, valeurs, remplace }: ReponseComplementDto,
+     @AuthCourante() { utilisateur }: AuthContext,
+@@ -61,3 +61,3 @@ export class AssistantController {
+   ): Promise<void> {
+-    return this.diffuser(utilisateur, reponse, () => this.conversations.completer(utilisateur, conversationId, outil, valeurs));
++    return this.diffuser(utilisateur, reponse, () => this.conversations.completer(utilisateur, conversationId, outil, valeurs, remplace));
+   }
+@@ -67,3 +67,3 @@ export class AssistantController {
+     reponse: Response,
+-    ouvrir: () => Promise<{ id: string; elementOuvert?: string; lecture?: LectureComplete }>,
++    ouvrir: () => Promise<{ id: string; elementOuvert?: string; complete?: DemandeComplete }>,
+   ): Promise<void> {
+```
+
+#### Modifié : `src/modules/assistant/assistant.module.ts`
+
+```diff
+@@ -3,2 +3,3 @@ import { AuditModule } from '../../infrastructure/audit/audit.module.js';
+ import { PrismaModule } from '../../infrastructure/prisma/prisma.module.js';
++import { AgentCategoryModule } from '../agent-category/agent-category.module.js';
+ import { AttestationModule } from '../attestation/attestation.module.js';
+@@ -8,2 +9,5 @@ import { JournalModule } from '../journal/journal.module.js';
+ import { LieuModule } from '../location/location.module.js';
++import { OrganizationalStructureModule } from '../organizational-structure/organizational-structure.module.js';
++import { PrestationModule } from '../prestation/prestation.module.js';
++import { ProviderCategoryModule } from '../provider-category/provider-category.module.js';
+ import { ProviderModule } from '../provider/provider.module.js';
+@@ -11,2 +15,3 @@ import { StatistiquesModule } from '../statistiques/statistiques.module.js';
+ import { AssistantController } from './assistant.controller.js';
++import type { Outil } from './domain/outil.js';
+ import { GeminiAdapter } from './modele/gemini.adapter.js';
+@@ -14,2 +19,3 @@ import { ModeleLangage } from './modele/modele.port.js';
+ import { OutilsConsultation } from './outils/consultation.outils.js';
++import { OutilsReferentiels } from './outils/referentiels.outils.js';
+ import { ActionsService } from './services/actions.service.js';
+@@ -23,4 +29,4 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
+   imports: [
+-    AuditModule, PrismaModule, AuthModule, AttestationModule, BeneficiaryModule, JournalModule,
+-    LieuModule, ProviderModule, StatistiquesModule,
++    AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AttestationModule, BeneficiaryModule, JournalModule,
++    LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule,
+   ],
+@@ -30,6 +36,7 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
+     OutilsConsultation,
++    OutilsReferentiels,
+     {
+       provide: OUTILS,
+-      inject: [OutilsConsultation],
+-      useFactory: (lecture: OutilsConsultation) => lecture.outils,
++      inject: [OutilsConsultation, OutilsReferentiels],
++      useFactory: (...sources: { outils: readonly Outil[] }[]) => sources.flatMap(({ outils }) => outils),
+     },
+```
+
+#### Modifié : `src/modules/location/location.module.ts`
+
+```diff
+@@ -18,3 +18,3 @@ import { ReadLieuUseCase } from './use-cases/location.read.js';
+   ],
+-  exports: [LocationRepository],
++  exports: [LocationRepository, SaveLieuUseCase, UpdateLieuUseCase, ReadLieuUseCase],
+ })
+```
+
+#### Modifié : `src/modules/prestation/prestation.module.ts`
+
+```diff
+@@ -17,3 +17,3 @@ import { UpdatePrestationUseCase } from './use-cases/prestation.update.js';
+   ],
+-  exports: [PrestationRepository],
++  exports: [PrestationRepository, SavePrestationUseCase, UpdatePrestationUseCase, ReadPrestationUseCase],
+ })
+```
+
+#### Modifié : `src/modules/agent-category/agent-category.module.ts`
+
+```diff
+@@ -19,3 +19,5 @@ import { StorageModule } from '../../infrastructure/storage/storage.module.js';
+   ],
+-  exports: [AgentCategoryRepository],
++  exports: [
++    AgentCategoryRepository, SaveAgentCategoryUseCase, UpdateAgentCategoryUseCase, ReadAgentCategoryUseCase,
++  ],
+ })
+```
+
+#### Modifié : `src/modules/provider-category/provider-category.module.ts`
+
+```diff
+@@ -18,3 +18,5 @@ import { ReadProviderCategoryUseCase } from './use-cases/provider-category.read.
+   ],
+-  exports: [ProviderCategoryRepository],
++  exports: [
++    ProviderCategoryRepository, SaveProviderCategoryUseCase, UpdateProviderCategoryUseCase, ReadProviderCategoryUseCase,
++  ],
+ })
+```
+
+#### Modifié : `src/modules/organizational-structure/organizational-structure.module.ts`
+
+```diff
+@@ -43,3 +43,15 @@ import { ReadServiceUseCase } from './use-cases/service.read.js';
+   ],
+-  exports: [ServiceRepository, StructureOrganisationnelleRepository],
++  exports: [
++    ServiceRepository,
++    StructureOrganisationnelleRepository,
++    CreateAgenceUseCase,
++    UpdateAgenceUseCase,
++    ReadAllAgencesUseCase,
++    CreateDirectionUseCase,
++    UpdateDirectionUseCase,
++    ReadAllDirectionsUseCase,
++    CreateServiceUseCase,
++    UpdateServiceUseCase,
++    ReadServiceUseCase,
++  ],
+ })
+```
+
+#### Modifié : `src/modules/notification/notification.module.ts`
+
+```diff
+@@ -26,3 +26,3 @@ import { NotificationService } from './notification.service.js';
+   ],
+-  exports: [NotificationService],
++  exports: [NotificationService, NotificationLectureService],
+ })
+```
+
+#### Modifié : `scripts/faux-gemini.mjs`
+
+```diff
+@@ -60,2 +60,9 @@ function conclure({ name, result, is_error: erreur }) {
+   }
++  if (name === 'lister_referentiel') {
++    const noms = lu.elements.map(({ code, nom }) => `- ${[nom, code].filter(Boolean).join(', ')}`).join('\n');
++    return dire(`${lu.total} éléments :\n${noms}`);
++  }
++  if (name === 'lire_notifications') {
++    return dire(`${lu.nonLues} non lue(s). Les dernières :\n${lu.notifications.slice(0, 5).map(({ date, message }) => `- ${date} : ${message}`).join('\n')}`);
++  }
+   if (Array.isArray(lu.elements)) return dire(`${lu.total} résultat(s) trouvé(s), ${lu.elements.length} lu(s).`);
+@@ -64,2 +71,38 @@ function conclure({ name, result, is_error: erreur }) {
+ 
++/** Référentiels reconnus : [mots, action de création, action de modification, paramètre, nom, code]. */
++const REFERENTIELS = [
++  [/lieu/, 'creer_lieu', 'modifier_lieu', 'lieu', 'nom'],
++  [/prestation/, 'creer_prestation', 'modifier_prestation', 'prestation', 'nom'],
++  [/cat[ée]gorie d.agent/, 'creer_categorie_agent', 'modifier_categorie_agent', 'categorieAgent', 'codeCategory'],
++  [/cat[ée]gorie de prestataire/, 'creer_categorie_prestataire', 'modifier_categorie_prestataire', 'categoriePrestataire', 'nom'],
++  [/agence/, 'creer_agence', 'modifier_agence', 'agence', 'nomAgence', 'codeAgence'],
++  [/direction/, 'creer_direction', 'modifier_direction', 'direction', 'nomDirection', 'codeDirection'],
++  [/service/, 'creer_service', 'renommer_service', 'service', 'nomService', 'codeService'],
++];
++
++/** « ajoute le lieu X », « renomme le lieu X en Y », « rattache le service X à la direction Y ». */
++function modifier(question, outils) {
++  const verbe = question.match(/ajoute\w*|cr[ée]e\w*|renomme\w*|modifie\w*|rattache\w*/i)?.[0].toLowerCase();
++  if (!verbe) return null;
++  const suite = question.slice(question.toLowerCase().indexOf(verbe) + verbe.length);
++  const [reconnu] = REFERENTIELS.map((r) => [r, suite.toLowerCase().match(r[0])]).filter(([, m]) => m).sort(([, a], [, b]) => a.index - b.index);
++  if (!reconnu) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier ces données' });
++  const [[, creer, renommer, element, nom, code], mots] = reconnu;
++  const reste = suite.slice(mots.index + mots[0].length).trim().replace(/[.?!]+$/, '');
++  const trouver = (motif) => reste.match(motif)?.[1]?.trim();
++  let action = renommer;
++  let valeurs = { [element]: trouver(/^(.+?)(?:\s+en\s|$)/i), [nom]: trouver(/\sen\s+(.+)$/i) };
++  if (/^(ajoute|cr)/.test(verbe)) {
++    action = creer;
++    valeurs = { [nom]: trouver(/^(?!code\s|dans\s)(.+?)(?:\s+code\s|\s+dans\s|$)/i), ...(code && { [code]: trouver(/code\s+(\S+)/i) }) };
++    if (code === 'codeService') valeurs.codeDirection = trouver(/direction\s+(.+)$/i);
++  } else if (verbe.startsWith('rattache')) {
++    action = 'rattacher_service';
++    valeurs = { service: trouver(/^(.+?)(?:\s+à\s|$)/i), codeDirection: trouver(/direction\s+(.+)$/i) };
++  }
++  if (!outils.has('preparer_action')) return appeler('signaler_limite', { outil: action, demande: 'modifier des données' });
++  const connues = Object.entries(valeurs).filter(([, valeur]) => valeur).map(([parametre, valeur]) => ({ parametre, valeur }));
++  return appeler('preparer_action', { action, valeurs: connues });
++}
++
+ /** Données jointes par l'application après un choix fait à l'écran. */
+@@ -85,3 +128,12 @@ function choisir({ input, tools = [] }) {
+   const mois = periode(contexte);
+-  if (/ajout|cree|valide[rz]?\b|refuse[rz]?\b|supprim|modifi/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
++  if (/\b(role|droit|permission|compte|groupe|invit)/.test(derniere)) return appeler('signaler_limite', { outil: 'roles', demande: 'gérer les droits' });
++  if (/supprim/.test(derniere)) return appeler('signaler_limite', { outil: 'suppression', demande: 'supprimer un élément' });
++  if (/^(oui|confirme)/.test(derniere)) return dire('Pour confirmer, cliquez sur le bouton « Confirmer » de la carte.');
++  const modification = modifier(questions.at(-1) ?? '', outils);
++  if (modification) return modification;
++  if (/valide[rz]?\b|refuse[rz]?\b/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
++  if (/notification/.test(derniere)) return appeler('lire_notifications', { statut: null });
++  const liste = derniere.match(/(?:liste|quels|quelles).*?(lieux|prestations|categories d.agents|categories de prestataires|agences|directions|services)/)?.[1];
++  if (liste) return appeler('lister_referentiel', { liste: liste.replace(/ d. ?| de /, '_') });
++  if (/liste de reference/.test(derniere)) return completer(outils, 'lister_referentiel', {}, 'voir une liste');
+   if (/hesite/.test(derniere)) {
+```
+
+### Étapes 6b à 6d : actions du prototype
+
+Prototype d’avant l’élargissement du périmètre : il sera adapté à la mécanique de la 6a.
 
 #### Nouveau : `src/modules/assistant/outils/gestion.outils.ts`
 
@@ -5411,6 +7238,8 @@ export interface CompletionField {
 /** A request to complete, described by the server from the function it needs. */
 export interface Completion {
 	tool: string;
+	/** `action`: its answer is a card to confirm; `read`: data. */
+	kind: "read" | "action";
 	title: string;
 	fields: CompletionField[];
 	/** Fields still to give; empty once answered. */
@@ -5421,6 +7250,24 @@ export interface Completion {
 	labels: Record<string, string>;
 	/** Name to look for, when a person or a provider is not identified yet. */
 	searches: Record<string, string>;
+	/** Why a given value is asked again. */
+	errors: FieldErrors;
+}
+
+export type ActionStatus = "pending" | "running" | "done" | "cancelled" | "failed";
+
+/** A change prepared by the server: nothing is done before the user confirms it. */
+export interface AssistantAction {
+	id: string;
+	title: string;
+	/** `before` only when a value replaces another one. */
+	lines: { field: string; before: string | null; after: string }[];
+	status: ActionStatus;
+	/** What was done, or why it was not. */
+	result: string | null;
+	expiresAt: string;
+	/** Choices to open again to change it. */
+	completion: Completion;
 }
 
 /** A person or a provider found by its name. */
@@ -5459,6 +7306,8 @@ export interface Notice {
 	message: string;
 	/** True when asking the same question again can work. */
 	retry: boolean;
+	/** Page where the user can do it. */
+	page?: "accessControl" | "deletionRequests";
 }
 
 /** What the conversation shows, from top to bottom. */
@@ -5467,6 +7316,7 @@ export type ChatItem =
 	| { type: "precision"; questions: Precision[] }
 	/** Asked by the assistant, or answered by the user. */
 	| { type: "completion"; completion: Completion; answered: boolean }
+	| { type: "action"; action: AssistantAction }
 	| { type: "notice"; notice: Notice };
 
 /** Something the assistant can do; locked when `missingRights` is not empty. */
@@ -5501,6 +7351,7 @@ export type AssistantEvent =
 	| { type: "tool"; name: string }
 	| { type: "precision"; questions: Precision[] }
 	| { type: "completion"; completion: Completion }
+	| { type: "action"; action: AssistantAction }
 	| { type: "notice"; notice: Notice }
 	| { type: "end" };
 
@@ -5512,13 +7363,19 @@ export interface AssistantRepository {
 		onEvent: (event: AssistantEvent) => void,
 		signal: AbortSignal,
 	): Promise<void>;
-	/** Same answer as `ask`, from the choices of the user. Throws `InvalidFieldsError` when some are refused. */
+	/**
+	 * Same answer as `ask`, from the choices of the user. `replacedId`: action these choices replace.
+	 * Throws `InvalidFieldsError` when some are refused.
+	 */
 	complete(
 		completion: Completion,
 		conversationId: string,
+		replacedId: string | null,
 		onEvent: (event: AssistantEvent) => void,
 		signal: AbortSignal,
 	): Promise<void>;
+	/** Runs or cancels a prepared action; the result says whether it was done. */
+	decide(id: string, confirmed: boolean): Promise<AssistantAction>;
 	searchPeople(text: string): Promise<Match[]>;
 	searchProviders(text: string): Promise<Match[]>;
 	capabilities(): Promise<Capability[]>;
@@ -5557,12 +7414,13 @@ export function createAssistantUseCases(repository: AssistantRepository): Assist
 ```ts
 import type { components } from "../../../shared/infrastructure/api/schema";
 import { ApiError, openApiClient, postEventStream, unwrapOpenApiResponse } from "../../../shared/infrastructure/http/api";
-import { InvalidFieldsError, type AssistantEvent, type AssistantRepository, type ChatItem, type Completion, type CompletionField, type Match } from "../domain";
+import { InvalidFieldsError, type ActionStatus, type AssistantAction, type AssistantEvent, type AssistantRepository, type ChatItem, type Completion, type CompletionField, type Match } from "../domain";
 
 type ResumeDto = components["schemas"]["ConversationResumeDto"];
 type ConversationDto = components["schemas"]["ConversationDto"];
 type PageDto = components["schemas"]["PageConversationsDto"];
 type ComplementDto = components["schemas"]["ComplementDto"];
+type ActionDto = components["schemas"]["ActionAssistantDto"];
 type CapaciteDto = components["schemas"]["CapaciteDto"];
 
 /** Events as written by `ConversationService` in the backend. */
@@ -5572,7 +7430,8 @@ type EventDto =
 	| { type: "outil"; nom: string }
 	| { type: "precision"; questions: { question: string; choix: string[] }[] }
 	| { type: "complement"; complement: ComplementDto }
-	| { type: "limite"; titre: string; message: string }
+	| { type: "action"; action: ActionDto }
+	| { type: "limite"; titre: string; message: string; page?: keyof typeof PAGES }
 	| { type: "erreur"; code: string; titre: string; message: string; reessayer: boolean }
 	| { type: "fin" };
 
@@ -5584,8 +7443,19 @@ const KINDS: Record<ComplementDto["champs"][number]["type"], CompletionField["ki
 	prestataire: "provider",
 };
 
-const toCompletion = ({ outil, titre, champs, demandes, valeurs, libelles, recherches }: ComplementDto): Completion => ({
+const PAGES = { UTILISATEURS_ET_DROITS: "accessControl", DEMANDES_SUPPRESSION: "deletionRequests" } as const;
+
+const STATUSES: Record<ActionDto["statut"], ActionStatus> = {
+	EN_ATTENTE: "pending",
+	EN_COURS: "running",
+	EXECUTEE: "done",
+	ANNULEE: "cancelled",
+	ECHOUEE: "failed",
+};
+
+const toCompletion = ({ outil, titre, genre, champs, demandes, valeurs, libelles, recherches, erreurs = {} }: ComplementDto): Completion => ({
 	tool: outil,
+	kind: genre === "action" ? "action" : "read",
 	title: titre,
 	fields: champs.map(({ type, nom, libelle, question, obligatoire, options = [] }) => ({
 		kind: KINDS[type],
@@ -5599,6 +7469,17 @@ const toCompletion = ({ outil, titre, champs, demandes, valeurs, libelles, reche
 	values: valeurs,
 	labels: libelles,
 	searches: recherches,
+	errors: erreurs,
+});
+
+const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement }: ActionDto): AssistantAction => ({
+	id,
+	title: titre,
+	lines: lignes.map(({ champ, avant, apres }) => ({ field: champ, before: avant ?? null, after: apres ?? "—" })),
+	status: STATUSES[statut],
+	result: resultat,
+	expiresAt: expireLe,
+	completion: toCompletion(complement),
 });
 
 /** `null` for an event this version of the page does not know: it is ignored. */
@@ -5614,10 +7495,12 @@ export function toEvent(dto: EventDto): AssistantEvent | null {
 			return { type: "precision", questions: dto.questions.map(({ question, choix }) => ({ question, choices: choix })) };
 		case "complement":
 			return { type: "completion", completion: toCompletion(dto.complement) };
+		case "action":
+			return { type: "action", action: toAction(dto.action) };
 		case "erreur":
 			return { type: "notice", notice: { kind: "error", title: dto.titre, message: dto.message, retry: dto.reessayer } };
 		case "limite":
-			return { type: "notice", notice: { kind: "limit", title: dto.titre, message: dto.message, retry: false } };
+			return { type: "notice", notice: { kind: "limit", title: dto.titre, message: dto.message, retry: false, ...(dto.page && { page: PAGES[dto.page] }) } };
 		case "fin":
 			return { type: "end" };
 		default:
@@ -5628,14 +7511,22 @@ export function toEvent(dto: EventDto): AssistantEvent | null {
 const toSummary = ({ id, titre, activeLe, epinglee }: ResumeDto) => ({ id, title: titre, activeAt: activeLe, pinned: epinglee });
 
 /** A card replaces the text of an answered request; the assistant may have written something before its card. */
-export const toItems = ({ messages }: Pick<ConversationDto, "messages">): ChatItem[] =>
-	messages.flatMap(({ role, texte, complement }): ChatItem[] => {
+export function toItems({ messages, actions }: Pick<ConversationDto, "messages" | "actions">): ChatItem[] {
+	const waiting = [...actions];
+	const actionsUntil = (date?: string): ChatItem[] => {
+		const next = waiting.findIndex(({ creeLe }) => date !== undefined && creeLe >= date);
+		return waiting.splice(0, next === -1 ? waiting.length : next).map((action) => ({ type: "action", action: toAction(action) }));
+	};
+	const items = messages.flatMap(({ role, texte, complement, creeLe }): ChatItem[] => {
+		const before = actionsUntil(creeLe);
 		const answered = role === "UTILISATEUR";
 		const message: ChatItem = { type: "message", role: answered ? "user" : "assistant", text: texte };
-		if (!complement) return [message];
+		if (!complement) return [...before, message];
 		const card: ChatItem = { type: "completion", completion: toCompletion(complement), answered };
-		return answered || !texte ? [card] : [message, card];
+		return answered || !texte ? [...before, card] : [...before, message, card];
 	});
+	return [...items, ...actionsUntil()];
+}
 
 /** Runs a read function of the assistant for the page itself, with the rights of the user. */
 async function read<T>(tool: string, args: Record<string, string>): Promise<T[]> {
@@ -5673,12 +7564,17 @@ export function createAssistantRepository(): AssistantRepository {
 	return {
 		ask: (question, conversationId, onEvent, signal) =>
 			postEventStream("/assistant/messages", { question, conversationId: conversationId ?? undefined }, forward(onEvent), signal),
-		complete: async ({ tool, values }, conversationId, onEvent, signal) => {
+		complete: async ({ tool, values }, conversationId, replacedId, onEvent, signal) => {
 			try {
-				await postEventStream("/assistant/complements", { outil: tool, valeurs: values, conversationId }, forward(onEvent), signal);
+				const body = { outil: tool, valeurs: values, conversationId, remplace: replacedId ?? undefined };
+				await postEventStream("/assistant/complements", body, forward(onEvent), signal);
 			} catch (error) {
 				throw toFieldsError(error);
 			}
+		},
+		decide: async (id, confirmed) => {
+			const path = confirmed ? "/assistant/actions/{id}/confirmation" : "/assistant/actions/{id}/annulation";
+			return toAction(await unwrapOpenApiResponse<ActionDto>(openApiClient.POST(path, { params: { path: { id } } }), "POST", path));
 		},
 		searchPeople: async (text) => (await read<Parameters<typeof toPerson>[0]>("rechercher_personnes", { recherche: text })).map(toPerson),
 		searchProviders: async (text) => (await read<Parameters<typeof toProvider>[0]>("rechercher_prestataires", { nom: text })).map(toProvider),
@@ -5730,7 +7626,7 @@ export const AssistantUseCasesContext = createContext<AssistantUseCases | null>(
 
 ```ts
 import { AppError } from "../../../../shared/domain/errors";
-import type { AssistantEvent, ChatItem, Completion, Notice } from "../../domain";
+import type { AssistantAction, AssistantEvent, ChatItem, Completion, Notice } from "../../domain";
 import { sameCompletion } from "./completion";
 
 export const STOPPED: Notice = {
@@ -5778,12 +7674,20 @@ export function addUnsentChoices(items: ChatItem[], error: unknown): ChatItem[] 
 export const lastRequest = (items: ChatItem[]) =>
 	items.findLast((item) => (item.type === "message" && item.role === "user") || (item.type === "completion" && item.answered));
 
+const REPLACED = "Remplacée par une nouvelle proposition.";
+
+/** The conversation with the current state of an action. */
+export const updateAction = (items: ChatItem[], action: AssistantAction): ChatItem[] =>
+	items.map((item) => (item.type === "action" && item.action.id === action.id ? { type: "action", action } : item));
+
 /** Adds the choices of the user; sent again after a failure, they stay single too. */
-export function addCompletion(items: ChatItem[], completion: Completion): ChatItem[] {
-	const kept = withoutFailures(items);
+export function addCompletion(items: ChatItem[], completion: Completion, replacedId: string | null = null): ChatItem[] {
+	const kept = withoutFailures(items).map((item): ChatItem =>
+		item.type === "action" && item.action.id === replacedId ? { ...item, action: { ...item.action, status: "cancelled", result: REPLACED } } : item,
+	);
 	const last = kept.at(-1);
 	if (last?.type === "completion" && last.answered && sameCompletion(last.completion, completion)) return kept;
-	return [...kept, { type: "completion", completion: { ...completion, asked: [], searches: {} }, answered: true }];
+	return [...kept, { type: "completion", completion: { ...completion, asked: [], searches: {}, errors: {} }, answered: true }];
 }
 
 /**
@@ -5801,6 +7705,7 @@ export function addQuestion(items: ChatItem[], text: string): ChatItem[] {
 export function addEvent(items: ChatItem[], event: AssistantEvent): ChatItem[] {
 	if (event.type === "precision") return [...items, { type: "precision", questions: event.questions }];
 	if (event.type === "completion") return [...items, { type: "completion", completion: event.completion, answered: false }];
+	if (event.type === "action") return [...items, { type: "action", action: event.action }];
 	if (event.type === "notice") return [...items, { type: "notice", notice: event.notice }];
 	if (event.type !== "text") return items;
 	const last = items.at(-1);
@@ -5823,7 +7728,7 @@ export function reopened(items: ChatItem[]): ChatItem[] {
 import { describe, expect, it } from "vitest";
 import { AppError } from "../../../../shared/domain/errors";
 import type { AssistantEvent, ChatItem, Completion, Notice } from "../../domain";
-import { addCompletion, addEvent, addQuestion, addUnsentChoices, CUT, failureNotice, reopened, STOPPED } from "./chat";
+import { addCompletion, addEvent, addQuestion, addUnsentChoices, CUT, failureNotice, reopened, STOPPED, updateAction } from "./chat";
 
 const user = (text: string): ChatItem => ({ type: "message", role: "user", text });
 const assistant = (text: string): ChatItem => ({ type: "message", role: "assistant", text });
@@ -5864,13 +7769,23 @@ describe("addQuestion", () => {
 });
 
 describe("addCompletion", () => {
-	const completion = (du: string): Completion => ({ tool: "t", title: "T", fields: [], asked: ["periode"], values: { du }, labels: {}, searches: {} });
+	const completion = (du: string): Completion => ({ tool: "t", title: "T", kind: "read", fields: [], asked: ["periode"], values: { du }, labels: {}, searches: {}, errors: {} });
 	const answered = (du: string): ChatItem => ({ type: "completion", completion: { ...completion(du), asked: [] }, answered: true });
 
 	it("shows the card of the assistant, then the choices of the user", () => {
 		const asked = addEvent([user("Journal ?")], { type: "completion", completion: completion("") });
 		expect(asked.at(-1)).toMatchObject({ type: "completion", answered: false });
 		expect(addCompletion(asked, completion("2026-12"))).toEqual([...asked, answered("2026-12")]);
+	});
+
+	it("cancels the action the new choices replace, and only that one", () => {
+		const card = (id: string): ChatItem => ({ type: "action", action: { id, title: "T", lines: [], status: "pending", result: null, expiresAt: "", completion: completion("") } });
+		const items = addCompletion([card("1"), card("2")], completion("x"), "2");
+		expect(items).toMatchObject([{ action: { status: "pending" } }, { action: { status: "cancelled" } }, { type: "completion", answered: true }]);
+		const [, second] = items;
+		if (second.type !== "action") throw new Error("action expected");
+		expect(updateAction(items, { ...second.action, status: "done" })).toMatchObject([{ action: { status: "pending" } }, { action: { status: "done" } }, {}]);
+		expect(reopened([user("Ajoute"), card("1")])).toHaveLength(2); // the card is the answer
 	});
 
 	it("says once that the choices were not sent, without a technical message", () => {
@@ -5947,7 +7862,7 @@ import { AppError } from "../../../../shared/domain/errors";
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import { InvalidFieldsError, type AssistantEvent, type ChatItem, type Completion, type FieldErrors } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
-import { addCompletion, addEvent, addQuestion, addUnsentChoices, CUT, failureNotice, reopened, STOPPED } from "../utils/chat";
+import { addCompletion, addEvent, addQuestion, addUnsentChoices, CUT, failureNotice, reopened, STOPPED, updateAction } from "../utils/chat";
 import { CONVERSATIONS_KEY } from "./useConversations";
 
 const PARAM = "conversation";
@@ -6088,6 +8003,7 @@ export function useChat() {
 				const { fields, asked } = event.completion;
 				answer += fields.filter(({ name }) => asked.includes(name)).map(({ question }) => ` ${question}`).join("");
 			}
+			if (event.type === "action") answer += ` ${event.action.title} : à confirmer.`;
 			if (event.type === "end") ended = true;
 			setTool(event.type === "tool" ? event.name : null);
 			setItems((all) => addEvent(all, event));
@@ -6116,22 +8032,47 @@ export function useChat() {
 	};
 
 	/** The card stays as it is until the server accepts the choices: refused ones are shown on it. */
-	const complete = async (completion: Completion): Promise<FieldErrors | null> => {
+	const complete = async (completion: Completion, replacedId: string | null = null): Promise<FieldErrors | null> => {
 		const id = openId.current;
 		if (!id) return {};
 		return new Promise((resolve) => {
 			let accepted = false;
 			const accept = () => {
 				accepted = true;
-				setItems((all) => addCompletion(all, completion));
+				setItems((all) => addCompletion(all, completion, replacedId));
 				resolve(null);
 			};
 			const fail = (error: unknown) => {
 				if (!accepted && error instanceof InvalidFieldsError) return resolve(error.fields);
 				setItems((all) => (accepted ? [...all, { type: "notice", notice: failureNotice(error) }] : addUnsentChoices(all, error)));
 			};
-			void run((onEvent, signal) => useCases.complete(completion, id, onEvent, signal), accept, fail).then(() => resolve({}));
+			void run((onEvent, signal) => useCases.complete(completion, id, replacedId, onEvent, signal), accept, fail).then(() => resolve({}));
 		});
+	};
+
+	/** Confirms or cancels an action. Resolves to what went wrong, `null` once its card tells the outcome. */
+	const decide = async (id: string, confirmed: boolean): Promise<string | null> => {
+		const conversation = openId.current;
+		setAnnouncement(""); // The outcome is read from the card, which takes the focus.
+		try {
+			const action = await useCases.decide(id, confirmed);
+			setItems((all) => updateAction(all, action));
+			// Lists read before are out of date on every page.
+			if (action.status === "done") void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== CONVERSATIONS_KEY[0] });
+			return null;
+		} catch (error) {
+			// Already handled, maybe by a click whose answer was lost: the server knows its real state.
+			if (error instanceof AppError && error.status === 409 && conversation) {
+				const known = await useCases.read(conversation).catch(() => null);
+				const item = known?.items.find((one) => one.type === "action" && one.action.id === id);
+				if (item?.type === "action" && item.action.status !== "pending") {
+					setItems((all) => updateAction(all, item.action));
+					return null;
+				}
+			}
+			if (error instanceof AppError && error.status !== null) return error.message;
+			return "Pas de réponse du serveur. L’action a peut-être été faite : cliquez de nouveau pour le savoir, elle ne sera pas faite deux fois.";
+		}
 	};
 
 	/**
@@ -6160,6 +8101,7 @@ export function useChat() {
 		announcement,
 		ask: (question: string) => void ask(question),
 		complete,
+		decide,
 		stop,
 		open,
 		reload: () => void show(openId.current),
@@ -6261,9 +8203,16 @@ export function useListVisibility() {
 #### Nouveau : `src/features/assistant/presentation/components/NoticeCard.tsx`
 
 ```tsx
-import { AlertTriangle, Info } from "lucide-react";
+import { AlertTriangle, ArrowRight, Info } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ROUTES } from "../../../../app/routes.constants";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import type { Notice } from "../../domain";
+
+const PAGE_LINKS: Record<NonNullable<Notice["page"]>, string> = {
+	accessControl: "Ouvrir « Utilisateurs et droits »",
+	deletionRequests: "Ouvrir « Demandes de suppression »",
+};
 
 /** An error (red), or something normal such as a missing right (neutral): what happened, then what to do. */
 export function NoticeCard({ notice, onRetry }: { notice: Notice; onRetry?: () => void }) {
@@ -6278,6 +8227,12 @@ export function NoticeCard({ notice, onRetry }: { notice: Notice; onRetry?: () =
 			<div className="min-w-0">
 				<h3 className="font-semibold text-cem-ink">{notice.title}</h3>
 				<p className="mt-1 break-words text-cem-ink">{notice.message}</p>
+				{notice.page && (
+					<Link to={ROUTES[notice.page]} className="mt-2 inline-flex min-h-11 items-center gap-1.5 font-semibold text-cem-red-dark underline">
+						{PAGE_LINKS[notice.page]}
+						<ArrowRight size={14} aria-hidden="true" />
+					</Link>
+				)}
 				{onRetry && <Button className="mt-3" onClick={onRetry}>Réessayer</Button>}
 			</div>
 		</section>
@@ -6327,6 +8282,7 @@ const EXAMPLES: Record<string, string> = {
 	statistiques_attestations: "Combien d’attestations sont en attente ce mois-ci ?",
 	resumer_journal: "Résume le journal du mois dernier.",
 	rechercher_attestations: "Montre les attestations en attente de validation.",
+	creer_lieu: "Ajoute un lieu.",
 };
 
 /** Start of a conversation: examples to click, then what the assistant can do for this user. */
@@ -6336,7 +8292,7 @@ export function Welcome({ capabilities, onAsk }: { capabilities: Capability[]; o
 	return (
 		<>
 			<h2 className="text-lg font-semibold text-cem-ink">{actions.length > 0 ? "Que voulez-vous savoir ou faire ?" : "Que voulez-vous savoir ?"}</h2>
-			{reads
+			{capabilities
 				.filter(({ name, missingRights }) => EXAMPLES[name] && missingRights.length === 0)
 				.map(({ name }) => (
 					<button
@@ -6413,16 +8369,18 @@ export function PrecisionCard({ questions, onAnswer }: { questions: Precision[];
 ```tsx
 import type { ChatItem, Completion, FieldErrors } from "../../domain";
 import { lastRequest } from "../utils/chat";
+import { ActionCard } from "./ActionCard";
 import { CompletionCard } from "./CompletionCard";
 import { NoticeCard } from "./NoticeCard";
 import { PrecisionCard } from "./PrecisionCard";
 
 /** Questions, answers and notices, from top to bottom. */
-export function ChatItems({ items, busy, onAsk, onComplete }: {
+export function ChatItems({ items, busy, onAsk, onComplete, onDecide }: {
 	items: ChatItem[];
 	busy: boolean;
 	onAsk: (question: string) => void;
-	onComplete: (completion: Completion) => Promise<FieldErrors | null>;
+	onComplete: (completion: Completion, replacedId?: string) => Promise<FieldErrors | null>;
+	onDecide: (id: string, confirmed: boolean) => Promise<string | null>;
 }) {
 	const last = lastRequest(items);
 	const askAgain = () => {
@@ -6441,7 +8399,11 @@ export function ChatItems({ items, busy, onAsk, onComplete }: {
 			// Its answer, just below, shows the same choices.
 			const next = items[index + 1];
 			if (!item.answered && next?.type === "completion" && next.answered) return null;
+			if (item.answered && next?.type === "action") return null;
 			return <CompletionCard key={index} completion={item.completion} waiting={!item.answered && index === lastShown} busy={busy} onSubmit={onComplete} />;
+		}
+		if (item.type === "action") {
+			return <ActionCard key={item.action.id} action={item.action} busy={busy} onDecide={onDecide} onChange={onComplete} />;
 		}
 		if (item.type === "notice") {
 			return <NoticeCard key={index} notice={item.notice} onRetry={waiting && item.notice.retry && last ? askAgain : undefined} />;
@@ -6499,7 +8461,7 @@ export function QuestionForm({ inputRef, busy, disabled, onAsk, onStop }: {
 					value={question}
 					onChange={(event) => setQuestion(event.target.value)}
 					onKeyDown={onKeyDown}
-					placeholder="Posez une question"
+					placeholder="Posez une question ou demandez une action"
 					className="min-h-11 flex-1 resize-none rounded-lg border border-zinc-300 px-3 py-2 text-sm"
 				/>
 				{busy ? (
@@ -6749,9 +8711,9 @@ function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Ca
 		chat.ask(question);
 		focusInput();
 	};
-	const complete = async (completion: Completion) => {
+	const complete = async (completion: Completion, replacedId?: string) => {
 		asked.current = true;
-		const refused = await chat.complete(completion);
+		const refused = await chat.complete(completion, replacedId);
 		if (!refused) focusInput();
 		return refused;
 	};
@@ -6812,7 +8774,7 @@ function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Ca
 									<Welcome capabilities={capabilities} onAsk={ask} />
 								</>
 							)}
-							<ChatItems items={chat.items} busy={chat.busy} onAsk={ask} onComplete={complete} />
+							<ChatItems items={chat.items} busy={chat.busy} onAsk={ask} onComplete={complete} onDecide={chat.decide} />
 							{chat.busy && <p role="status" className="text-sm text-cem-muted">{toolTitle ? `${toolTitle}…` : "L’assistant prépare sa réponse…"}</p>}
 							<p aria-live="polite" className="sr-only">{chat.announcement}</p>
 						</div>
@@ -6962,7 +8924,7 @@ const field = (kind: CompletionField["kind"], name: string, required = true): Co
 const period = field("period", "periode");
 const person = field("person", "idpBeneficiaire");
 const completion = (over: Partial<Completion> = {}): Completion => ({
-	tool: "t", title: "T", fields: [person, period], asked: [], values: {}, labels: {}, searches: {}, ...over,
+	tool: "t", kind: "read", title: "T", fields: [person, period], asked: [], values: {}, labels: {}, searches: {}, errors: {}, ...over,
 });
 
 describe("completionErrors", () => {
@@ -7023,9 +8985,34 @@ it("reads a request to complete, and ignores an unknown event", () => {
 	expect(toEvent({ type: "nouveau" } as never)).toBeNull();
 });
 
+const action = (id: string, creeLe: string, statut: "EN_ATTENTE" | "EXECUTEE" = "EN_ATTENTE") => ({
+	id, creeLe, statut, titre: "Renommer le lieu", resultat: null, expireLe: "2026-12-25T08:10:00Z",
+	lignes: [{ champ: "Nom", avant: "A", apres: "B" }, { champ: "Note", apres: null }],
+	complement: { ...complement, genre: "action" as const, demandes: [] },
+});
+
+it("reads an action to confirm, and the page of a reserved request", () => {
+	expect(toEvent({ type: "action", action: action("1", "") })).toMatchObject({
+		type: "action",
+		action: { id: "1", status: "pending", lines: [{ field: "Nom", before: "A", after: "B" }, { field: "Note", before: null, after: "—" }], completion: { kind: "action", errors: {} } },
+	});
+	expect(toEvent({ type: "limite", titre: "T", message: "M", page: "DEMANDES_SUPPRESSION" })).toMatchObject({ notice: { page: "deletionRequests" } });
+	expect(toEvent({ type: "limite", titre: "T", message: "M" })).toEqual({ type: "notice", notice: { kind: "limit", title: "T", message: "M", retry: false } });
+});
+
+it("puts each action back at its place in the conversation", () => {
+	const message = (role: "UTILISATEUR" | "ASSISTANT", texte: string, creeLe: string) => ({ role, texte, creeLe, complement: null });
+	const items = toItems({
+		messages: [message("UTILISATEUR", "Un", "2026-12-25T08:00:00Z"), message("ASSISTANT", "Voici", "2026-12-25T08:00:01Z"), message("UTILISATEUR", "Deux", "2026-12-25T08:05:00Z")],
+		actions: [action("1", "2026-12-25T08:00:02Z", "EXECUTEE"), action("2", "2026-12-25T08:05:01Z")],
+	});
+	expect(items.map((item) => (item.type === "action" ? item.action.id : item.type === "message" ? item.text : ""))).toEqual(["Un", "Voici", "1", "Deux", "2"]);
+});
+
 it("shows cards again when a conversation is reopened", () => {
 	const at = { creeLe: "2026-12-25T08:00:00Z" };
 	const items = toItems({
+		actions: [],
 		messages: [
 			{ ...at, role: "UTILISATEUR", texte: "Le journal", complement: null },
 			{ ...at, role: "ASSISTANT", texte: "Bien sûr.", complement },
@@ -7056,17 +9043,19 @@ import { CompletionControl, MANY_OPTIONS } from "./CompletionControl";
  * What the assistant understood, and the means to give what is missing. When a single thing
  * is missing, one click is enough. Once answered, each choice can still be changed: this asks again.
  */
-export function CompletionCard({ completion, waiting, busy, onSubmit }: {
+export function CompletionCard({ completion, waiting, busy, onSubmit, onClose }: {
 	completion: Completion;
 	/** The assistant waits for this card: what is missing is shown at once. */
 	waiting: boolean;
 	busy: boolean;
 	/** Resolves to the refused fields, `null` once the choices are sent. */
 	onSubmit: (completion: Completion) => Promise<FieldErrors | null>;
+	/** Set when the card was opened to change something: closes it without changing anything. */
+	onClose?: () => void;
 }) {
 	const [draft, setDraft] = useState(completion);
 	const [opened, setOpened] = useState<string[]>([]);
-	const [errors, setErrors] = useState<FieldErrors>({});
+	const [errors, setErrors] = useState<FieldErrors>(completion.errors);
 	/** The user is choosing the two months: nothing is sent before the button. */
 	const [manual, setManual] = useState(false);
 	const card = useRef<HTMLElement>(null);
@@ -7076,6 +9065,12 @@ export function CompletionCard({ completion, waiting, busy, onSubmit }: {
 	const open = draft.fields.filter(isOpen);
 	const single = open.length === 1 ? open[0] : null;
 	const needsButton = !single || manual || !single.required || single.kind === "text" || single.options.length > MANY_OPTIONS;
+
+	/** Opened by a button that has just disappeared. */
+	const openedByUser = onClose !== undefined;
+	useEffect(() => {
+		if (openedByUser) card.current?.querySelector<HTMLElement>("[data-field] :is(button, input, select)")?.focus();
+	}, [openedByUser]);
 
 	/** The "Modifier" button has just disappeared: the focus goes to what it opened. */
 	useEffect(() => {
@@ -7118,6 +9113,7 @@ export function CompletionCard({ completion, waiting, busy, onSubmit }: {
 		if (final && single) void submit(next);
 	};
 	const cancel = () => {
+		if (onClose) return onClose();
 		setDraft(completion);
 		setOpened([]);
 		setErrors({});
@@ -7158,9 +9154,9 @@ export function CompletionCard({ completion, waiting, busy, onSubmit }: {
 						/>
 					))}
 					<div className="mt-4 flex flex-wrap items-center gap-3">
-						{needsButton && <Button type="submit" variant="primary" disabled={busy}>Afficher</Button>}
-						{opened.length > 0 && <Button disabled={busy} onClick={cancel}>Annuler</Button>}
-						{waiting && <p className="text-xs text-cem-muted">Vous pouvez aussi écrire votre réponse ci-dessous.</p>}
+						{needsButton && <Button type="submit" variant="primary" disabled={busy}>{completion.kind === "action" ? "Continuer" : "Afficher"}</Button>}
+						{(onClose || opened.length > 0) && <Button disabled={busy} onClick={cancel}>Annuler</Button>}
+						{waiting && !onClose && <p className="text-xs text-cem-muted">Vous pouvez aussi écrire votre réponse ci-dessous.</p>}
 					</div>
 				</form>
 			)}
@@ -7370,61 +9366,113 @@ export function SearchPicker({ field, completion, kind, error, onChange }: Contr
 }
 ```
 
-### Étape 6 : carte de confirmation
+### Étape 6a : carte de confirmation
+
+Les autres fichiers modifiés sont déjà dans leur version finale ci-dessus.
 
 #### Nouveau : `src/features/assistant/presentation/components/ActionCard.tsx`
 
 ```tsx
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../../shared/presentation/ui/Button";
-import type { ActionStatus, AssistantAction } from "../../domain";
+import type { ActionStatus, AssistantAction, Completion, FieldErrors } from "../../domain";
+import { CompletionCard } from "./CompletionCard";
 
-const STATUS_LABEL: Record<ActionStatus, string> = {
-	EN_ATTENTE: "À confirmer",
-	EN_COURS: "En cours",
-	EXECUTEE: "Fait",
-	ANNULEE: "Annulée",
-	ECHOUEE: "Non effectuée",
+const STATUS: Record<ActionStatus | "expired", { label: string; style: string }> = {
+	pending: { label: "À confirmer", style: "text-cem-muted" },
+	running: { label: "En cours", style: "text-cem-muted" },
+	done: { label: "Fait", style: "text-emerald-700" },
+	cancelled: { label: "Annulée", style: "text-cem-muted" },
+	failed: { label: "Non effectuée", style: "text-cem-red-dark" },
+	expired: { label: "Expirée", style: "text-cem-muted" },
 };
 
+/** True once the server refuses the confirmation, so that the card says it before the click. */
+function useExpired(date: string): boolean {
+	const [expired, setExpired] = useState(() => Date.parse(date) <= Date.now());
+	useEffect(() => {
+		const timer = window.setTimeout(() => setExpired(true), Math.max(0, Date.parse(date) - Date.now()));
+		return () => window.clearTimeout(timer);
+	}, [date]);
+	return expired;
+}
+
 /** What the action will change, as read by the server, with the only button that runs it. */
-export function ActionCard({
-	action,
-	onDecide,
-}: {
+export function ActionCard({ action, busy, onDecide, onChange }: {
 	action: AssistantAction;
-	onDecide: (id: string, confirmed: boolean) => Promise<void>;
+	/** The assistant is answering: the choices cannot be sent. */
+	busy: boolean;
+	/** Resolves to what went wrong. */
+	onDecide: (id: string, confirmed: boolean) => Promise<string | null>;
+	onChange: (completion: Completion, replacedId: string) => Promise<FieldErrors | null>;
 }) {
 	const [sending, setSending] = useState(false);
+	const [editing, setEditing] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const outcome = useRef<HTMLParagraphElement>(null);
+	const expired = useExpired(action.expiresAt);
+	const status = action.status === "pending" && expired ? "expired" : action.status;
+	const changeable = status === "pending" || status === "expired" || status === "failed";
+
 	const decide = async (confirmed: boolean) => {
 		setSending(true);
-		await onDecide(action.id, confirmed);
+		setError(null);
+		const failure = await onDecide(action.id, confirmed);
+		setError(failure);
 		setSending(false);
+		// The buttons have disappeared: the focus goes to what replaces them.
+		if (!failure) window.requestAnimationFrame(() => outcome.current?.focus());
 	};
+
+	if (editing && changeable) {
+		return (
+			<CompletionCard
+				completion={{ ...action.completion, asked: action.completion.fields.map(({ name }) => name) }}
+				waiting
+				busy={busy}
+				onSubmit={async (completion) => {
+					const refused = await onChange(completion, action.id);
+					if (!refused) setEditing(false);
+					return refused;
+				}}
+				onClose={() => setEditing(false)}
+			/>
+		);
+	}
 	return (
-		<section aria-label={action.title} className="rounded-lg border border-cem-line bg-white p-4">
+		<section aria-label={action.title} className="max-w-full rounded-lg border border-cem-line bg-white p-4 text-sm text-cem-ink sm:max-w-[90%]">
 			<div className="flex items-start justify-between gap-3">
-				<h3 className="text-sm font-semibold text-cem-ink">{action.title}</h3>
-				<span className="shrink-0 text-xs font-semibold text-cem-muted">{STATUS_LABEL[action.status]}</span>
+				<h3 className="min-w-0 break-words font-semibold">{action.title}</h3>
+				<span className={`shrink-0 text-xs font-semibold ${STATUS[status].style}`}>{STATUS[status].label}</span>
 			</div>
-			<dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+			<dl className="mt-3">
 				{action.lines.map(({ field, before, after }) => (
-					<div key={field} className="contents">
+					<div key={field} className="grid gap-x-4 border-t border-cem-line py-2 sm:grid-cols-[2fr_3fr]">
 						<dt className="text-cem-muted">{field}</dt>
-						<dd className="min-w-0 break-words text-cem-ink">
-							{before !== undefined && <del className="mr-2 text-cem-muted">{before ?? "vide"}</del>}
-							{after ?? "—"}
+						<dd className="min-w-0 break-words">
+							{before !== null && (
+								<>
+									<span className="sr-only">Avant : </span>
+									<del className="text-cem-muted">{before}</del>
+									<span aria-hidden="true"> → </span>
+									<span className="sr-only">. Après : </span>
+								</>
+							)}
+							{after}
 						</dd>
 					</div>
 				))}
 			</dl>
-			{action.status === "EN_ATTENTE" ? (
-				<div className="mt-4 flex justify-end gap-2">
-					<Button disabled={sending} onClick={() => void decide(false)}>Annuler</Button>
-					<Button variant="primary" disabled={sending} onClick={() => void decide(true)}>Confirmer</Button>
+			{action.result && <p ref={outcome} tabIndex={-1} role="status" className="mt-2 border-t border-cem-line pt-3 focus:outline-none">{action.result}</p>}
+			{status === "expired" && <p className="mt-2 border-t border-cem-line pt-3">Cette proposition n’est plus valable après 10 minutes. Rien n’a été fait.</p>}
+			{error && <p role="alert" className="mt-2 font-semibold text-red-600">{error}</p>}
+			{changeable && (
+				<div className="mt-3 flex flex-wrap items-center gap-3">
+					{status === "pending" && <Button variant="primary" disabled={sending} onClick={() => void decide(true)}>{sending ? "En cours…" : "Confirmer"}</Button>}
+					<Button disabled={sending || busy} onClick={() => setEditing(true)}>{status === "pending" ? "Modifier" : "Refaire la demande"}</Button>
+					{status === "pending" && <Button disabled={sending} onClick={() => void decide(false)}>Annuler</Button>}
+					{status === "pending" && <p className="text-xs text-cem-muted">Rien n’est fait avant votre confirmation.</p>}
 				</div>
-			) : (
-				action.result && <p role="status" className="mt-3 text-sm text-cem-ink">{action.result}</p>
 			)}
 		</section>
 	);

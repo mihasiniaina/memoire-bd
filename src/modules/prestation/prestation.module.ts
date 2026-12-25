@@ -15,6 +15,6 @@ import { UpdatePrestationUseCase } from './use-cases/prestation.update.js';
     UpdatePrestationUseCase,
     ReadPrestationUseCase,
   ],
-  exports: [PrestationRepository],
+  exports: [PrestationRepository, SavePrestationUseCase, UpdatePrestationUseCase, ReadPrestationUseCase],
 })
 export class PrestationModule {}

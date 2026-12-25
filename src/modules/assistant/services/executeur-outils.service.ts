@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate, type ValidationError } from 'class-validator';
+import { messageClient } from '../../../common/errors/message-client.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import { droitsManquants, limiteDroit, nommerManquants } from '../domain/limite.js';
 import type { Outil } from '../domain/outil.js';
@@ -19,6 +20,17 @@ const messages = ({ constraints, children }: ValidationError): string[] => [
   ...Object.values(constraints ?? {}),
   ...(children ?? []).flatMap(messages),
 ];
+
+async function controler(outil: Outil, bruts: unknown) {
+  const instance = plainToInstance(outil.dto as new () => object, sansNull(bruts));
+  return { instance, erreurs: await validate(instance, { whitelist: true }) };
+}
+
+/** Message de chaque paramètre refusé par les règles de l'API. */
+export async function refusParChamp(outil: Outil, bruts: unknown): Promise<Record<string, string>> {
+  const { erreurs } = await controler(outil, bruts);
+  return Object.fromEntries(erreurs.map((e) => [e.property, messageClient(new BadRequestException(messages(e)))]));
+}
 
 /** Choix des outils selon les droits, et validation de leurs arguments. */
 @Injectable()
@@ -51,8 +63,7 @@ export class ExecuteurOutilsService {
    * @throws ForbiddenException avec le nom des droits manquants.
    */
   async valider(outil: Outil, bruts: unknown, utilisateur: UtilisateurAuthentifie): Promise<never> {
-    const instance = plainToInstance(outil.dto as new () => object, sansNull(bruts));
-    const erreurs = await validate(instance, { whitelist: true });
+    const { instance, erreurs } = await controler(outil, bruts);
     if (erreurs.length > 0) {
       throw new BadRequestException(erreurs.flatMap(messages));
     }

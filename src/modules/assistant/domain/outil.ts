@@ -37,7 +37,8 @@ interface OutilBase<T extends object> {
   /** Nom affiché à l'utilisateur. */
   titre: string;
   description: string;
-  parametres: SchemaOutil;
+  /** Moyens de donner les paramètres à l'écran, dans l'ordre. */
+  champs: readonly Champ[];
   /** Classe class-validator qui valide les arguments produits par le modèle. */
   dto: new () => T;
   /** Toutes ces permissions sont exigées. */
@@ -49,8 +50,7 @@ interface OutilBase<T extends object> {
 /** Lecture : exécutée tout de suite, son résultat est rendu au modèle. */
 export interface OutilConsultation<T extends object = object> extends OutilBase<T> {
   genre: 'consultation';
-  /** Moyens de donner les paramètres à l'écran, dans l'ordre. */
-  champs: readonly Champ[];
+  parametres: SchemaOutil;
   /** Paramètres jamais demandés, avec leur valeur quand l'écran lance la lecture. */
   defauts?: Record<string, unknown>;
   executer(arguments_: T, contexte: ContexteOutil): Promise<unknown>;
@@ -61,8 +61,11 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
   genre: 'action';
   /** Droits de consulter ce que la carte affiche : exigés en plus de `permissions`. */
   consulte: readonly PermissionCode[];
-  /** Libellé écrit dans le journal des actions. */
+  /** Route de l'API qui fait la même chose : mêmes droits et même libellé de journal, vérifiés par un test. */
+  route: string;
+  /** Libellé écrit dans le journal des actions, suivi de « (assistant) ». */
   libelleJournal: string;
+  /** @throws ValeurRefusee si une valeur ne convient pas : l'écran la redemande. */
   preparer(arguments_: T, contexte: ContexteOutil): Promise<Proposition>;
   /** Renvoie la phrase affichée à l'utilisateur. */
   executer(arguments_: T, contexte: ContexteOutil, version?: Date): Promise<string>;

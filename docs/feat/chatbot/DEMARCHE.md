@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : plan à valider.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, plan de la 6b à valider.
 
 ## 1. Vue d'ensemble
 
@@ -53,7 +53,7 @@ Certaines décisions des étapes suivantes modifient l'étape 1. Elles ont donc 
 | # | Question | Décision | Sert à l'étape |
 |---|---|---|---|
 | D1 | Une action exige-t-elle une confirmation ? | Oui, toujours | 6 |
-| D2 | Quelles actions ? | Les sept proposées | 6 |
+| D2 | Quelles actions ? | D'abord sept, puis élargi le 25/12/2026 : **tout ce que fait l'application, sauf la gestion des rôles et les demandes de suppression**, selon les droits de la personne | 6 |
 | D3 | Qui reçoit `assistant.utiliser` ? | Le rôle ADMIN, seul rôle existant. Les autres personnes depuis « Utilisateurs et droits » | 1, 5 et 8 |
 | D4 | La base de développement contient-elle des personnes réelles ? | Non, données factices : elle sert à toutes les étapes | 8 |
 | D5 | Comment installer `@google/genai` ? | Ajouter les paquets manquants, sans toucher aux autres | 1 et 4 |
@@ -62,13 +62,15 @@ Certaines décisions des étapes suivantes modifient l'étape 1. Elles ont donc 
 | D8 | Quel droit pour préparer une action ? | Le droit de l'action **et** celui de consulter ce que la carte affiche | 2 et 6 |
 | D9 | Quelles valeurs du journal envoyer au modèle ? | Toutes, comme la page Journal. À revoir avant tout usage avec de vraies personnes | 3 et 8 |
 | D10 | Limiter le nombre de questions par personne ? | Non, aucune limite. Seules restent les limites du service Gemini, partagées par tous les utilisateurs | 4 et 8 |
+| D11 | Que répondre à une demande sur les rôles ? | Informer que, pour plus de sécurité, cela se fait dans la page « Utilisateurs et droits » | 6 |
+| D12 | Et les suppressions ? | Exclues aussi : l'assistant indique la page où les faire | 6 |
+| D13 | Et les comptes, groupes et invitations ? | Exclus aussi, avec toute la page « Utilisateurs et droits » | 6 |
 
 À préparer de votre côté, sans urgence :
 
 | Quoi | Pour l'étape |
 |---|---|
 | Deux comptes d'essai : un avec tous les droits, un presque sans droit. Vous vous connectez vous-même | 5 |
-| Le même second compte avec le droit d'approuver une suppression | 6 |
 | La clé Gemini, dans `.devcontainer/.env`, jamais dans le chat | 8 |
 | Deux ou trois personnes pour l'essai final | 8 |
 
@@ -341,8 +343,6 @@ Deux corrections de plus, trouvées pendant l'étape : une page fermée pendant 
 
 **Prérequis :** un second compte, sans le droit « Utiliser l'assistant ». La base compte 4 comptes : 2 administrateurs et 2 sans aucun rôle. L'un des deux derniers convient.
 
-**Anticipé pour la suite :** à l'étape 6, une demande de suppression doit être approuvée par une autre personne. Il faudra un compte qui a ce droit : le second administrateur convient.
-
 **Risque principal :** la mise en page réelle. Les composants viennent du prototype mais n'ont pas été essayés avec la vraie API. Le vrai Gemini peut aussi écrire du Markdown malgré la consigne : on le mesure à l'étape 8.
 
 **Terminé quand** vous avez joué le parcours vous-même avec les deux comptes, que les tests et la compilation du frontend passent, et que les autres pages sont inchangées.
@@ -398,7 +398,7 @@ Ce que l'assistant a déjà compris est affiché au-dessus, et reste modifiable.
 
 **Esquisses :** images 20 à 29 dans `memoire-fd/docs/chatbot/esquisses`. Les images 20 à 22, 28 et 29 concernent cette étape ; 23 à 27 (créer un agent) concernent l'étape 6.
 
-**Conséquence sur l'étape 6.** Chaque action a ses moyens de saisie. Ils mènent à la carte de confirmation (D1), puis à l'exécution. Ordre : les sept actions, puis « Créer un agent », nouvelle huitième action :
+**Conséquence sur l'étape 6.** Chaque action a ses moyens de saisie. Ils mènent à la carte de confirmation (D1), puis à l'exécution. « Créer un agent » s'ajoute aux actions (depuis, le périmètre a été élargi : voir l'étape 6) :
 
 - 13 champs, dont certains dépendent de l'affectation (agence, direction, retraité), plus la photo de la carte professionnelle, obligatoire aujourd'hui.
 - Quatre petits groupes : identité, affectation, situation, photo. Mêmes règles que la page Agents, partagées pour ne pas les écrire deux fois.
@@ -427,9 +427,17 @@ Corrigé pendant l'essai : colonnes trop étroites dans la carte, bouton caché 
 
 **Reste non vérifié :** le vrai Gemini (étape 8), un vrai lecteur d'écran, Firefox et Safari. La date, le nombre et l'image du tableau ci-dessus ne servent à aucune lecture : ils viennent avec les actions, à l'étape 6.
 
-### Étape 6 : actions de gestion (plan à valider)
+### Étape 6 : actions de gestion (6a validée)
 
-**But.** L'assistant prépare une action, vous la confirmez, l'application l'exécute. Rien n'est fait sans le clic sur « Confirmer » (D1).
+**But.** L'assistant peut faire tout ce que l'application permet, sauf gérer les rôles et les suppressions (D2, D11, D12). Il prépare, vous confirmez, l'application exécute. Rien n'est fait sans le clic sur « Confirmer » (D1).
+
+**Les droits ne changent pas.** Une personne ne peut faire avec l'assistant que ce qu'elle peut déjà faire dans les pages. Un droit manquant donne « Accès refusé » avec le nom du droit.
+
+**Rôles.** Toute demande sur les rôles et les droits reçoit une réponse fixe, écrite par l'application : « Pour plus de sécurité, les rôles et les droits se gèrent dans la page Utilisateurs et droits », avec un lien si la personne y a accès. Aucune fonction de ce type n'existe côté assistant : même un modèle trompé ne pourrait rien y faire.
+
+**Suppressions : exclues (D12).** Demander, approuver, rejeter ou annuler une suppression se fait dans les pages. L'assistant répond par un message fixe : la demande se fait depuis la page de l'élément, et le suivi dans « Demandes de suppression », avec le lien si la personne y a accès. Il ne lit pas non plus ces demandes.
+
+**Comptes, groupes et invitations : exclus aussi (D13).** Ils sont dans la même page. Créer un compte fait choisir ses rôles, et un groupe donne des rôles à ses membres : les ouvrir reviendrait à gérer les rôles autrement.
 
 **Déroulement d'une action**
 
@@ -440,65 +448,95 @@ Corrigé pendant l'essai : colonnes trop étroites dans la carte, bouton caché 
 5. Au clic, le serveur revérifie les droits et les données, puis exécute la même opération que la page habituelle.
 6. Le résultat s'affiche sur la carte et reste dans la conversation.
 
-**Deux livraisons, chacune validée et commitée.**
+#### Inventaire : 34 actions, en quatre livraisons
 
-- **6a :** les sept actions décidées (D2).
-- **6b :** « Créer un agent », plus longue : quatre groupes, une photo, des champs qui dépendent de l'affectation.
+Relevé dans les contrôleurs de l'API. Chaque livraison est validée et commitée avant la suivante.
 
-#### 6a : les sept actions
+| Livraison | Actions | Nombre |
+|---|---|---|
+| **6a.** Mécanique commune et référentiels | Lieu, prestation, catégorie d'agent, catégorie de prestataire, agence, direction : créer, modifier. Service : créer, renommer, rattacher à une direction | 15 |
+| **6b.** Attestations | Demander, modifier, valider, refuser, simuler l'utilisation ; observation d'un bénéficiaire | 6 |
+| **6c.** Prestataires | Créer, modifier, mettre à jour la convention | 3 |
+| **6d.** Agents et familles | Agent : créer, modifier, mettre à la retraite, changer la carte. Conjoint et enfant : ajouter, modifier, changer la carte | 10 |
 
-| Ordre | Action | Ce que l'écran demande s'il manque | Droits exigés |
-|---|---|---|---|
-| 1 | Ajouter un lieu | Nom | `lieux.creer` |
-| 2 | Ajouter une prestation | Nom | `prestations.creer` |
-| 3 | Demander une attestation | Personne, prestataire, puis une prestation **de ce prestataire**, date ; service facultatif | `attestations.creer`, consulter bénéficiaires et prestataires |
-| 4 | Valider une attestation | Attestation en attente, à choisir | `attestations.approuver` et `lire` |
-| 5 | Refuser une attestation | Attestation, motif (déjà utilisés ou nouveau), explication facultative | `attestations.rejeter` et `lire` |
-| 6 | Modifier un agent | Agent, puis au moins un champ : nom, prénom, fonction, observation | `agents.modifier` et `lire` |
-| 7 | Demander une suppression | Type, élément, motif | `suppression.creer` et le droit de supprimer ce type |
+Les consultations qui manquent arrivent avec la livraison qui les concerne :
 
-| # | Point | Comment on l'attaque | Preuve |
-|---|---|---|---|
-| 1 | Accès aux opérations | Exporter celles des modules agent, attestation, lieu et prestation, sans les modifier | Tests de ces modules inchangés |
-| 2 | Mêmes règles que les pages | Reprendre les validations de l'API. Le prototype en avait une version plus faible pour les noms de lieu et de prestation | Mêmes valeurs refusées des deux côtés |
-| 3 | Moyens de compléter | Étendre ceux de la 5 bis aux actions. Nouveaux : date, texte long, attestation, agent, prestation d'un prestataire, élément à supprimer | Un test par action, avec et sans valeur |
-| 4 | Un choix qui dépend d'un autre | Changer de prestataire vide la prestation choisie et recharge la liste | Test et essai à l'écran |
-| 5 | Carte de confirmation | Écrite par le serveur ; ancienne et nouvelle valeur pour une modification | Comparaison avec la page équivalente |
-| 6 | Refus avant la carte | Doublon d'attestation, agent actif sans fonction, retraité à qui on donne une fonction : le dire tout de suite, pas après « Confirmer » | Un test par cas |
-| 7 | Concurrence | Refaire la préparation au clic et comparer | Donnée modifiée entre la carte et le clic, double clic, carte expirée |
-| 8 | Traces | Journal au nom de l'utilisateur avec « (assistant) », notifications habituelles | Lignes vues dans la page Journal |
-| 9 | Pages ouvertes | Après une action, les listes déjà chargées sont actualisées | Lieu ajouté, visible sans recharger |
-| 10 | Faux Gemini et consigne | Les sept demandes, complètes et incomplètes | Parcours à l'écran |
+| Livraison | Consultations ajoutées |
+|---|---|
+| 6a | Listes des référentiels ; notifications |
+| 6b | Fiche d'une attestation, son PDF, motifs de refus ; export PDF du journal |
+| 6c | Fiche d'un prestataire et sa convention |
+| 6d | Fiche d'un agent, sa famille |
 
-Chaque action est essayée avant de passer à la suivante. Aucune migration : la table des actions existe depuis l'étape 1. Aucun paquet nouveau.
+Les PDF s'ouvrent par un bouton, avec les routes existantes. Leur contenu n'est pas envoyé à Gemini.
 
-**Constat sur la suppression.** Une demande de suppression ne supprime pas, mais elle **masque aussitôt** l'élément et tout ce qui en dépend, jusqu'à la décision d'une autre personne. Le prototype disait seulement qu'elle « ne supprime rien ». La carte dira : « Ces éléments seront masqués dès maintenant, jusqu'à la décision », avec leur nombre et leur liste.
-
-**D11, proposée : quels types supprimer depuis l'assistant ?** L'application en connaît douze.
-
-- **Recommandé : sept types**, soit agent, conjoint, enfant, attestation, prestataire, prestation, lieu.
-- Agence, direction, service et les deux catégories restent dans leurs pages : la demande est rare et peut entraîner beaucoup d'éléments. L'assistant indiquera où aller.
-
-#### 6b : créer un agent
+#### Mécanique commune (6a)
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Quatre groupes | Identité, affectation, situation, photo ; esquisses 23 à 27. On peut revenir en arrière sans perdre ses choix | Captures comparées aux esquisses |
-| 2 | Champs liés | Agence, direction puis service, ou retraité sans fonction ni structure | Un test par affectation |
-| 3 | Règles | Celles de la page Agents, vérifiées aussi par le serveur : 25 caractères pour le nom, dates cohérentes, matricule libre | Mêmes valeurs refusées des deux côtés |
-| 4 | Matricule | Proposé comme dans la page Agents, modifiable | Matricule déjà pris refusé avant la carte |
-| 5 | Photo | Gardée dans le navigateur, envoyée avec « Confirmer ». Jamais transmise à Gemini. Après un rechargement, elle est redemandée | Contrôle des requêtes, fichier faux, fichier trop lourd |
-| 6 | Échec | Si la création échoue, la photo enregistrée est supprimée, comme aujourd'hui | Test |
+| 1 | Beaucoup de fonctions | Une seule fonction `preparer_action` pour le modèle : il donne le nom de l'action et ce qu'il a compris. Envoyer 34 fonctions détaillées à chaque question userait la limite gratuite et ferait hésiter le modèle | Taille d'une demande mesurée avant et après |
+| 2 | Actions permises | Seules celles que la personne a le droit de faire sont données au modèle ; le droit est revérifié à la préparation et au clic | Un test par action, avec et sans droit |
+| 3 | Aucun oubli | Un test compare les routes d'écriture de l'API et les actions : chacune a son action ou figure dans la liste des exclusions, avec sa raison | Le test échoue si une route nouvelle est oubliée |
+| 4 | Mêmes règles que les pages | Reprendre les validations et les opérations de l'API, exportées sans les modifier | Mêmes valeurs refusées des deux côtés |
+| 5 | Moyens de compléter | Ceux de la 5 bis, étendus. Nouveaux : date, texte long, élément d'une liste, plusieurs choix, attestation, agent, image | Un test par type |
+| 6 | Un choix qui dépend d'un autre | Changer de prestataire vide la prestation ; changer de direction vide le service | Test et essai à l'écran |
+| 7 | Carte de confirmation | Écrite par le serveur ; ancienne et nouvelle valeur pour une modification | Comparaison avec la page |
+| 8 | Concurrence | Refaire la préparation au clic et comparer | Donnée modifiée entre-temps, double clic, carte expirée |
+| 9 | Traces | Journal au nom de la personne avec « (assistant) », notifications habituelles | Lignes vues dans la page Journal |
+| 10 | Pages ouvertes | Les listes déjà chargées sont actualisées après une action | Lieu ajouté, visible sans recharger |
+| 11 | Rôles et suppressions | Message fixe et lien, dans la consigne et côté serveur | « Donne le rôle administrateur à… » et « Supprime l'agent… » : renvoi vers la page, rien n'est fait |
 
-Droits : `agents.creer` et `agents.lire`.
+#### Points propres à une livraison
 
-**Anticipé pour la suite :** à l'étape 7, un élément créé par l'assistant pourra préparer une de ces actions. Il passera par la même carte. Rien de plus à décider maintenant.
+- **6b.** Le doublon d'attestation et l'agent actif sans fonction sont signalés avant la carte, pas après « Confirmer ».
+- **6c.** Quatorze champs pour un prestataire, donc par petits groupes ; plusieurs prestations à la fois.
+- **6d.** Créer un agent : quatre groupes, esquisses 23 à 27. Une photo reste dans le navigateur et part avec « Confirmer », jamais vers Gemini. Après un rechargement, elle est redemandée. Si l'opération échoue, le fichier est supprimé.
 
-**À préparer de votre côté :** votre second compte administrateur, pour approuver ou rejeter la demande de suppression d'essai. Son auteur ne peut pas l'approuver.
+**Exclu, avec sa raison**
 
-**Données d'essai :** les essais écrivent dans la base de développement (D4) : un lieu, une prestation, des attestations, un agent, tous nommés « ESSAI ». Je vous en donnerai la liste. Le journal en garde la trace.
+| Exclu | Raison |
+|---|---|
+| Rôles et permissions | Votre décision (D11) |
+| Demandes de suppression | Votre décision (D12) |
+| Comptes, groupes, invitations | Donnent des rôles (D13) |
+| Connexion et déconnexion | Restent dans l'application, jamais par le modèle |
 
-**Risque principal :** dans le prototype, seule l'action « ajouter un lieu » a été exécutée de bout en bout. Les six autres compilent mais peuvent demander des corrections. Et le vrai Gemini peut mal comprendre une demande : la carte de confirmation est la protection.
+**Anticipé pour la suite :** à l'étape 7, un élément créé par l'assistant pourra préparer une de ces actions, avec la même carte.
+
+**Données d'essai :** les essais écrivent dans la base de développement (D4) des données nommées « ESSAI ». Je vous en donnerai la liste. Le journal en garde la trace.
+
+**Risque principal :** plus il y a d'actions, plus le vrai Gemini peut se tromper d'action. La carte de confirmation est la protection, et l'étape 8 mesure les erreurs. Dans le prototype, seule l'action « ajouter un lieu » a été exécutée de bout en bout.
+
+#### Résultat de la 6a, le 25/12/2026
+
+Les 15 actions sur les référentiels, la liste des référentiels et les notifications. Backend : 389 tests réussis sur 389. Frontend : 113 sur 113. Types, lint et compilation sans erreur. Ni paquet ni migration.
+
+| Point | Résultat |
+|---|---|
+| 1. Une seule fonction | 2 559 caractères pour les 15 actions, contre 4 876 avec une fonction par action |
+| 2. Droits | Chaque action refusée s'il manque le droit d'agir ou celui de consulter (test) |
+| 3. Aucun oubli | Le test classe toutes les routes d'écriture : faites, à venir (6b à 6d) ou exclues avec la raison. Il compare aussi les droits et le libellé du journal |
+| 4. Mêmes règles | Les opérations de l'API, exportées sans changement. Un doublon est signalé avant la carte, avec la règle de la base |
+| 7. Carte | Ancienne et nouvelle valeur ; « Modifier » rouvre les choix remplis ; l'ancienne carte devient « Annulée » |
+| 8. Concurrence | Fiche modifiée entre-temps : rien n'est fait (test). Déjà confirmée ailleurs : la carte montre le vrai résultat. Carte de plus de 10 minutes : « Expirée », avec « Refaire la demande » |
+| 9. Traces | Les 15 actions dans le journal, avec « (assistant) » |
+| 10. Pages ouvertes | Les données déjà chargées sont relues après une action |
+| 11. Rôles et suppressions | Message fixe et lien vers la page ; rien n'est fait |
+
+Joué à l'écran avec la vraie API et le faux Gemini : les 15 actions, l'annulation, le serveur coupé pendant « Confirmer » (message, puis second clic, une seule création), le rechargement et 375 pixels de large.
+
+**Reporté à la livraison qui s'en sert :** les nouveaux moyens de saisie du point 5 (date, texte long, plusieurs choix, attestation, agent, image) et les choix dépendants du point 6. Aucune action de la 6a n'en a besoin.
+
+**Limites**
+
+- Les noms et les codes ont 100 caractères au plus dans l'assistant.
+- Un nom déjà pris par un élément en attente de suppression n'est refusé qu'à la confirmation.
+- Après un rechargement, le message sur les rôles ou les suppressions reste, mais en texte simple, sans lien.
+- Les textes des notifications lues partent vers Gemini, comme les autres lectures (D9).
+
+**Reste non vérifié :** un compte qui n'a pas certains droits, à l'écran (à jouer par vous) ; le vrai Gemini (étape 8) ; un vrai lecteur d'écran, Firefox et Safari.
+
+**Données d'essai laissées dans la base de développement :** lieu « ESSAI Lieu B » ; prestations « ESSAI Soin 2 » et « ESSAI Cure » ; catégorie d'agent « ESSAI-C2 » ; catégorie de prestataire « ESSAI Type 2 » ; agence « ESSAI Agence 2 » (ESSAI-A1) ; directions « ESSAI Direction 1 bis » (ESSAI-D1) et « ESSAI Direction 2 » (ESSAI-D2) ; service « ESSAI Service 2 » (ESSAI-S1).
 
 **Terminé quand** chaque action a sa preuve : faite, tracée, annulée, et refusée sans le droit.
 

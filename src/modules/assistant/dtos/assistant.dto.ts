@@ -35,6 +35,64 @@ export class LignePropositionDto {
   apres!: string | null;
 }
 
+export class OptionChampDto {
+  @ApiProperty()
+  valeur!: string;
+
+  @ApiProperty()
+  libelle!: string;
+}
+
+export class ChampAfficheDto {
+  @ApiProperty({ enum: ['periode', 'texte', 'choix', 'personne', 'prestataire'] })
+  type!: 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
+
+  @ApiProperty({ description: 'Nom du paramètre ; une période remplit « du » et « au ».' })
+  nom!: string;
+
+  @ApiProperty()
+  libelle!: string;
+
+  @ApiProperty()
+  question!: string;
+
+  @ApiProperty()
+  obligatoire!: boolean;
+
+  @ApiPropertyOptional({ type: [OptionChampDto] })
+  options?: OptionChampDto[];
+}
+
+/** Demande à compléter, ou complétée quand `demandes` est vide. */
+export class ComplementDto {
+  @ApiProperty()
+  outil!: string;
+
+  @ApiProperty()
+  titre!: string;
+
+  @ApiPropertyOptional({ enum: ['consultation', 'action'], description: 'Absent : consultation.' })
+  genre?: 'consultation' | 'action';
+
+  @ApiProperty({ type: [ChampAfficheDto] })
+  champs!: ChampAfficheDto[];
+
+  @ApiProperty({ type: [String], description: 'Champs à demander.' })
+  demandes!: string[];
+
+  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
+  valeurs!: Record<string, string | number>;
+
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Texte de chaque champ connu.' })
+  libelles!: Record<string, string>;
+
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Nom à chercher par champ.' })
+  recherches!: Record<string, string>;
+
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string' }, description: 'Raison du refus par champ.' })
+  erreurs?: Record<string, string>;
+}
+
 export class ActionAssistantDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -44,6 +102,9 @@ export class ActionAssistantDto {
 
   @ApiProperty({ type: [LignePropositionDto] })
   lignes!: LignePropositionDto[];
+
+  @ApiProperty({ type: ComplementDto, description: 'Choix à rouvrir pour modifier la proposition.' })
+  complement!: ComplementDto;
 
   @ApiProperty({ enum: StatutActionAssistant, enumName: 'StatutActionAssistant' })
   statut!: StatutActionAssistant;
@@ -86,7 +147,7 @@ export class AppelElementDto {
   arguments!: Record<string, unknown>;
 }
 
-/** Choix faits à l'écran pour compléter une demande de lecture. */
+/** Choix faits à l'écran pour compléter une demande. */
 export class ReponseComplementDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -100,58 +161,11 @@ export class ReponseComplementDto {
   @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
   @IsObject()
   valeurs!: Record<string, string | number>;
-}
 
-export class OptionChampDto {
-  @ApiProperty()
-  valeur!: string;
-
-  @ApiProperty()
-  libelle!: string;
-}
-
-export class ChampAfficheDto {
-  @ApiProperty({ enum: ['periode', 'texte', 'choix', 'personne', 'prestataire'] })
-  type!: 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
-
-  @ApiProperty({ description: 'Nom du paramètre ; une période remplit « du » et « au ».' })
-  nom!: string;
-
-  @ApiProperty()
-  libelle!: string;
-
-  @ApiProperty()
-  question!: string;
-
-  @ApiProperty()
-  obligatoire!: boolean;
-
-  @ApiPropertyOptional({ type: [OptionChampDto] })
-  options?: OptionChampDto[];
-}
-
-/** Demande à compléter, ou complétée quand `demandes` est vide. */
-export class ComplementDto {
-  @ApiProperty()
-  outil!: string;
-
-  @ApiProperty()
-  titre!: string;
-
-  @ApiProperty({ type: [ChampAfficheDto] })
-  champs!: ChampAfficheDto[];
-
-  @ApiProperty({ type: [String], description: 'Champs à demander.' })
-  demandes!: string[];
-
-  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
-  valeurs!: Record<string, string | number>;
-
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Texte de chaque champ connu.' })
-  libelles!: Record<string, string>;
-
-  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Nom à chercher par champ.' })
-  recherches!: Record<string, string>;
+  @ApiPropertyOptional({ format: 'uuid', description: 'Proposition que ces choix remplacent.' })
+  @IsOptional()
+  @IsUUID()
+  remplace?: string;
 }
 
 export class DonneesElementDto {

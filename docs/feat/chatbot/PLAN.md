@@ -48,17 +48,14 @@ L'historique n'est pas confié à Google (`store: false`) : il reste dans notre 
 | B. Exécution directe | Le modèle écrit dès qu'on le lui demande | À écarter : une phrase mal comprise valide la mauvaise attestation |
 | C. Lecture seule | Aucun outil d'action | Plus simple, mais ne répond pas à l'objectif |
 
-### Choix 3 : actions de la première version (décidé : A, les sept actions)
+### Choix 3 : actions de l'assistant (décidé : B, sauf les rôles et les suppressions)
 
 | Option | Contenu |
 |---|---|
-| **A. Sept actions courantes (recommandé)** | Demander, valider et refuser une attestation ; modifier un agent ; ajouter un lieu ou une prestation ; demander une suppression |
-| B. Tout ce que fait l'application | Plus long, et inclut les rôles et les comptes, où une erreur coûte cher |
+| A. Sept actions courantes | Demander, valider et refuser une attestation ; modifier un agent ; ajouter un lieu ou une prestation ; demander une suppression |
+| **B. Tout ce que fait l'application, sauf la gestion des rôles et les demandes de suppression (décidé le 25/12/2026)** | 34 actions, en quatre livraisons, toujours selon les droits de la personne et après confirmation |
 
-Restent hors de l'assistant dans les deux cas :
-
-- **la création d'un agent, d'un membre de la famille ou d'un prestataire**, car un fichier est obligatoire : l'assistant renvoie vers la page ;
-- **l'approbation d'une suppression, les rôles et les utilisateurs**, qui sont des actes de contrôle.
+Pour les rôles et les droits, l'assistant explique que, pour plus de sécurité, cela se fait dans la page « Utilisateurs et droits ». Le détail est dans [DEMARCHE.md](DEMARCHE.md), étape 6.
 
 ### Choix 4 : emplacement (décidé : page dédiée)
 
@@ -139,7 +136,6 @@ Une permission s'ajoute : `assistant.utiliser`, donnée à ADMIN par la migratio
 | Valider / refuser | `valider_attestation`, `refuser_attestation` | `attestations.approuver` / `attestations.rejeter` |
 | Modifier un agent | `modifier_agent` | `agents.modifier`, `agents.lire` |
 | Ajouter un lieu / une prestation | `ajouter_lieu`, `ajouter_prestation` | `lieux.creer` / `prestations.creer` |
-| Demander une suppression | `demander_suppression` | `suppression.creer`, et le droit de supprimer ce type d'élément |
 
 ### Comment les droits sont appliqués
 
@@ -176,6 +172,8 @@ L'assistant s'occupe uniquement de la gestion des frais médicaux de la CEM dans
 |---|---|---|
 | Hors du champ | Recette, traduction, actualité, code, avis médical ou juridique | « Hors de mon champ d'action », avec des exemples de ce que **cet utilisateur** peut demander |
 | Dans le champ, sans fonction | Envoyer un e-mail à une clinique | « Fonction non disponible » |
+| Rôles et droits | « Donne le rôle administrateur à Rabe » | Pour plus de sécurité, passer par la page « Utilisateurs et droits » |
+| Suppression | « Supprime l'agent 102 » | Se fait dans la page de l'élément, suivi dans « Demandes de suppression » |
 | Dans le champ, sans le droit | Modifier un agent | « Accès refusé », avec le nom du droit |
 
 Si une seule partie de la demande est hors du champ, il traite l'autre. Il répond normalement à une salutation ou à « que sais-tu faire ? ».
@@ -216,7 +214,7 @@ Chaque message dit ce qui se passe, puis quoi faire. Aucun texte technique n'arr
 5. Si les données ont changé entre la carte et le clic, l'action est refusée et rien n'est fait.
 6. Les règles métier existantes restent valables : doublon d'attestation, prestation couverte, convention, transitions de statut.
 7. Le journal nomme l'utilisateur qui a confirmé et ajoute « (assistant) » à l'action. Les notifications partent comme d'habitude.
-8. Une demande de suppression faite par l'assistant doit toujours être approuvée par une autre personne.
+8. L'assistant ne fait ni gestion des rôles, ni demande de suppression : il indique la page où les faire.
 9. Chacun ne voit, ne renomme et ne supprime que ses propres conversations.
 10. Aucune limite de questions par personne (décision D10). La limite gratuite de Gemini est commune : une seule personne peut l'épuiser pour la journée.
 11. L'en-tête d'un élément est affiché par l'application : « Créé par l'assistant. N'y saisissez pas de mot de passe. »
@@ -432,7 +430,7 @@ const CODES = { rate_limit_exceeded: 'LIMITE_MINUTE', quota_exceeded: 'LIMITE_JO
 
 ### Étape 6 : actions de gestion
 
-**À faire.** Les sept outils d'action et la carte de confirmation (`ActionsService` est livré à l'étape 4). Les modules concernés exportent leurs cas d'usage.
+**À faire.** Les 34 actions, en quatre livraisons (voir DEMARCHE.md), et la carte de confirmation (`ActionsService` est livré à l'étape 4). Les modules concernés exportent leurs cas d'usage.
 
 **Pourquoi.** À la confirmation, le serveur refait la préparation et la compare à la carte affichée. On exécute donc exactement ce que l'utilisateur a lu :
 
@@ -510,7 +508,7 @@ Le code de CODE.md a été monté dans un prototype hors du dépôt, avec les mo
 - si Gemini reconnaît bien une demande vague ou hors du champ, et s'il accepte le schéma de `demander_precision` (une liste dans une liste) : les tests utilisent un modèle simulé ;
 - les éléments dans Firefox et Safari, et les aperçus PDF existants avec la règle `frame-src` ;
 - aucun appel à la vraie API Gemini : prévu à l'étape 8, avec votre clé ;
-- parmi les actions, seule `ajouter_lieu` a été exécutée de bout en bout. Les six autres compilent mais restent à essayer à l'étape 6 ;
+- les actions des livraisons 6b à 6d. Les 15 de la 6a ont été exécutées à l'écran le 25/12/2026 (voir DEMARCHE.md) ;
 - la suite complète du backend n'a pas été rejouée.
 
 ## 7. Questions ouvertes

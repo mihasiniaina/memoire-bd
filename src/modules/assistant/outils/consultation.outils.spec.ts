@@ -32,6 +32,11 @@ const details = Array.from({ length: 1300 }, (_, i) => ({
 }));
 const lister = vi.fn(async () => ({ total: 21, actions: [{ date: '14/12/2026 10:32', utilisateur: 'U', action: 'Import', details }] }));
 
+const listerNotifications = vi.fn(async () => ({
+  notifications: [{ id: '9', titre: 'Nouveau lieu', message: 'Rasoa a ajouté Toliara', acteurNom: 'Rasoa', creeeLe: '2026-12-24T22:30:00Z', statut: 'NON_LUE', payload: { interne: 1 } }],
+  curseurSuivant: null,
+}));
+
 const { outils } = new OutilsConsultation(
   { findAll: async () => [personne('RAKOTO', 'Hélène', 1042, '1042-A'), personne('RABE', 'Hery', 7, '7-A')] } as never,
   { findAll: async () => [prestataire(1, 'Clinique du Lac', 1, 'Radiologie', 'Échographie'), prestataire(2, 'Pharmacie', 2, 'Médicaments')] } as never,
@@ -40,6 +45,7 @@ const { outils } = new OutilsConsultation(
   {} as never,
   { beneficiaire: async () => null } as never,
   { lister } as never,
+  { lister: listerNotifications, compterNonLues: async () => 3 } as never,
 );
 const executeur = new ExecuteurOutilsService(outils);
 
@@ -56,10 +62,11 @@ const appeler = async <T = Liste>(nom: string, bruts: object, complet?: boolean)
 };
 
 describe('Outils de lecture', () => {
-  it('sont sept, sans aucune action, avec des schémas stricts', () => {
-    expect(outils).toHaveLength(7);
-    for (const { genre, nom, titre, parametres } of outils) {
-      expect(genre).toBe('consultation');
+  it('sont huit, sans aucune action, avec des schémas stricts', () => {
+    expect(outils).toHaveLength(8);
+    for (const outil of outils) {
+      if (outil.genre !== 'consultation') throw new Error('lecture attendue');
+      const { nom, titre, parametres } = outil;
       expect(nom).toMatch(/^[a-z_]{1,64}$/);
       expect(titre).toMatch(/^[A-Z]/);
       expect(parametres.required).toEqual(Object.keys(parametres.properties));
@@ -86,6 +93,14 @@ describe('Outils de lecture', () => {
     expect(permis(PERMISSIONS.prestataires.lire)).toEqual([]);
     expect(permis(PERMISSIONS.prestataires.lire, PERMISSIONS.lieux.lire)).toEqual(['rechercher_prestataires']);
   });
+});
+
+it('lit les notifications de l’utilisateur seulement, sans donnée interne', async () => {
+  expect(await appeler('lire_notifications', { statut: 'NON_LUE' })).toEqual({
+    nonLues: 3, listeComplete: true,
+    notifications: [{ titre: 'Nouveau lieu', message: 'Rasoa a ajouté Toliara', auteur: 'Rasoa', date: '2026-12-25', lue: false }],
+  });
+  expect(listerNotifications).toHaveBeenCalledWith(7, { statut: 'NON_LUE', taille: 20 });
 });
 
 describe('Recherches', () => {

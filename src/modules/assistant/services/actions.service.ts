@@ -4,10 +4,15 @@ import { StatutActionAssistant, type ActionAssistant, type Prisma } from '../../
 import { AuditContextService } from '../../../infrastructure/audit/audit-context.service.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import type { Complement } from '../domain/complement.js';
 import type { OutilAction, Proposition } from '../domain/outil.js';
 import type { ActionAssistantDto } from '../dtos/assistant.dto.js';
 import { ExecuteurOutilsService } from './executeur-outils.service.js';
 
+/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». */
+type PropositionGardee = Proposition & { complement: Complement };
+
+const REMPLACEE = 'Remplacée par une nouvelle proposition.';
 const VALIDITE_MS = 10 * 60 * 1000;
 const { EN_ATTENTE, EN_COURS, EXECUTEE, ANNULEE, ECHOUEE } = StatutActionAssistant;
 
@@ -25,22 +30,39 @@ export class ActionsService {
   /** Enregistre la proposition. Aucune table métier n'est touchée. */
   async proposer(
     outil: OutilAction<never>,
-    bruts: unknown,
+    complement: Complement,
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
   ): Promise<ActionAssistantDto> {
-    const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
-    const proposition = await outil.preparer(arguments_, { utilisateur });
-    const action = await this.prisma.actionAssistant.create({
+    const arguments_ = await this.executeur.valider(outil, complement.valeurs, utilisateur);
+    const proposition: PropositionGardee = { ...(await outil.preparer(arguments_, { utilisateur })), complement };
+    const enregistrer = this.prisma.actionAssistant.create({
       data: {
         conversationId,
         outil: outil.nom,
-        arguments: bruts as Prisma.InputJsonValue,
+        arguments: complement.valeurs,
         proposition: proposition as unknown as Prisma.InputJsonValue,
         expireLe: new Date(Date.now() + VALIDITE_MS),
       },
     });
+    const lignes = proposition.lignes.map(({ champ, avant, apres }) => `${champ} : ${avant ? `${avant} → ` : ''}${apres ?? '—'}`);
+    const texte = `Proposition « ${proposition.titre} » affichée, à confirmer par l’utilisateur. ${lignes.join(' ; ')}`;
+    const [action] = await this.prisma.$transaction([enregistrer, this.suivre(conversationId, texte)]);
     return versDto(action);
+  }
+
+  /** Remplace une proposition par une autre : l'ancienne ne peut plus être confirmée, même expirée. */
+  async remplacer(id: string, utilisateur: UtilisateurAuthentifie): Promise<void> {
+    const mienne = { id, conversation: { utilisateurId: utilisateur.id } };
+    const { count } = await this.prisma.actionAssistant.updateMany({
+      where: { ...mienne, statut: EN_ATTENTE }, data: { statut: ANNULEE, decideeLe: new Date(), resultat: REMPLACEE },
+    });
+    const action = await this.prisma.actionAssistant.findFirst({ where: mienne });
+    if (!action) throw new NotFoundException('Action introuvable.');
+    if (count === 0 && (action.statut === EXECUTEE || action.statut === EN_COURS)) {
+      throw new ConflictException('Cette action a déjà été faite : elle ne peut plus être modifiée ici.');
+    }
+    if (count > 0) await this.cloturer(action, ANNULEE, REMPLACEE);
   }
 
   /** Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant. */
@@ -97,14 +119,19 @@ export class ActionsService {
     resultat: string,
   ): Promise<ActionAssistantDto> {
     const { titre } = proposition as unknown as Proposition;
-    const texte = `[Suivi de l’application] Action « ${titre} » : ${statut}. ${resultat}`;
+    const texte = `Action « ${titre} » : ${statut}. ${resultat}`;
     const [action] = await this.prisma.$transaction([
       this.prisma.actionAssistant.update({ where: { id }, data: { statut, resultat } }),
-      this.prisma.messageAssistant.create({
-        data: { conversationId, role: 'UTILISATEUR', texte },
-      }),
+      this.suivre(conversationId, texte),
     ]);
     return versDto(action);
+  }
+
+  /** Message lu par le modèle seulement : l'écran, lui, affiche la carte. */
+  private suivre(conversationId: string, texte: string) {
+    return this.prisma.messageAssistant.create({
+      data: { conversationId, role: 'UTILISATEUR', texte: `[Suivi de l’application] ${texte}` },
+    });
   }
 }
 
@@ -114,7 +141,7 @@ const empreinte = ({ titre, lignes, version }: Proposition): string =>
 
 /** Action telle que la carte de confirmation l'affiche. */
 export function versDto(action: ActionAssistant): ActionAssistantDto {
-  const { titre, lignes } = action.proposition as unknown as Proposition;
+  const { titre, lignes, complement } = action.proposition as unknown as PropositionGardee;
   const { id, statut, resultat, expireLe, creeeLe } = action;
-  return { id, titre, lignes, statut, resultat, expireLe, creeLe: creeeLe };
+  return { id, titre, lignes, complement, statut, resultat, expireLe, creeLe: creeeLe };
 }

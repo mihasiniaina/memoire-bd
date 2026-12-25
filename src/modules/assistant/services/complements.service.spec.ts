@@ -1,6 +1,6 @@
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import { CODES_PERMISSIONS, PERMISSIONS } from '../../securite/permissions/permission-codes.js';
-import { garderValeurs, lireDemande, texteDemande, texteReponse } from '../domain/complement.js';
+import { garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse } from '../domain/complement.js';
 import type { OutilConsultation } from '../domain/outil.js';
 import { OutilsConsultation } from '../outils/consultation.outils.js';
 import { ComplementsService } from './complements.service.js';
@@ -18,7 +18,7 @@ const { outils } = new OutilsConsultation(
   { findAll: async () => [personne('RABE', 'Jean', 12, '12-A'), personne('RABE', 'Marie', 47, '47-A')] } as never,
   { findAll: async () => [prestataire(1, 'Clinique du Lac', 1, 'Radiologie', 'Échographie'), prestataire(2, 'Pharmacie', 1, 'Radiologie')] } as never,
   { findAll: async () => [{ id: 1, nom: 'Antsirabé' }, { id: 2, nom: 'Toliara' }] } as never,
-  {} as never, {} as never, {} as never, {} as never,
+  {} as never, {} as never, {} as never, {} as never, {} as never,
 );
 const complements = new ComplementsService(new ExecuteurOutilsService(outils));
 const outil = (nom: string) => outils.find((o) => o.nom === nom) as OutilConsultation<never>;
@@ -30,33 +30,34 @@ const refus = (nom: string, valeurs: object) => verifier(nom, valeurs).then(() =
 describe('Ce qui manque', () => {
   it('garde la période comprise et cherche le nom donné à la place d’un identifiant', async () => {
     const complement = await demander('statistiques_beneficiaire', { idpBeneficiaire: 'Rabe', du: '2026-12', au: '2026-12' });
+    expect(complement.erreurs).toBeUndefined(); // un nom à chercher n'est pas une faute
     expect(complement).toMatchObject({
       demandes: ['idpBeneficiaire'], valeurs: { du: '2026-12', au: '2026-12' },
       libelles: { periode: 'décembre 2026' }, recherches: { idpBeneficiaire: 'Rabe' },
     });
-    expect(texteDemande(complement!)).toBe('Informations demandées pour « Voir les prestations d’une personne » : Personne.\nPériode : décembre 2026');
+    expect(texteDemande(complement)).toBe('Informations demandées pour « Voir les prestations d’une personne » : Personne.\nPériode : décembre 2026');
   });
 
   it('reconnaît un identifiant exact, et n’affiche rien quand tout est connu', async () => {
     expect(await demander('statistiques_beneficiaire', { idpBeneficiaire: '12-A' })).toMatchObject({
       demandes: ['periode'], libelles: { idpBeneficiaire: 'RABE Jean, matricule 12' },
     });
-    expect(await demander('statistiques_beneficiaire', { idpBeneficiaire: '12-A', du: '2026-12' })).toBeNull();
-    expect(await demander('rechercher_attestations', {})).toBeNull(); // tout est facultatif
+    expect((await demander('statistiques_beneficiaire', { idpBeneficiaire: '12-A', du: '2026-12' })).demandes).toEqual([]);
+    expect((await demander('rechercher_attestations', {})).demandes).toEqual([]); // tout est facultatif
   });
 
   it('redemande une valeur inventée ou fausse au lieu de l’ignorer', async () => {
     expect(await demander('resumer_journal', { du: '2026-13', au: '2026-12' })).toMatchObject({ demandes: ['periode'], valeurs: {} });
     expect(await demander('rechercher_attestations', { etat: 'PERDUE', prestataireID: '99' })).toMatchObject({
-      demandes: ['etat', 'prestataireID'], recherches: { prestataireID: '99' },
+      demandes: ['etat', 'prestataireID'], recherches: { prestataireID: '99' }, erreurs: { etat: '« PERDUE » n’est pas dans la liste.' },
     });
   });
 
   it('propose les facultatifs demandés, avec les valeurs qui existent', async () => {
     const complement = await demander('rechercher_prestataires', { prestation: 'echographie' }, ['ville', 'inconnu']);
     expect(complement).toMatchObject({ demandes: ['ville'], valeurs: { prestation: 'Échographie' } });
-    expect(complement!.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
-    expect((await demander('rechercher_attestations', {}, ['du']))!.demandes).toEqual(['periode']);
+    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
+    expect((await demander('rechercher_attestations', {}, ['du'])).demandes).toEqual(['periode']);
   });
 
   it('ne cherche pas une personne sans le droit de la consulter', async () => {
@@ -67,6 +68,8 @@ describe('Ce qui manque', () => {
   it('lit la demande du modèle sans lui faire confiance', () => {
     expect(lireDemande({ outil: 'x', valeurs: [{ parametre: 'du', valeur: ' ' }, { parametre: 'au', valeur: {} }, null, { parametre: 'nom', valeur: 'A' }], demander: [1, 'nom'] }))
       .toEqual({ outil: 'x', valeurs: { nom: 'A' }, demander: ['nom'] });
+    expect(lireDemande({ action: 'creer_lieu' }).outil).toBe('creer_lieu');
+    expect(preparerAction([])).toBeNull();
     expect(lireDemande(null)).toEqual({ outil: '', valeurs: {}, demander: [] });
   });
 });

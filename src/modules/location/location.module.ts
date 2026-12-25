@@ -16,6 +16,6 @@ import { ReadLieuUseCase } from './use-cases/location.read.js';
     UpdateLieuUseCase,
     ReadLieuUseCase,
   ],
-  exports: [LocationRepository],
+  exports: [LocationRepository, SaveLieuUseCase, UpdateLieuUseCase, ReadLieuUseCase],
 })
 export class LieuModule {}

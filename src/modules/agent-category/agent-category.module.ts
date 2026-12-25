@@ -17,6 +17,8 @@ import { StorageModule } from '../../infrastructure/storage/storage.module.js';
     UpdateAgentCategoryUseCase,
     ReadAgentCategoryUseCase,
   ],
-  exports: [AgentCategoryRepository],
+  exports: [
+    AgentCategoryRepository, SaveAgentCategoryUseCase, UpdateAgentCategoryUseCase, ReadAgentCategoryUseCase,
+  ],
 })
 export class AgentCategoryModule {}

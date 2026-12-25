@@ -9,7 +9,8 @@ import type { PrismaService } from '../../../infrastructure/prisma/prisma.servic
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import { JournalService } from '../../journal/journal.service.js';
 import { CODES_PERMISSIONS } from '../../securite/permissions/permission-codes.js';
-import { action, schema, texte as champTexte } from '../domain/outil.js';
+import { ValeurRefusee } from '../domain/complement.js';
+import { action } from '../domain/outil.js';
 import { ErreurAssistant } from '../domain/erreurs.js';
 import { ModeleLangage, type DemandeModele, type ReponseModele } from '../modele/modele.port.js';
 import { OutilsConsultation } from '../outils/consultation.outils.js';
@@ -61,6 +62,8 @@ let modele: FauxModele;
 let conversations: ConversationService;
 let actions: ActionsService;
 let executions = 0;
+/** Version de la fiche lue par l'action d'essai. */
+let version = new Date(0);
 
 const repondre = async (qui: UtilisateurAuthentifie, id: string, signal = new AbortController().signal) => {
   const evenements: Evenement[] = [];
@@ -72,10 +75,10 @@ const demander = async (qui: UtilisateurAuthentifie, question: string, id?: stri
   return { conversationId, evenements: await repondre(qui, conversationId) };
 };
 /** Choix faits à l'écran, comme la route `complements`. */
-const completer = async (qui: UtilisateurAuthentifie, id: string, outil: string, valeurs: object) => {
-  const { id: ouverte, lecture } = await conversations.completer(qui, id, outil, valeurs);
+const completer = async (qui: UtilisateurAuthentifie, id: string, outil: string, valeurs: object, remplace?: string) => {
+  const { id: ouverte, complete } = await conversations.completer(qui, id, outil, valeurs, remplace);
   const evenements: Evenement[] = [];
-  await conversations.repondre(qui, ouverte, (e) => evenements.push(e), new AbortController().signal, { lecture });
+  await conversations.repondre(qui, ouverte, (e) => evenements.push(e), new AbortController().signal, { complete });
   return evenements;
 };
 const questionsDe = (conversationId: string) =>
@@ -102,12 +105,16 @@ beforeAll(async () => {
       createdAt: new Date(), datePEC: new Date('2026-12-28'), dateExpiration: null, dateUtilisation: null, motifRefus: null,
     })),
   };
-  const lecture = new OutilsConsultation(absent, absent, absent, attestations as never, absent, absent, new JournalService(service));
-  // Les vraies actions arrivent à l'étape 6 : une action d'essai suffit à vérifier la confirmation.
+  const lecture = new OutilsConsultation(absent, absent, absent, attestations as never, absent, absent, new JournalService(service), absent);
+  // Une action d'essai suffit à vérifier la confirmation ; les vraies ont leur propre test.
   const essai = action<NomDto>({
-    nom: 'action_essai', titre: 'Action d’essai', description: 'd', parametres: schema({ nom: champTexte('n') }), dto: NomDto,
+    nom: 'action_essai', titre: 'Action d’essai', description: '', dto: NomDto, route: 'x',
+    champs: [{ type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?' }],
     permissions: ['lieux.creer'], consulte: ['lieux.lire'], libelleJournal: 'Essai',
-    preparer: async () => ({ titre: 'Essai', lignes: [{ champ: 'Nom', apres: 'X' }] }),
+    preparer: async ({ nom }) => {
+      if (nom === 'Pris') throw new ValeurRefusee({ nom: '« Pris » existe déjà.' });
+      return { titre: 'Essai', lignes: [{ champ: 'Nom', apres: nom }], version: version.toISOString() };
+    },
     executer: async () => `Fait ${++executions} fois.`,
   });
   modele = new FauxModele();
@@ -181,19 +188,35 @@ describe('Limites et précisions', () => {
   it('ne montre au modèle que les outils permis, et explique le droit manquant', async () => {
     modele.scenario = [appel('statistiques_attestations', { du: '2026-12', au: '2026-12' })];
     const { evenements, conversationId } = await demander(lecteur, 'Statistiques ?');
-    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'completer_demande', 'demander_precision', 'signaler_limite']);
+    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'lire_notifications', 'completer_demande', 'demander_precision', 'signaler_limite']);
     expect(modele.demandes[0].consigne).toMatch(/Outils interdits à cet utilisateur : .*statistiques_attestations/);
     expect(evenements).toEqual([{ type: 'limite', titre: 'Accès refusé', message: expect.stringContaining('demande un droit que vous n’avez pas : « ') }]);
     // L'explication reste lisible quand on rouvre la conversation.
     expect((await conversations.lire(lecteur, conversationId)).messages.at(-1)!.texte).toContain('Accès refusé');
-    expect(conversations.capacites(lecteur).filter(({ droitsManquants }) => !droitsManquants.length)).toHaveLength(2);
+    expect(conversations.capacites(lecteur).filter(({ droitsManquants }) => !droitsManquants.length)).toHaveLength(3);
   });
 
-  it('n’annonce ni action ni élément interactif dans la consigne', async () => {
-    modele.scenario = [texte('Bonjour.')];
+  it('donne une seule fonction pour toutes les actions, et rien à qui ne peut rien modifier', async () => {
+    modele.scenario = [texte('Bonjour.'), texte('Bonjour.')];
     await demander(admin, 'Bonjour');
-    expect(modele.demandes[0].consigne).not.toMatch(/creer_element|Confirmer|Suivi de l'application/);
-    expect(modele.demandes[0].consigne).toContain('tu ne modifies rien');
+    await demander(lecteur, 'Bonjour');
+    expect(modele.demandes[0].outils).toContain('preparer_action');
+    expect(modele.demandes[0].outils).not.toContain('action_essai');
+    expect(modele.demandes[1].outils).not.toContain('preparer_action');
+    expect(modele.demandes[0].consigne).not.toContain('creer_element'); // étape 7
+  });
+
+  it('renvoie vers la page pour les rôles et les suppressions, avec le lien si elle est accessible', async () => {
+    const signaler = async (outil: string, qui: UtilisateurAuthentifie) => {
+      modele.scenario = [appel('signaler_limite', { outil, demande: 'x' })];
+      return (await demander(qui, 'x')).evenements;
+    };
+    expect(await signaler('roles', admin)).toEqual([
+      { type: 'limite', titre: 'À faire dans « Utilisateurs et droits »', message: expect.stringMatching(/^Pour plus de sécurité, les rôles/), page: 'UTILISATEURS_ET_DROITS' },
+    ]);
+    expect(await signaler('suppression', admin)).toEqual([expect.objectContaining({ page: 'DEMANDES_SUPPRESSION' })]);
+    expect((await signaler('suppression', lecteur))[0]).not.toHaveProperty('page');
+    expect(await signaler('constructor', admin)).toEqual([expect.objectContaining({ titre: 'Fonction non disponible' })]);
   });
 
   it('vérifie la limite annoncée par le modèle avant de l’afficher', async () => {
@@ -212,7 +235,7 @@ describe('Limites et précisions', () => {
   it('refuse une demande hors champ et propose seulement ce qui est permis', async () => {
     modele.scenario = [appel('signaler_limite', { outil: 'hors_champ', demande: 'donner une recette ?' })];
     const { evenements } = await demander(lecteur, 'Une recette ?');
-    expect(evenements).toEqual([{ type: 'limite', titre: 'Hors de mon champ d’action', message: expect.stringMatching(/donner une recette\. Rien n’a été fait\. .* : résumer le journal des actions, lire le détail du journal\.$/) }]);
+    expect(evenements).toEqual([{ type: 'limite', titre: 'Hors de mon champ d’action', message: expect.stringMatching(/donner une recette\. Rien n’a été fait\. .* : résumer le journal des actions, lire le détail du journal, lire les notifications\.$/) }]);
   });
 
   it('pose des questions, attend la réponse et s’en souvient', async () => {
@@ -293,7 +316,8 @@ describe('Demande à compléter', () => {
     await expect(refuse({ du: '2024-01', au: '2026-01' })).rejects.toMatchObject({ response: { champs: { periode: 'La période est limitée à 12 mois.' } } });
     await expect(refuse({ du: '2020-01', au: '2020-01' }, autre)).rejects.toThrow('introuvable');
     await expect(refuse({ du: '2020-01', au: '2020-01' }, lecteur, 'statistiques_attestations')).rejects.toThrow('droit');
-    await expect(refuse({ nom: 'X' }, admin, 'action_essai')).rejects.toThrow('ne lit pas');
+    await expect(refuse({ nom: 'Pris' }, admin, 'action_essai')).rejects.toMatchObject({ response: { champs: { nom: '« Pris » existe déjà.' } } });
+    expect(await prisma.actionAssistant.count({ where: { conversationId } })).toBe(0);
     expect(await questionsDe(conversationId)).toBe(1);
   });
 
@@ -395,11 +419,61 @@ describe('Conversations', () => {
 });
 
 describe('Confirmation d’une action', () => {
+  const carteDe = (evenements: Evenement[]) => (evenements.find(({ type }) => type === 'action') as Extract<Evenement, { type: 'action' }>).action;
+  const demande = (nom?: string) => appel('preparer_action', { action: 'action_essai', valeurs: nom ? [{ parametre: 'nom', valeur: nom }] : [] });
   const proposer = async () => {
-    modele.scenario = [appel('action_essai', { nom: 'X' }), texte('Confirmez.')];
+    modele.scenario = [demande('X')];
     const { evenements, conversationId } = await demander(admin, 'Essai');
-    return { conversationId, carte: (evenements.find(({ type }) => type === 'action') as Extract<Evenement, { type: 'action' }>).action };
+    return { conversationId, carte: carteDe(evenements) };
   };
+
+  it('demande ce qui manque, puis affiche la carte sans rappeler le modèle', async () => {
+    modele.scenario = [demande()];
+    const { evenements, conversationId } = await demander(admin, 'Essai');
+    expect(evenements).toEqual([{ type: 'complement', complement: expect.objectContaining({ genre: 'action', demandes: ['nom'] }) }]);
+    const carte = carteDe(await completer(admin, conversationId, 'action_essai', { nom: 'Y' }));
+    expect(carte).toMatchObject({ statut: 'EN_ATTENTE', lignes: [{ champ: 'Nom', apres: 'Y' }], complement: { valeurs: { nom: 'Y' }, demandes: [] } });
+    expect([modele.demandes.length, executions]).toEqual([1, 0]);
+  });
+
+  it('dit pourquoi une valeur est refusée, avant la carte', async () => {
+    modele.scenario = [demande('Pris')];
+    const { evenements } = await demander(admin, 'Essai');
+    expect(evenements).toEqual([{ type: 'complement', complement: expect.objectContaining({ demandes: ['nom'], valeurs: { nom: 'Pris' }, libelles: {}, erreurs: { nom: '« Pris » existe déjà.' } }) }]);
+  });
+
+  it('refuse une action sans le droit, en le nommant', async () => {
+    modele.scenario = [demande('X')];
+    const { evenements } = await demander(lecteur, 'Essai');
+    expect(evenements).toEqual([{ type: 'limite', titre: 'Accès refusé', message: expect.stringContaining('« Action d’essai » demande des droits') }]);
+  });
+
+  it('remplace la proposition modifiée : l’ancienne ne peut plus être confirmée', async () => {
+    const { carte, conversationId } = await proposer();
+    const nouvelle = carteDe(await completer(admin, conversationId, 'action_essai', { nom: 'Z' }, carte.id));
+    expect(nouvelle.lignes[0].apres).toBe('Z');
+    await expect(actions.confirmer(carte.id, admin)).rejects.toThrow('déjà été traitée');
+    expect((await conversations.lire(admin, conversationId)).actions.map(({ statut, resultat }) => [statut, resultat])).toEqual([
+      ['ANNULEE', 'Remplacée par une nouvelle proposition.'], ['EN_ATTENTE', null],
+    ]);
+    await expect(actions.remplacer(nouvelle.id, autre)).rejects.toThrow('introuvable');
+    await actions.annuler(nouvelle.id, admin);
+  });
+
+  it('refuse si la fiche a changé entre la carte et le clic', async () => {
+    const { carte } = await proposer();
+    version = new Date(1);
+    const faite = await actions.confirmer(carte.id, admin);
+    expect([faite.statut, faite.resultat, executions]).toEqual(['ECHOUEE', expect.stringContaining('ont changé'), 0]);
+  });
+
+  it('garde l’ordre à la relecture : la réponse écrite avant sa carte reste avant', async () => {
+    modele.scenario = [{ ...demande('X'), texte: 'Voici.' }];
+    const { conversationId } = await demander(admin, 'Essai');
+    const { messages, actions: [action] } = await conversations.lire(admin, conversationId);
+    expect(messages.map(({ texte: t }) => t)).toEqual(['Essai', 'Voici.']);
+    expect(messages[1].creeLe.getTime()).toBeLessThanOrEqual(action.creeLe.getTime());
+  });
 
   it('ne fait rien avant, puis exécute une seule fois malgré un double clic', async () => {
     const { carte, conversationId } = await proposer();
@@ -409,7 +483,7 @@ describe('Confirmation d’une action', () => {
     expect(executions).toBe(1);
     modele.scenario = [texte('Oui.')];
     await demander(admin, 'C’est fait ?', conversationId);
-    expect(modele.demandes[2].messages.join()).toContain('EXECUTEE');
+    expect(modele.demandes[1].messages.join('\n')).toMatch(/Proposition « Essai » affichée[^]*« Essai » : EXECUTEE/);
   });
 
   it('refuse l’action d’un autre, un droit retiré, une action annulée ou expirée', async () => {

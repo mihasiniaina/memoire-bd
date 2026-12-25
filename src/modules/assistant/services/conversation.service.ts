@@ -5,12 +5,13 @@ import type { MessageAssistant, Prisma } from '../../../generated/prisma/client.
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
-  COMPLETER_DEMANDE, estIncomplet, garderValeurs, lireDemande, texteDemande, texteReponse, type Complement,
+  COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse, type Complement,
+  type Valeurs,
 } from '../domain/complement.js';
 import { redigerConsigne } from '../domain/consigne.js';
 import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
-import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, type Limite } from '../domain/limite.js';
-import type { OutilConsultation } from '../domain/outil.js';
+import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, limiteReservee, type Limite } from '../domain/limite.js';
+import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
 import { DEMANDER_PRECISION, lirePrecisions, texteDesPrecisions, type Precision } from '../domain/precision.js';
 import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, MessageAssistantDto, ModifierConversationDto, PageConversationsDto } from '../dtos/assistant.dto.js';
 import {
@@ -48,9 +49,9 @@ const RESUME = { id: true, titre: true, activeLe: true, epinglee: true } as cons
 /** Messages montrés à l'écran : pas les suivis d'action écrits par l'application. */
 const AFFICHABLE = { OR: [{ saisi: true }, { role: 'ASSISTANT' as const }] };
 
-/** Lecture demandée depuis l'écran, après vérification. */
-export interface LectureComplete {
-  outil: OutilConsultation<never>;
+/** Demande complétée à l'écran, après vérification. */
+export interface DemandeComplete {
+  outil: Outil;
   complement: Complement;
 }
 const enJson = (complement?: Complement) => complement as unknown as Prisma.InputJsonValue | undefined;
@@ -109,15 +110,18 @@ export class ConversationService {
     }
   }
 
-  /** Vérifie les choix faits à l'écran, puis réserve la conversation comme pour une question. */
+  /**
+   * Vérifie les choix faits à l'écran, puis réserve la conversation comme pour une question.
+   * `remplace` : proposition que ces choix remplacent.
+   */
   async completer(
-    utilisateur: UtilisateurAuthentifie, conversationId: string, nom: string, bruts: unknown,
-  ): Promise<{ id: string; lecture: LectureComplete }> {
+    utilisateur: UtilisateurAuthentifie, conversationId: string, nom: string, bruts: unknown, remplace?: string,
+  ): Promise<{ id: string; complete: DemandeComplete }> {
     const outil = this.executeur.trouver(nom, utilisateur);
-    if (outil.genre !== 'consultation') throw new BadRequestException('Cette fonction ne lit pas de données.');
     const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
+    if (remplace) await this.actions.remplacer(remplace, utilisateur);
     const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, complement);
-    return { id, lecture: { outil, complement } };
+    return { id, complete: { outil, complement } };
   }
 
   /** Vrai quand on réessaie après une panne : la même question attend encore, sans rien à l'écran. */
@@ -141,20 +145,30 @@ export class ConversationService {
     conversationId: string,
     emettre: (evenement: Evenement) => void,
     fermeture: AbortSignal,
-    { elementOuvert, lecture }: { elementOuvert?: string; lecture?: LectureComplete } = {},
+    { elementOuvert, complete }: { elementOuvert?: string; complete?: DemandeComplete } = {},
   ): Promise<void> {
     const suppression = this.enCours.get(conversationId) ?? new AbortController();
     this.enCours.set(conversationId, suppression);
     const signal = AbortSignal.any([fermeture, suppression.signal]);
+    // Date du début : relue, la réponse reste avant les cartes affichées pendant qu'elle s'écrivait.
+    const creeLe = new Date();
     const bilan = { texte: '', jetonsEntree: 0, jetonsSortie: 0 };
     let demandee: Complement | undefined;
     try {
+      if (complete?.outil.genre === 'action') {
+        // Tout est choisi : la carte s'affiche sans appeler le modèle.
+        const { outil, complement } = complete;
+        emettre({ type: 'action', action: await this.actions.proposer(outil, complement, conversationId, utilisateur) });
+        return;
+      }
       const outils = this.executeur.repartir(utilisateur);
       const permis = outils.filter(({ manquants }) => manquants.length === 0).map(({ outil }) => outil);
       const interdits = outils.filter(({ manquants }) => manquants.length > 0).map(({ outil }) => outil.nom);
+      const lectures = permis.filter((outil) => outil.genre === 'consultation');
+      const preparation = preparerAction(permis.filter((outil) => outil.genre === 'action'));
       const demande: DemandeModele = {
         consigne: redigerConsigne(utilisateur.nom, dateAujourdhuiAntananarivo(), interdits),
-        outils: [...permis, COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
+        outils: [...lectures, ...(preparation ? [preparation] : []), COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
         messages: await this.historique(conversationId),
         etapes: [],
       };
@@ -162,9 +176,10 @@ export class ConversationService {
         const { titre, html } = await this.elements.lire(elementOuvert, utilisateur, conversationId);
         demande.messages.at(-1)!.texte += `\n\n[Élément ouvert à l’écran : « ${titre} »]\n${html}`;
       }
-      if (lecture) {
+      if (complete) {
         // Lu ici, avec les valeurs choisies : le modèle n'a rien à deviner, et un appel de moins.
-        const { outil, complement } = lecture;
+        const { complement } = complete;
+        const outil = complete.outil as OutilConsultation<never>;
         emettre({ type: 'outil', nom: outil.nom });
         const { contenu } = await this.lireDonnees(outil, { ...outil.defauts, ...complement.valeurs }, utilisateur);
         demande.messages.at(-1)!.texte += `\n\n[Données lues par l’application avec ${outil.nom}]\n${contenu}`;
@@ -199,7 +214,10 @@ export class ConversationService {
         for (const appel of reponse.appels) {
           const { limite, action, element, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur);
           resultats.push({ appel, ...resultat });
-          if (action) emettre({ type: 'action', action });
+          if (action) {
+            attendReponse = true;
+            emettre({ type: 'action', action });
+          }
           if (element) {
             expliques++;
             emettre({ type: 'element', element });
@@ -220,8 +238,8 @@ export class ConversationService {
             emettre({ type: 'limite', ...limite });
             bilan.texte = joindre(bilan.texte, `${limite.titre}. ${limite.message}`);
           }
-          if (action || limite || element || precisions || complement) montre = true;
-          else emettre({ type: 'outil', nom: appel.nom });
+          if (limite || element) montre = true;
+          else if (!attendReponse) emettre({ type: 'outil', nom: appel.nom });
         }
         // La suite dépend de l'utilisateur.
         if (attendReponse) return;
@@ -238,7 +256,7 @@ export class ConversationService {
         // Même interrompue, une réponse commencée est gardée.
         if (!suppression.signal.aborted && (bilan.texte || bilan.jetonsSortie || demandee)) {
           if (demandee) bilan.texte = joindre(bilan.texte, texteDemande(demandee));
-          await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan, complement: enJson(demandee) } });
+          await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan, creeLe, complement: enJson(demandee) } });
         }
       } finally {
         this.enCours.delete(conversationId);
@@ -260,18 +278,13 @@ export class ConversationService {
         : { contenu: 'Questions refusées : 1 à 3 questions, chacune avec au moins 2 choix différents.', erreur: true };
     }
     try {
-      if (nom === COMPLETER_DEMANDE.nom) return await this.completerDemande(bruts, utilisateur);
+      if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
       const outil = this.executeur.trouver(nom, utilisateur);
       if (estIncomplet(outil, bruts)) {
         const complement = await this.complements.demander(outil, garderValeurs(bruts), [], utilisateur);
-        if (complement) return { contenu: AFFICHE, erreur: false, complement };
+        if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
       }
-      if (outil.genre === 'action') {
-        const action = await this.actions.proposer(outil, bruts, conversationId, utilisateur);
-        const contenu =
-          'Proposition affichée à l’utilisateur. RIEN n’est encore fait : lui seul peut confirmer avec le bouton.';
-        return { contenu, erreur: false, action };
-      }
+      if (outil.genre === 'action') return await this.preparerOuDemander(outil, garderValeurs(bruts), conversationId, utilisateur);
       return await this.lireDonnees(outil, bruts, utilisateur);
     } catch (erreur) {
       const message = messageClient(erreur);
@@ -284,14 +297,24 @@ export class ConversationService {
   }
 
   /** @throws HttpException si l'outil n'existe pas ou n'est pas permis. */
-  private async completerDemande(bruts: unknown, utilisateur: UtilisateurAuthentifie) {
+  private async completerDemande(bruts: unknown, conversationId: string, utilisateur: UtilisateurAuthentifie) {
     const { outil: nom, valeurs, demander } = lireDemande(bruts);
     const outil = this.executeur.trouver(nom, utilisateur);
-    if (outil.genre !== 'consultation') throw new BadRequestException('Seul un outil de lecture peut être complété.');
+    if (outil.genre === 'action') return this.preparerOuDemander(outil, valeurs, conversationId, utilisateur);
     const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
-    return complement
+    return complement.demandes.length > 0
       ? { contenu: AFFICHE, erreur: false, complement }
       : { contenu: `Rien ne manque : appelle ${nom} avec ces valeurs.`, erreur: true };
+  }
+
+  /** La carte à confirmer si tout est connu, sinon les moyens de donner ce qui manque. */
+  private async preparerOuDemander(
+    outil: OutilAction<never>, valeurs: Valeurs, conversationId: string, utilisateur: UtilisateurAuthentifie,
+  ): Promise<{ contenu: string; erreur: boolean; action?: ActionAssistantDto; complement?: Complement }> {
+    const complement = await this.complements.demander(outil, valeurs, [], utilisateur);
+    if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
+    const action = await this.actions.proposer(outil, complement, conversationId, utilisateur);
+    return { contenu: 'Proposition affichée à l’utilisateur.', erreur: false, action };
   }
 
   /** Un échec est rendu au modèle, qui l'explique. Un droit manquant remonte à l'appelant. */
@@ -314,8 +337,11 @@ export class ConversationService {
     const outils = this.executeur.repartir(utilisateur);
     const vise = outils.find(({ outil }) => outil.nom === nom);
     if (vise && vise.manquants.length === 0) {
-      return { contenu: `L’outil ${vise.outil.nom} est permis à cet utilisateur : utilise-le.`, erreur: true };
+      const comment = vise.outil.genre === 'action' ? `appelle ${PREPARER_ACTION}` : 'utilise-le';
+      return { contenu: `${vise.outil.nom} est permis à cet utilisateur : ${comment}.`, erreur: true };
     }
+    const reservee = limiteReservee(nom, utilisateur.permissions);
+    if (reservee) return { contenu: 'Explication affichée à l’utilisateur.', erreur: false, limite: reservee };
     const sujet = typeof demande === 'string' && demande ? demande : '';
     const possibles = outils
       .filter(({ outil, manquants }) => outil.genre === 'consultation' && manquants.length === 0)
@@ -402,7 +428,8 @@ export class ConversationService {
     await this.trouver(utilisateur, id);
     const outil = this.executeur.trouver(nom, utilisateur);
     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
-    return this.actions.proposer(outil, bruts, id, utilisateur);
+    const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
+    return this.actions.proposer(outil, complement, id, utilisateur);
   }
 
   async supprimer(utilisateur: UtilisateurAuthentifie, id: string): Promise<void> {
