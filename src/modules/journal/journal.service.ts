@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { periodeMois } from '../../common/utils/periode-mois.js';
+import type { OperationJournal } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import type { ActionLisibleDto, JournalPageDto, PeriodeLisibleDto } from './dtos/journal.dto.js';
 import {
@@ -7,7 +8,7 @@ import {
   regrouper,
   type EntreeJournal,
 } from './presentation/journal-formatter.js';
-import { FUSEAU_HORAIRE, REFERENCES } from './presentation/journal-libelles.js';
+import { FUSEAU_HORAIRE, OPERATIONS, REFERENCES, TABLES } from './presentation/journal-libelles.js';
 
 /** Nombre maximal d'actions dans un export PDF. */
 export const ACTIONS_MAXIMUM_PDF = 2000;
@@ -18,6 +19,35 @@ export interface Periode {
   fin: Date;
   lisible: PeriodeLisibleDto;
 }
+
+interface LigneResume {
+  utilisateur: string;
+  actionMetier: string | null;
+  operation: OperationJournal;
+  cible: string;
+  jour: string;
+  nombre: number;
+}
+
+export interface Compte {
+  libelle: string;
+  nombre: number;
+}
+
+export interface ResumeJournal {
+  periode: string;
+  total: number;
+  parUtilisateur: Compte[];
+  parAction: Compte[];
+  parJour: Compte[];
+}
+
+/** Libellé métier, ou « Création : Agent » comme dans la liste. */
+const nomAction = ({ actionMetier, operation, cible }: LigneResume): string => {
+  if (actionMetier) return actionMetier;
+  const table = TABLES[cible];
+  return `${table?.operations?.[operation] ?? OPERATIONS[operation]} : ${table?.libelle ?? cible}`;
+};
 
 /** Lecture du journal des actions, regroupé par transaction et traduit en langage métier. */
 @Injectable()
@@ -83,6 +113,40 @@ export class JournalService {
     }
     const transactions = await this.transactions(periode, 0, total);
     return { periode: periode.lisible, actions: await this.actions(transactions) };
+  }
+
+  /**
+   * Nombre d'actions par utilisateur, par type et par jour. Une action = une
+   * transaction, nommée comme dans la liste.
+   */
+  async resumer(du: string, au: string): Promise<ResumeJournal> {
+    const { debut, fin, lisible } = this.periode(du, au);
+    const lignes = await this.prisma.$queryRaw<LigneResume[]>`
+      WITH action AS (
+        SELECT DISTINCT ON (transaction_id) date_action, utilisateur_id, action_metier,
+               operation::text AS operation, schema_cible || '.' || table_cible AS cible
+          FROM journalisation.journal_actions
+         WHERE date_action >= ${debut} AND date_action < ${fin}
+         ORDER BY transaction_id, id
+      )
+      SELECT u.nom AS utilisateur, a.action_metier AS "actionMetier", a.operation, a.cible,
+             to_char(a.date_action AT TIME ZONE 'Indian/Antananarivo', 'YYYY-MM-DD') AS jour,
+             count(*)::int AS nombre
+        FROM action a JOIN utilisateur.utilisateur u ON u.id = a.utilisateur_id
+       GROUP BY 1, 2, 3, 4, 5`;
+    const compter = (cle: (ligne: LigneResume) => string) => {
+      const comptes = new Map<string, number>();
+      for (const ligne of lignes) comptes.set(cle(ligne), (comptes.get(cle(ligne)) ?? 0) + ligne.nombre);
+      return [...comptes].map(([libelle, nombre]) => ({ libelle, nombre }));
+    };
+    const parNombre = (a: Compte, b: Compte) => b.nombre - a.nombre || a.libelle.localeCompare(b.libelle, 'fr');
+    return {
+      periode: lisible.libelle,
+      total: lignes.reduce((somme, { nombre }) => somme + nombre, 0),
+      parUtilisateur: compter(({ utilisateur }) => utilisateur).sort(parNombre),
+      parAction: compter(nomAction).sort(parNombre),
+      parJour: compter(({ jour }) => jour).sort((a, b) => a.libelle.localeCompare(b.libelle)),
+    };
   }
 
   /** Compte les transactions distinctes de la période. */

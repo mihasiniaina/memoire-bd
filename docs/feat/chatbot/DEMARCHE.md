@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0, 1 et 2 validées. Étape 3 proposée, à valider.
+Statut : étapes 0, 1 et 2 validées. Étape 3 codée et contrôlée, à valider par vous.
 
 ## 1. Vue d'ensemble
 
@@ -203,6 +203,35 @@ Conséquence de D9 : une date de naissance ou un e-mail peut arriver au modèle 
 **Anticipé pour la suite :** l'étape 4 reprend les tailles mesurées au point 7. L'étape 7 utilise les mêmes outils avec la liste complète, déjà prévue.
 
 **Terminé quand** les chiffres sont égaux à ceux des pages sur ces périodes, que la page Statistiques est inchangée et que tous les tests passent.
+
+**Résultat, le 25/12/2026.** 13 tests nouveaux. Backend complet : 317 réussis sur 317, compilation sans erreur, aucun avertissement de lint dans les fichiers de l'assistant. Pendant un premier passage, deux fichiers existants n'ont pas pu être lus sur le disque (`UNKNOWN: unknown error, read`) ; relancés, ils passent.
+
+Comparaison sur la base de développement, réponse complète contre réponse complète :
+
+| Période | Statistiques | Journal |
+|---|---|---|
+| Décembre 2026 | Identiques, 54 demandes | Identique : 457 actions, 3 utilisateurs, 48 types d'action |
+| Octobre à décembre 2026 | Identiques, 173 demandes | 457 actions |
+| Janvier à décembre 2026 | Identiques, 597 demandes | 457 actions |
+| Novembre 2026 | Non comparé | Zéro action, comme la page |
+
+« Suivre les attestations » trouve les mêmes totaux que les statistiques sur les trois périodes, état par état. « Voir les prestations d'une personne » est identique à la page pour une personne prise au hasard. Les pages Statistiques et Journal s'affichent normalement.
+
+Taille des réponses envoyées au modèle (en caractères) :
+
+| Outil | La plus longue mesurée |
+|---|---|
+| Récapituler les attestations en chiffres | 7 463 (12 mois) |
+| Suivre les attestations | 6 912 (30 lignes) |
+| Lire le détail du journal | 6 599 (46 pages mesurées) |
+| Résumer le journal | 3 145 |
+| Chercher une personne | 2 841 |
+| Chercher un prestataire | 2 823 |
+| Voir les prestations d'une personne | 441 |
+
+Chaque appel a pris moins de 0,2 seconde. Liste complète des attestations pour un élément interactif : 137 781 caractères sur 12 mois. Elle va au navigateur, jamais au modèle.
+
+Un second défaut du prototype a été corrigé : une recherche sans lettre ni chiffre (« ??? ») renvoyait tout le monde. Elle ne trouve plus rien.
 
 ### Étape 4 : moteur de conversation
 
