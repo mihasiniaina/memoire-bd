@@ -1,6 +1,6 @@
 # Assistant : code à implémenter
 
-Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Rien n'est encore dans `src/`.
+Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 et 2 sont dans `src/` ; le reste n'y est pas encore.
 
 ## Backend (`memoire-bd`)
 
@@ -342,6 +342,8 @@ interface OutilBase<T extends object> {
   dto: new () => T;
   /** Toutes ces permissions sont exigées. */
   permissions: readonly PermissionCode[];
+  /** Droits qui dépendent des arguments, exigés en plus une fois ceux-ci validés. */
+  droitsSelon?(arguments_: T): readonly PermissionCode[];
 }
 
 /** Lecture : exécutée tout de suite, son résultat est rendu au modèle. */
@@ -353,6 +355,8 @@ export interface OutilConsultation<T extends object = object> extends OutilBase<
 /** Écriture : `preparer` ne fait que lire ; `executer` n'est appelé qu'après confirmation. */
 export interface OutilAction<T extends object = object> extends OutilBase<T> {
   genre: 'action';
+  /** Droits de consulter ce que la carte affiche : exigés en plus de `permissions`. */
+  consulte: readonly PermissionCode[];
   /** Libellé écrit dans le journal des actions. */
   libelleJournal: string;
   preparer(arguments_: T, contexte: ContexteOutil): Promise<Proposition>;
@@ -361,6 +365,10 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
 }
 
 export type Outil = OutilConsultation<never> | OutilAction<never>;
+
+/** Droits exigés avant même de connaître les arguments. */
+export const droitsExiges = (outil: Outil): readonly PermissionCode[] =>
+  outil.genre === 'action' ? [...outil.permissions, ...outil.consulte] : outil.permissions;
 
 /** Déclarent un outil en gardant le type de ses arguments à l'intérieur. */
 export const consultation = <T extends object>(outil: Omit<OutilConsultation<T>, 'genre'>): Outil =>
@@ -400,7 +408,7 @@ export const facultatif = (propriete: { type: string; description: string; enum?
 ```ts
 import { CATALOGUE_PERMISSIONS } from '../../securite/permissions/permission-catalog.js';
 import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
-import { schema, texte, type Outil } from './outil.js';
+import { droitsExiges, schema, texte, type Outil } from './outil.js';
 
 /** Raison affichée quand l'assistant ne fait pas ce qui est demandé. */
 export interface Limite {
@@ -410,23 +418,32 @@ export interface Limite {
 
 const NOMS = new Map(CATALOGUE_PERMISSIONS.map(({ code, nom }) => [code, nom]));
 
+/** Noms français des permissions absentes. */
+export const nommerManquants = (exiges: readonly PermissionCode[], permissions: readonly string[]): string[] =>
+  [...new Set(exiges)].filter((code) => !permissions.includes(code)).map((code) => NOMS.get(code) ?? code);
+
 /** Noms français des permissions qui manquent pour cet outil. */
 export const droitsManquants = (outil: Outil, permissions: readonly string[]): string[] =>
-  outil.permissions
-    .filter((code) => !permissions.includes(code))
-    .map((code: PermissionCode) => NOMS.get(code) ?? code);
+  nommerManquants(droitsExiges(outil), permissions);
 
 /** Le texte vient du catalogue des permissions, jamais du modèle. */
 export const limiteDroit = (outil: Outil, manquants: readonly string[]): Limite => ({
   titre: 'Accès refusé',
-  message: `« ${outil.titre} » demande un droit que vous n’avez pas : ${manquants
-    .map((nom) => `« ${nom} »`)
-    .join(', ')}. Demandez-le à un administrateur.`,
+  message:
+    `« ${outil.titre} » demande ${manquants.length > 1 ? 'des droits' : 'un droit'} que vous n’avez pas : ` +
+    `${manquants.map((nom) => `« ${nom} »`).join(', ')}. ` +
+    `Demandez-${manquants.length > 1 ? 'les' : 'le'} à un administrateur.`,
 });
+
+/** `demande` est résumée par le modèle : seul texte qui ne vient pas du serveur, donc borné. */
+const abreger = (demande: string): string => {
+  const propre = demande.replace(/\s+/g, ' ').trim() || 'cette demande';
+  return propre.length > 150 ? `${propre.slice(0, 149)}…` : propre;
+};
 
 export const limiteFonction = (demande: string): Limite => ({
   titre: 'Fonction non disponible',
-  message: `L’assistant n’a pas de fonction pour : ${demande}. Rien n’a été fait. Utilisez la page correspondante de l’application.`,
+  message: `L’assistant n’a pas de fonction pour : ${abreger(demande)}. Rien n’a été fait. Utilisez la page correspondante de l’application.`,
 });
 
 /** Valeur donnée par le modèle quand la demande ne concerne pas l'application. */
@@ -436,7 +453,7 @@ export const HORS_CHAMP = 'hors_champ';
 export const limiteChamp = (demande: string, possibles: readonly string[]): Limite => ({
   titre: 'Hors de mon champ d’action',
   message:
-    `Je réponds seulement sur la gestion des frais médicaux de la CEM dans cette application. Je ne peux donc pas traiter : ${demande}. Rien n’a été fait.` +
+    `Je réponds seulement sur la gestion des frais médicaux de la CEM dans cette application. Je ne peux donc pas traiter : ${abreger(demande)}. Rien n’a été fait.` +
     (possibles.length ? ` Vous pouvez par exemple me demander de : ${possibles.join(', ')}.` : ''),
 });
 
@@ -518,9 +535,9 @@ export const texteDesPrecisions = (precisions: readonly Precision[]): string =>
 ```ts
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
-import { validate } from 'class-validator';
+import { validate, type ValidationError } from 'class-validator';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
-import { droitsManquants, limiteDroit } from '../domain/limite.js';
+import { droitsManquants, limiteDroit, nommerManquants } from '../domain/limite.js';
 import type { Outil } from '../domain/outil.js';
 
 /** Jeton d'injection de la liste fermée des outils. */
@@ -531,6 +548,12 @@ const sansNull = (valeur: unknown): object =>
   valeur !== null && typeof valeur === 'object'
     ? Object.fromEntries(Object.entries(valeur).filter(([, v]) => v !== null))
     : {};
+
+/** Messages d'une erreur et de ses champs imbriqués. */
+const messages = ({ constraints, children }: ValidationError): string[] => [
+  ...Object.values(constraints ?? {}),
+  ...(children ?? []).flatMap(messages),
+];
 
 /** Choix des outils selon les droits, et validation de leurs arguments. */
 @Injectable()
@@ -555,16 +578,231 @@ export class ExecuteurOutilsService {
     return outil;
   }
 
-  /** Mêmes règles que les routes REST : class-transformer puis class-validator. */
-  async valider(outil: Outil, bruts: unknown): Promise<never> {
+  /**
+   * Mêmes règles que les routes REST : class-transformer puis class-validator.
+   * Vérifie ensuite les droits qui dépendent des arguments.
+   *
+   * @throws BadRequestException si un argument est faux.
+   * @throws ForbiddenException avec le nom des droits manquants.
+   */
+  async valider(outil: Outil, bruts: unknown, utilisateur: UtilisateurAuthentifie): Promise<never> {
     const instance = plainToInstance(outil.dto as new () => object, sansNull(bruts));
     const erreurs = await validate(instance, { whitelist: true });
     if (erreurs.length > 0) {
-      throw new BadRequestException(erreurs.flatMap((e) => Object.values(e.constraints ?? {})));
+      throw new BadRequestException(erreurs.flatMap(messages));
     }
-    return instance as never;
+    const arguments_ = instance as never;
+    const manquants = nommerManquants(outil.droitsSelon?.(arguments_) ?? [], utilisateur.permissions);
+    if (manquants.length > 0) throw new ForbiddenException(limiteDroit(outil, manquants).message);
+    return arguments_;
   }
 }
+```
+
+#### Nouveau : `src/modules/assistant/services/executeur-outils.service.spec.ts`
+
+```ts
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
+import { DatabaseUnavailableError, UnknownDatabaseError } from '../../../common/errors/database.errors.js';
+import { messageClient } from '../../../common/errors/message-client.js';
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+import { limiteChamp, limiteFonction } from '../domain/limite.js';
+import { action, consultation, entier, facultatif, schema, texte, type OutilAction } from '../domain/outil.js';
+import { lirePrecisions, texteDesPrecisions } from '../domain/precision.js';
+import { ExecuteurOutilsService } from './executeur-outils.service.js';
+
+class DecisionArgs {
+  @IsInt()
+  id: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  motif?: string;
+}
+class SuppressionArgs {
+  @IsString()
+  ressource: string;
+}
+
+const lire = vi.fn(async () => 'lu');
+const preparer = vi.fn(async () => ({ titre: 'Carte', lignes: [] }));
+const executer = vi.fn(async () => 'fait');
+
+/** Outils factices : seuls leurs droits et leurs arguments comptent ici. */
+const journal = consultation<DecisionArgs>({
+  nom: 'lire_journal', titre: 'Lire le journal', description: '', parametres: schema({}), dto: DecisionArgs,
+  permissions: [PERMISSIONS.journal.lire], executer: lire,
+});
+const valider = action<DecisionArgs>({
+  nom: 'valider_attestation', titre: 'Valider une attestation', description: '',
+  parametres: schema({ id: entier('Numéro.'), motif: facultatif(texte('Motif.')) }), dto: DecisionArgs,
+  permissions: [PERMISSIONS.attestations.approuver], consulte: [PERMISSIONS.attestations.lire],
+  libelleJournal: 'Validation', preparer, executer,
+});
+const supprimer = action<SuppressionArgs>({
+  nom: 'demander_suppression', titre: 'Demander une suppression', description: '', parametres: schema({}), dto: SuppressionArgs,
+  permissions: [PERMISSIONS.suppression.creer], consulte: [],
+  droitsSelon: ({ ressource }) => [ressource === 'lieu' ? PERMISSIONS.lieux.supprimer : PERMISSIONS.agents.supprimer],
+  libelleJournal: 'Suppression', preparer, executer,
+});
+
+const executeur = new ExecuteurOutilsService([journal, valider, supprimer]);
+const avec = (...permissions: string[]): UtilisateurAuthentifie => ({
+  id: 7, keycloakId: null, email: null, nom: 'U', actif: true, roles: [], groupes: [], permissions,
+});
+const { approuver, lire: consulter } = PERMISSIONS.attestations;
+const permis = (utilisateur: UtilisateurAuthentifie) =>
+  executeur.repartir(utilisateur).filter(({ manquants }) => manquants.length === 0).map(({ outil }) => outil.nom);
+
+describe('Contrat d’un outil', () => {
+  it('interdit à la compilation une action sans préparation ou sans droits de consultation', () => {
+    const base = { nom: 'x', titre: 'X', description: '', parametres: schema({}), dto: DecisionArgs, permissions: [], libelleJournal: 'X', executer };
+    // @ts-expect-error `preparer` manque.
+    const sansPreparer: Omit<OutilAction<DecisionArgs>, 'genre'> = { ...base, consulte: [] };
+    // @ts-expect-error `consulte` manque.
+    const sansConsulte: Omit<OutilAction<DecisionArgs>, 'genre'> = { ...base, preparer };
+    expect([sansPreparer, sansConsulte]).toHaveLength(2);
+  });
+
+  it('exige toutes les propriétés et marque les facultatives', () => {
+    expect(valider.parametres).toEqual({
+      type: 'object', additionalProperties: false, required: ['id', 'motif'],
+      properties: {
+        id: { type: 'integer', description: 'Numéro.' },
+        motif: { type: ['string', 'null'], description: 'Motif. null si inconnu.' },
+      },
+    });
+  });
+});
+
+describe('Droits', () => {
+  it('ne garde que les outils permis', () => {
+    expect(permis(avec())).toEqual([]);
+    expect(permis(avec(PERMISSIONS.journal.lire))).toEqual(['lire_journal']);
+    expect(permis(avec(approuver, consulter))).toEqual(['valider_attestation']);
+  });
+
+  it('refuse d’approuver sans consulter, et de consulter sans approuver', () => {
+    expect(permis(avec(approuver))).toEqual([]);
+    expect(permis(avec(consulter))).toEqual([]);
+    expect(() => executeur.trouver('valider_attestation', avec(approuver))).toThrow(
+      '« Valider une attestation » demande un droit que vous n’avez pas : « Consulter les prises en charge (attestations) ». Demandez-le à un administrateur.',
+    );
+    expect(() => executeur.trouver('valider_attestation', avec())).toThrow(
+      '« Valider une attestation » demande des droits que vous n’avez pas : « Approuver une prise en charge », « Consulter les prises en charge (attestations) ». Demandez-les à un administrateur.',
+    );
+  });
+
+  it('revérifie le droit à chaque appel', () => {
+    const utilisateur = avec(approuver, consulter);
+    expect(executeur.trouver('valider_attestation', utilisateur)).toBe(valider);
+    utilisateur.permissions = [consulter];
+    expect(() => executeur.trouver('valider_attestation', utilisateur)).toThrow('un droit que vous n’avez pas');
+  });
+
+  it('ne connaît que la liste fermée', () => {
+    for (const nom of ['tout_supprimer', '', 'constructor', '__proto__']) {
+      expect(() => executeur.trouver(nom, avec(approuver, consulter))).toThrow(NotFoundException);
+    }
+  });
+
+  it('exige le droit qui dépend du type d’élément', async () => {
+    const utilisateur = avec(PERMISSIONS.suppression.creer, PERMISSIONS.lieux.supprimer);
+    await expect(executeur.valider(supprimer, { ressource: 'lieu' }, utilisateur)).resolves.toEqual({ ressource: 'lieu' });
+    await expect(executeur.valider(supprimer, { ressource: 'agent' }, utilisateur)).rejects.toThrow(
+      '« Demander une suppression » demande un droit que vous n’avez pas : « Supprimer les agents »',
+    );
+  });
+
+  it('n’appelle jamais un outil pendant le contrôle', () => {
+    for (const fonction of [lire, preparer, executer]) expect(fonction).not.toHaveBeenCalled();
+  });
+});
+
+describe('Arguments du modèle', () => {
+  const utilisateur = avec(approuver, consulter);
+  const erreur = async (bruts: unknown) => messageClient(await executeur.valider(valider, bruts, utilisateur).catch((e: unknown) => e));
+
+  it('accepte une valeur juste, ignore les champs en trop et les valeurs null', async () => {
+    const lus: unknown = await executeur.valider(valider, { id: 12, motif: null, statut: 'VALIDEE', utilisateurId: 1 }, utilisateur);
+    expect(lus).toEqual({ id: 12 });
+    expect(lus).toBeInstanceOf(DecisionArgs);
+  });
+
+  it('refuse en français un champ absent, du mauvais type ou trop long', async () => {
+    expect(await erreur({})).toBe('Le champ « id » doit être un nombre entier.');
+    expect(await erreur({ id: '12' })).toBe('Le champ « id » doit être un nombre entier.');
+    expect(await erreur({ id: 1, motif: 'beaucoup trop long' })).toBe('Le champ « motif » ne doit pas dépasser 10 caractères.');
+  });
+
+  it('refuse ce qui n’est pas un objet', async () => {
+    for (const bruts of [null, undefined, 'id=12', 12, [], [{ id: 12 }]]) {
+      expect(await erreur(bruts)).toBe('Le champ « id » doit être un nombre entier.');
+    }
+  });
+});
+
+describe('Messages de refus', () => {
+  it('dit qu’une fonction n’existe pas', () => {
+    expect(limiteFonction('envoyer un e-mail')).toEqual({
+      titre: 'Fonction non disponible',
+      message: 'L’assistant n’a pas de fonction pour : envoyer un e-mail. Rien n’a été fait. Utilisez la page correspondante de l’application.',
+    });
+  });
+
+  it('dit qu’une demande est hors du champ, avec ce qui est possible', () => {
+    const { titre, message } = limiteChamp('donner une recette', ['lire le journal']);
+    expect(titre).toBe('Hors de mon champ d’action');
+    expect(message).toBe(
+      'Je réponds seulement sur la gestion des frais médicaux de la CEM dans cette application. Je ne peux donc pas traiter : donner une recette. Rien n’a été fait. Vous pouvez par exemple me demander de : lire le journal.',
+    );
+    expect(limiteChamp('x', []).message).toMatch(/Rien n’a été fait\.$/);
+  });
+
+  it('borne le résumé écrit par le modèle', () => {
+    expect(limiteFonction(`a\n\n${'b'.repeat(500)}`).message).toContain(`pour : a ${'b'.repeat(147)}…. Rien`);
+    expect(limiteFonction('  ').message).toContain('pour : cette demande.');
+  });
+
+  it('ne montre aucun détail technique', () => {
+    expect(messageClient(new UnknownDatabaseError(new Error('colonne secrete')))).toBe('Une erreur interne est survenue.');
+    expect(messageClient(new Error('mot de passe de la base'))).toBe('Une erreur interne est survenue.');
+    expect(messageClient('texte')).toBe('Une erreur interne est survenue.');
+    expect(messageClient(new DatabaseUnavailableError())).toBe('La base de données est indisponible. Réessayez dans un instant.');
+    expect(messageClient(new ConflictException('Déjà validée.'))).toBe('Déjà validée.');
+  });
+});
+
+describe('Questions de précision', () => {
+  const question = (choix: unknown, libelle: unknown = 'Sur quelle période ?') => ({ questions: [{ question: libelle, choix }] });
+
+  it('retire les doublons et les espaces, et garde cinq réponses', () => {
+    expect(lirePrecisions(question([' Novembre ', 'Novembre', 'Décembre', '', 3]))).toEqual([
+      { question: 'Sur quelle période ?', choix: ['Novembre', 'Décembre'] },
+    ]);
+    expect(lirePrecisions(question(['1', '2', '3', '4', '5', '6']))![0].choix).toHaveLength(5);
+  });
+
+  it('coupe les textes trop longs', () => {
+    const [lue] = lirePrecisions(question(['a'.repeat(300), 'b'], 'q'.repeat(300)))!;
+    expect([lue.question.length, lue.choix[0].length]).toEqual([200, 80]);
+  });
+
+  it('rejette une forme incorrecte', () => {
+    const une = { question: 'Q ?', choix: ['a', 'b'] };
+    for (const bruts of [null, {}, { questions: [] }, { questions: 'Q ?' }, { questions: [null] }, { questions: [une, une, une, une] },
+      question(['une seule']), question('a, b'), question(['a', 'b'], ' ')]) {
+      expect(lirePrecisions(bruts)).toBeNull();
+    }
+  });
+
+  it('donne un texte relisible dans la conversation', () => {
+    expect(texteDesPrecisions([{ question: 'Quand ?', choix: ['Hier', 'Demain'] }])).toBe('Quand ?\n- Hier\n- Demain');
+  });
+});
 ```
 
 ### Étape 3 : outils de lecture
@@ -1707,7 +1945,7 @@ export class ActionsService {
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
   ): Promise<ActionAssistantDto> {
-    const arguments_ = await this.executeur.valider(outil, bruts);
+    const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
     const proposition = await outil.preparer(arguments_, { utilisateur });
     const action = await this.prisma.actionAssistant.create({
       data: {
@@ -1726,7 +1964,7 @@ export class ActionsService {
     const action = await this.reserver(id, utilisateur, EN_COURS);
     try {
       const outil = this.executeur.trouver(action.outil, utilisateur) as OutilAction<never>;
-      const arguments_ = await this.executeur.valider(outil, action.arguments);
+      const arguments_ = await this.executeur.valider(outil, action.arguments, utilisateur);
       const affichee = action.proposition as unknown as Proposition;
       // On exécute ce que l'utilisateur a lu : si la situation a changé, on refuse.
       const actuelle = await outil.preparer(arguments_, { utilisateur });
@@ -1850,7 +2088,7 @@ export class ElementsService {
   async donnees(nom: string, bruts: unknown, utilisateur: UtilisateurAuthentifie): Promise<unknown> {
     const outil = this.executeur.trouver(nom, utilisateur);
     if (outil.genre !== 'consultation') throw new BadRequestException('Cette fonction ne lit pas de données.');
-    return outil.executer(await this.executeur.valider(outil, bruts), { utilisateur, complet: true });
+    return outil.executer(await this.executeur.valider(outil, bruts, utilisateur), { utilisateur, complet: true });
   }
 }
 ```
@@ -2071,7 +2309,7 @@ export class ConversationService {
           'Proposition affichée à l’utilisateur. RIEN n’est encore fait : lui seul peut confirmer avec le bouton.';
         return { contenu, erreur: false, action };
       }
-      const arguments_ = await this.executeur.valider(outil, bruts);
+      const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
       const contenu = JSON.stringify(await outil.executer(arguments_, { utilisateur }));
       if (contenu.length > RESULTAT_LONGUEUR_MAX) {
         return { contenu: 'Résultat trop long : précise la recherche.', erreur: true };
@@ -2095,7 +2333,7 @@ export class ConversationService {
     if (vise && vise.manquants.length === 0) {
       return { contenu: `L’outil ${vise.outil.nom} est permis à cet utilisateur : utilise-le.`, erreur: true };
     }
-    const sujet = typeof demande === 'string' && demande ? demande.slice(0, 150) : 'cette demande';
+    const sujet = typeof demande === 'string' && demande ? demande : '';
     const possibles = outils
       .filter(({ outil, manquants }) => outil.genre === 'consultation' && manquants.length === 0)
       .slice(0, 4)
@@ -2459,7 +2697,7 @@ export class AssistantModule {}
 #### Nouveau : `src/modules/assistant/outils/gestion.outils.ts`
 
 ```ts
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { ReadAgentUseCase } from '../../agent/use-cases/agent.read.js';
 import { UpdateAgentUseCase } from '../../agent/use-cases/agent.update.js';
 import { choisirPrestation } from '../../attestation/domain/prestation-attestation.js';
@@ -2467,14 +2705,13 @@ import { CreateAttestationDto } from '../../attestation/dtos/create-attestation.
 import { AttestationRepository } from '../../attestation/repositories/attestation.repository.js';
 import { ReviewAttestationUseCase } from '../../attestation/use-cases/attestation.review.js';
 import { SaveAttestationUseCase } from '../../attestation/use-cases/attestation.save.js';
-import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import { BeneficiaryRepository } from '../../beneficiary/repositories/beneficiary.repository.js';
 import { SaveLieuUseCase } from '../../location/use-cases/location.save.js';
 import { SavePrestationUseCase } from '../../prestation/use-cases/prestation.save.js';
 import { ProviderRepository } from '../../provider/repositories/provider.repository.js';
 import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
 import { DemandeSuppressionService } from '../../suppression/demande-suppression.service.js';
-import { RESSOURCES_RACINES, type RacineSuppression } from '../../suppression/domain/graphe-suppression.js';
+import { RESSOURCES_RACINES } from '../../suppression/domain/graphe-suppression.js';
 import { PERMISSION_SUPPRESSION_PAR_RACINE } from '../../suppression/domain/permission-par-racine.js';
 import {
   action, choix, entier, facultatif, schema, texte,
@@ -2526,6 +2763,7 @@ export class OutilsGestion {
       }),
       dto: CreateAttestationDto,
       permissions: [PERMISSIONS.attestations.creer],
+      consulte: [PERMISSIONS.beneficiaires.lire, PERMISSIONS.prestataires.lire],
       libelleJournal: 'Demande d’attestation',
       preparer: async (args) => {
         const [beneficiaire, prestataire] = await Promise.all([
@@ -2554,6 +2792,7 @@ export class OutilsGestion {
       parametres: schema({ id: entier('Numéro de l’attestation.') }),
       dto: IdentifiantArgs,
       permissions: [PERMISSIONS.attestations.approuver],
+      consulte: [PERMISSIONS.attestations.lire],
       libelleJournal: 'Validation d’une attestation',
       preparer: ({ id }) => this.decrireDecision(id, `Valider l’attestation n° ${id}`),
       executer: async ({ id }) => {
@@ -2573,6 +2812,7 @@ export class OutilsGestion {
       }),
       dto: RefuserAttestationArgs,
       permissions: [PERMISSIONS.attestations.rejeter],
+      consulte: [PERMISSIONS.attestations.lire],
       libelleJournal: 'Refus d’une attestation',
       preparer: ({ id, motif, explication }) =>
         this.decrireDecision(id, `Refuser l’attestation n° ${id}`, [
@@ -2598,7 +2838,8 @@ export class OutilsGestion {
         observationMatricule: facultatif(texte('Nouvelle observation.')),
       }),
       dto: ModifierAgentArgs,
-      permissions: [PERMISSIONS.agents.modifier, PERMISSIONS.agents.lire],
+      permissions: [PERMISSIONS.agents.modifier],
+      consulte: [PERMISSIONS.agents.lire],
       libelleJournal: 'Modification d’un agent',
       preparer: async ({ matricule, ...champs }): Promise<Proposition> => {
         const agent = await this.lectureAgent.findByMatricule(matricule);
@@ -2627,6 +2868,7 @@ export class OutilsGestion {
       parametres: schema({ nom: texte('Nom de la ville.') }),
       dto: NomArgs,
       permissions: [PERMISSIONS.lieux.creer],
+      consulte: [],
       libelleJournal: 'Création d’un lieu',
       preparer: async ({ nom }) => ({ titre: 'Ajouter un lieu', lignes: [{ champ: 'Nom', apres: nom }] }),
       executer: async (args) => `Lieu « ${(await this.creationLieu.execute(args)).nom} » ajouté.`,
@@ -2639,6 +2881,7 @@ export class OutilsGestion {
       parametres: schema({ nom: texte('Nom de la prestation.') }),
       dto: NomArgs,
       permissions: [PERMISSIONS.prestations.creer],
+      consulte: [],
       libelleJournal: 'Création d’une prestation',
       preparer: async ({ nom }) => ({ titre: 'Ajouter une prestation', lignes: [{ champ: 'Nom', apres: nom }] }),
       executer: async (args) => `Prestation « ${(await this.creationPrestation.execute(args)).nom} » ajoutée.`,
@@ -2656,9 +2899,11 @@ export class OutilsGestion {
       }),
       dto: DemanderSuppressionArgs,
       permissions: [PERMISSIONS.suppression.creer],
+      consulte: [],
+      // Même contrôle que `POST /deletion-requests` : le droit dépend du type d'élément.
+      droitsSelon: ({ ressource }) => [PERMISSION_SUPPRESSION_PAR_RACINE[ressource]],
       libelleJournal: 'Demande de suppression',
-      preparer: async ({ ressource, identifiant, motif }, { utilisateur }) => {
-        verifierDroitDeSuppression(utilisateur, ressource);
+      preparer: async ({ ressource, identifiant, motif }) => {
         const racine = await this.suppressions.resoudreRacine(ressource, identifiant);
         const arbre = await this.suppressions.apercu(racine.modele, racine.identifiant, true);
         return {
@@ -2671,7 +2916,6 @@ export class OutilsGestion {
         };
       },
       executer: async ({ ressource, identifiant, motif }, { utilisateur }) => {
-        verifierDroitDeSuppression(utilisateur, ressource);
         const racine = await this.suppressions.resoudreRacine(ressource, identifiant);
         const demande = await this.suppressions.demander({
           ...racine, motif, avecFilles: true, demandeurId: utilisateur.id,
@@ -2703,15 +2947,6 @@ export class OutilsGestion {
         ...suite,
       ],
     };
-  }
-}
-
-/** Même contrôle que `POST /deletion-requests` : le droit dépend du type d'élément. */
-function verifierDroitDeSuppression(utilisateur: UtilisateurAuthentifie, ressource: RacineSuppression): void {
-  if (!utilisateur.permissions.includes(PERMISSION_SUPPRESSION_PAR_RACINE[ressource])) {
-    throw new ForbiddenException(
-      'Vous n’avez pas le droit de supprimer ce type d’élément. Demandez-le à un administrateur.',
-    );
   }
 }
 ```

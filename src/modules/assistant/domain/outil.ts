@@ -1,0 +1,102 @@
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
+
+/** Paramètres d'un outil au format JSON Schema, sous-ensemble accepté en mode strict. */
+export interface SchemaOutil {
+  type: 'object';
+  properties: Record<string, unknown>;
+  required: string[];
+  additionalProperties: false;
+}
+
+/** Ce que le serveur sait de l'appelant. Le modèle ne le choisit jamais. */
+export interface ContexteOutil {
+  utilisateur: UtilisateurAuthentifie;
+  /** Vrai pour un élément interactif : la liste n'est pas coupée. */
+  complet?: boolean;
+}
+
+/** Une ligne de la carte de confirmation ; `avant` est absent pour une création. */
+export interface LigneProposition {
+  champ: string;
+  avant?: string | null;
+  apres: string | null;
+}
+
+/** Résumé d'une action, calculé par le serveur à partir de la base. */
+export interface Proposition {
+  titre: string;
+  lignes: LigneProposition[];
+  /** Version de la fiche lue, revérifiée à l'exécution (412 si elle a changé). */
+  version?: string;
+}
+
+interface OutilBase<T extends object> {
+  nom: string;
+  /** Nom affiché à l'utilisateur. */
+  titre: string;
+  description: string;
+  parametres: SchemaOutil;
+  /** Classe class-validator qui valide les arguments produits par le modèle. */
+  dto: new () => T;
+  /** Toutes ces permissions sont exigées. */
+  permissions: readonly PermissionCode[];
+  /** Droits qui dépendent des arguments, exigés en plus une fois ceux-ci validés. */
+  droitsSelon?(arguments_: T): readonly PermissionCode[];
+}
+
+/** Lecture : exécutée tout de suite, son résultat est rendu au modèle. */
+export interface OutilConsultation<T extends object = object> extends OutilBase<T> {
+  genre: 'consultation';
+  executer(arguments_: T, contexte: ContexteOutil): Promise<unknown>;
+}
+
+/** Écriture : `preparer` ne fait que lire ; `executer` n'est appelé qu'après confirmation. */
+export interface OutilAction<T extends object = object> extends OutilBase<T> {
+  genre: 'action';
+  /** Droits de consulter ce que la carte affiche : exigés en plus de `permissions`. */
+  consulte: readonly PermissionCode[];
+  /** Libellé écrit dans le journal des actions. */
+  libelleJournal: string;
+  preparer(arguments_: T, contexte: ContexteOutil): Promise<Proposition>;
+  /** Renvoie la phrase affichée à l'utilisateur. */
+  executer(arguments_: T, contexte: ContexteOutil, version?: Date): Promise<string>;
+}
+
+export type Outil = OutilConsultation<never> | OutilAction<never>;
+
+/** Droits exigés avant même de connaître les arguments. */
+export const droitsExiges = (outil: Outil): readonly PermissionCode[] =>
+  outil.genre === 'action' ? [...outil.permissions, ...outil.consulte] : outil.permissions;
+
+/** Déclarent un outil en gardant le type de ses arguments à l'intérieur. */
+export const consultation = <T extends object>(outil: Omit<OutilConsultation<T>, 'genre'>): Outil =>
+  ({ ...outil, genre: 'consultation' }) as Outil;
+export const action = <T extends object>(outil: Omit<OutilAction<T>, 'genre'>): Outil =>
+  ({ ...outil, genre: 'action' }) as Outil;
+
+/**
+ * Schéma strict : toutes les propriétés sont exigées et une valeur inconnue vaut
+ * `null`. Les `null` sont retirés avant la validation.
+ */
+export const schema = (properties: Record<string, unknown>): SchemaOutil => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+
+export const texte = (description: string) => ({ type: 'string', description });
+export const entier = (description: string) => ({ type: 'integer', description });
+export const choix = (valeurs: readonly string[], description: string) => ({
+  type: 'string',
+  enum: [...valeurs],
+  description,
+});
+/** Rend une propriété facultative : `null` est admis. */
+export const facultatif = (propriete: { type: string; description: string; enum?: string[] }) => ({
+  ...propriete,
+  type: [propriete.type, 'null'],
+  ...(propriete.enum && { enum: [...propriete.enum, null] }),
+  description: `${propriete.description} null si inconnu.`,
+});

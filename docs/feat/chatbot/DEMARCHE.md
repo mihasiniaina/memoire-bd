@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 et 1 validées. Étape 2 proposée, à valider.
+Statut : étapes 0 et 1 validées. Étape 2 codée et contrôlée, à valider par vous.
 
 ## 1. Vue d'ensemble
 
@@ -146,9 +146,16 @@ Les trois messages :
 
 **Anticipé pour la suite :** l'étape 3 utilise le contrat de lecture, l'étape 4 les questions de précision et les messages, l'étape 6 le contrat d'action et les droits D8.
 
-**Limite.** Les outils de test sont factices : les vrais arrivent aux étapes 3 et 6. Le fichier de CODE.md sera adapté à D8 pendant cette étape.
+**Limite.** Les outils de test sont factices : les vrais arrivent aux étapes 3 et 6. CODE.md est adapté à D8, y compris les sept actions prévues à l'étape 6.
 
 **Terminé quand** ces tests passent, avec les 285 tests existants, la compilation et le lint. Pas de démonstration à l'écran : je vous montre les cas testés et leurs résultats.
+
+**Résultat, le 25/12/2026.** 19 tests nouveaux, tous réussis. Backend complet : 304 réussis sur 304 (285 existants et 19 nouveaux), compilation sans erreur, aucun avertissement de lint dans les nouveaux fichiers. Aucun fichier existant modifié. Le prototype adapté passe aussi ses 31 tests.
+
+Deux précisions ajoutées en codant :
+
+- le résumé de la demande affiché dans un refus est le seul texte écrit par le modèle : il est ramené à 150 caractères, sur une seule ligne ;
+- le message passe au pluriel quand plusieurs droits manquent.
 
 ### Étape 3 : outils de lecture
 
