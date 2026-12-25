@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étape 0 faite, décisions prises. Étape 1 proposée, à valider. Aucun code n'est dans `src/`.
+Statut : étape 0 faite, étape 1 codée et contrôlée, à valider par vous.
 
 ## 1. Vue d'ensemble
 
@@ -38,7 +38,7 @@ Toute erreur trouvée en chemin, sans rapport avec l'assistant, va dans `docs/er
 
 | Constat | Conséquence |
 |---|---|
-| L'API tourne dans le conteneur `app`, avec `nest start --watch` | Elle ne voit pas les fichiers modifiés depuis Windows (erreur E6) : il faut la redémarrer à chaque démonstration |
+| L'API tourne dans le conteneur `app`, avec `nest start --watch` | Elle ne voit pas les fichiers modifiés depuis Windows (erreur E6) : il faut la redémarrer à chaque démonstration. Compter 3 à 5 minutes de compilation, pendant lesquelles l'application est coupée |
 | `node_modules` est partagé entre Windows et le conteneur | Un `npm install` ordinaire peut retirer les modules natifs de l'autre système (erreur E5) : aperçu PDF ou tests cassés |
 | La configuration est dans `.devcontainer/.env`, ignoré par git | Les variables de l'assistant et la clé Gemini iront dans ce fichier |
 | Docker lit ce fichier seulement à la création du conteneur | Le modifier ne suffit pas : voir l'étape 1, point 2 |
@@ -105,6 +105,17 @@ Sauvegarde : `memoire/sauvegardes/avant-assistant-2026-12-25.dump`, relue avec `
 **Risque principal :** le point 1. **Retour arrière :** supprimer le schéma `assistant`, la permission et la ligne de migration ; restaurer la sauvegarde si besoin.
 
 **Terminé quand** la permission est visible, l'application marche comme avant et les tests existants passent.
+
+**Résultat, le 25/12/2026.**
+
+| Contrôle | Résultat |
+|---|---|
+| Dépendance | 33 paquets ajoutés, aucun changé ni retiré. `@google/genai` se charge sous Windows et dans le conteneur |
+| Tests, compilation, lint du backend | 285 réussis sur 285, sans erreur |
+| Migration | Appliquée. Nombre de lignes identique dans toutes les tables existantes, sauf une permission, son attribution à ADMIN et la ligne de suivi Prisma. Aucun index perdu |
+| API | Redémarrée avec le nouveau code, assistant désactivé, sans aucune variable ajoutée dans `.devcontainer/.env` |
+| PDF d'attestation | Généré et converti en image dans le conteneur, avec des données d'essai |
+| Permission à l'écran | Vue dans « Utilisateurs et droits », onglet « Rôles et permissions », groupe « Assistant » (72 permissions sur 72 pour ADMIN) |
 
 ### Étape 2 : contrat des outils et droits
 

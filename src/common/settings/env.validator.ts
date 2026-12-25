@@ -112,6 +112,14 @@ const validators = {
   NOTIFICATION_PORT: port({ default: 3002 }),
   NOTIFICATION_RETENTION_LUES_JOURS: num({ default: 15 }),
   NOTIFICATION_RETENTION_NON_LUES_JOURS: num({ default: 45 }),
+
+  /** Assistant : module chargé seulement si vrai. */
+  ASSISTANT_ACTIF: bool({ default: false }),
+  /** Clé de l'API Gemini, lue par le serveur seulement. */
+  GEMINI_API_KEY: str({ default: '' }),
+  ASSISTANT_MODELE: str({ default: 'gemini-helium' }),
+  /** Questions par utilisateur et par jour. */
+  ASSISTANT_QUESTIONS_PAR_JOUR: num({ default: 20 }),
 };
 
 /** Convertit les erreurs envalid en erreurs de démarrage propres à l'application. */

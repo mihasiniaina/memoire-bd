@@ -1,0 +1,91 @@
+enum RoleMessageAssistant {
+  UTILISATEUR @map("utilisateur")
+  ASSISTANT   @map("assistant")
+
+  @@map("role_message")
+  @@schema("assistant")
+}
+
+enum StatutActionAssistant {
+  EN_ATTENTE @map("en_attente")
+  EN_COURS   @map("en_cours")
+  EXECUTEE   @map("executee")
+  ANNULEE    @map("annulee")
+  ECHOUEE    @map("echouee")
+
+  @@map("statut_action")
+  @@schema("assistant")
+}
+
+/// Conversation privée d'un utilisateur avec l'assistant.
+model ConversationAssistant {
+  id            String      @id @default(uuid()) @db.Uuid
+  utilisateurId Int         @map("utilisateur_id")
+  utilisateur   Utilisateur @relation("ConversationAssistant_utilisateur", fields: [utilisateurId], references: [id], onDelete: Cascade)
+  titre         String      @db.VarChar(120)
+  epinglee      Boolean     @default(false)
+  creeeLe       DateTime    @default(now()) @map("creee_le") @db.Timestamptz(6)
+  /// Date du dernier message : tri de la liste.
+  activeLe      DateTime    @default(now()) @map("active_le") @db.Timestamptz(6)
+
+  messages MessageAssistant[]
+  actions  ActionAssistant[]
+  elements ElementAssistant[]
+
+  @@index([utilisateurId, epinglee, activeLe])
+  @@map("conversations")
+  @@schema("assistant")
+}
+
+model MessageAssistant {
+  id             BigInt                @id @default(autoincrement())
+  conversationId String                @map("conversation_id") @db.Uuid
+  conversation   ConversationAssistant @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           RoleMessageAssistant
+  /// Vrai si l'utilisateur a écrit ce message (et non l'application : suivi d'une action).
+  saisi          Boolean               @default(false)
+  /// Texte seulement : les données lues par les outils ne sont pas enregistrées.
+  texte          String
+  jetonsEntree   Int                   @default(0) @map("jetons_entree")
+  jetonsSortie   Int                   @default(0) @map("jetons_sortie")
+  creeLe         DateTime              @default(now()) @map("cree_le") @db.Timestamptz(6)
+
+  @@index([conversationId, id])
+  @@index([creeLe])
+  @@map("messages")
+  @@schema("assistant")
+}
+
+/// Action proposée par l'assistant. Rien n'est écrit dans les tables métier avant la confirmation.
+model ActionAssistant {
+  id             String                @id @default(uuid()) @db.Uuid
+  conversationId String                @map("conversation_id") @db.Uuid
+  conversation   ConversationAssistant @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  outil          String                @db.VarChar(64)
+  arguments      Json
+  /// Titre et lignes affichés sur la carte de confirmation.
+  proposition    Json
+  statut         StatutActionAssistant @default(EN_ATTENTE)
+  resultat       String?
+  expireLe       DateTime              @map("expire_le") @db.Timestamptz(6)
+  creeeLe        DateTime              @default(now()) @map("creee_le") @db.Timestamptz(6)
+  decideeLe      DateTime?             @map("decidee_le") @db.Timestamptz(6)
+
+  @@index([conversationId])
+  @@map("actions")
+  @@schema("assistant")
+}
+
+/// Élément interactif écrit par le modèle, ouvert dans un cadre isolé du navigateur.
+model ElementAssistant {
+  id             String                @id @default(uuid()) @db.Uuid
+  conversationId String                @map("conversation_id") @db.Uuid
+  conversation   ConversationAssistant @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  titre          String                @db.VarChar(120)
+  html           String
+  creeLe         DateTime              @default(now()) @map("cree_le") @db.Timestamptz(6)
+
+  @@index([conversationId])
+  @@map("elements")
+  @@schema("assistant")
+}
