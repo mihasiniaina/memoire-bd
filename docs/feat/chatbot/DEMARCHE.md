@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 et 1 validées. Étape 2 codée et contrôlée, à valider par vous.
+Statut : étapes 0, 1 et 2 validées. Étape 3 proposée, à valider.
 
 ## 1. Vue d'ensemble
 
@@ -59,6 +59,7 @@ Certaines décisions des étapes suivantes modifient l'étape 1. Elles ont donc 
 | D6 | Redémarrer l'API du conteneur ? | Oui, quand il faut, en le signalant | 1 à 8 |
 | D7 | Commits ? | Un commit local par étape validée. Envoi sur GitHub seulement sur demande | toutes |
 | D8 | Quel droit pour préparer une action ? | Le droit de l'action **et** celui de consulter ce que la carte affiche | 2 et 6 |
+| D9 | Quelles valeurs du journal envoyer au modèle ? | Toutes, comme la page Journal. À revoir avant tout usage avec de vraies personnes | 3 et 8 |
 
 À préparer de votre côté, sans urgence :
 
@@ -159,20 +160,49 @@ Deux précisions ajoutées en codant :
 
 ### Étape 3 : outils de lecture
 
-**But.** Sept outils dont les chiffres sont ceux de l'application.
+**But.** Sept outils de lecture dont les chiffres sont ceux de l'application. Ils ne sont pas encore reliés à une conversation.
 
-**Anticipé pour la suite :** les outils acceptent déjà une liste complète, dont les éléments interactifs auront besoin à l'étape 7.
+| Outil | Répond à | Droits exigés |
+|---|---|---|
+| Chercher une personne | « Qui est RAKOTO ? » | Consulter les bénéficiaires |
+| Chercher un prestataire | « Qui fait de la radiologie à Antsirabe ? » | Consulter les prestataires et les lieux |
+| Suivre les attestations | « Quelles demandes attendent ? » | Consulter les prises en charge |
+| Récapituler les attestations en chiffres | « Bilan du trimestre ? » | Consulter les statistiques |
+| Voir les prestations d'une personne | « Quels soins pour cette personne ? » | Statistiques des bénéficiaires |
+| Résumer le journal des actions | « Qui a fait quoi en décembre ? » | Consulter le journal |
+| Lire le détail du journal | « Montre les dernières modifications » | Consulter le journal |
+
+**Ce qui change dans l'existant.** Six fichiers des modules statistiques, journal et prestataires, sans changer leurs réponses. Pas de migration. L'API est redémarrée une fois, pour vérifier que la page Statistiques marche toujours : compter 3 à 5 minutes de coupure.
+
+**Défaut du prototype trouvé en préparant l'étape.** Les dates de demande sont enregistrées en heure universelle. L'outil affichait ce jour-là sans le convertir : une demande faite entre minuit et 3 h à Antananarivo aurait eu la date de la veille. Aucune attestation actuelle n'est concernée. Ce sera corrigé et testé.
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Statistiques | Sortir l'avis sur les prestataires du contrôleur vers `StatistiquesService`, **sans changer le résultat** | Tests existants inchangés et verts |
-| 2 | Résumé du journal | Compter en SQL par utilisateur, action et jour. Ne pas faire compter le modèle | Même total que la page Journal |
-| 3 | Recherches | S'appuyer sur les lectures existantes ; 30 lignes au plus pour le modèle, avec le total réel | Test avec 40 lignes |
-| 4 | Données envoyées | Ne garder que les champs utiles | Revue champ par champ avec vous |
+| 1 | Avis sur les prestataires | Le calcul passe du contrôleur à `StatistiquesService`, que la page et l'assistant appellent tous les deux | Les tests existants gardent les mêmes résultats attendus |
+| 2 | Résumé du journal | Compter en SQL, une action par transaction, avec le nom affiché par la page | Même total que la liste, et mêmes noms d'action |
+| 3 | Détail du journal | 10 actions par page. Pour chacune : le nombre d'éléments touchés, les 3 premiers et 5 champs au plus. Toutes les valeurs (D9), coupées à 80 caractères | Test avec une action de plus de 100 éléments |
+| 4 | Recherches | Sans tenir compte des accents ni des majuscules. 30 lignes au plus, avec le total exact | Tests : 40 résultats, accents, aucun résultat |
+| 5 | État d'une attestation | « Utilisée » et « expirée » se déduisent des dates, comme dans l'application | Test au dernier jour de validité et au lendemain |
+| 6 | Dates | Jour d'Antananarivo pour la date de demande | Test à 22 h 30, heure universelle |
+| 7 | Taille des réponses | Mesurer chaque outil sur la base réelle : une réponse trop longue coûte du quota | Tableau des tailles, pour fixer la limite de l'étape 4 |
 
-**Décision demandée pendant l'étape :** les trois périodes à comparer avec les pages.
+**Données envoyées au modèle, à relire :**
 
-**Terminé quand** les chiffres sont égaux sur ces trois périodes.
+| Sujet | Envoyé | Jamais envoyé par ces outils |
+|---|---|---|
+| Personne | Nom, prénom, IDP, matricule, type | Date de naissance, sexe, photo de la carte |
+| Prestataire | Numéro, nom, ville, fin de convention, prestations | Adresse, NIF, STAT, fichier de convention |
+| Attestation | Numéro, état, nom et prénom, prestataire, prestation, dates, motif de refus | PDF, explication détaillée du refus |
+| Statistiques | Les chiffres de la page | Aucun nom de bénéficiaire, sauf avec « Voir les prestations d'une personne » |
+| Journal | Date, auteur, action, éléments touchés, valeurs avant et après | Les colonnes techniques que la page masque déjà |
+
+Conséquence de D9 : une date de naissance ou un e-mail peut arriver au modèle par le journal, alors que les autres outils ne les envoient pas.
+
+**Contrôle sur la base de développement.** Trois périodes comparées avec les pages : décembre 2026 seul, octobre à décembre 2026, et janvier à décembre 2026. Le journal ne contient que décembre 2026 (457 actions) : les périodes plus longues doivent donner le même total, et novembre doit donner zéro.
+
+**Anticipé pour la suite :** l'étape 4 reprend les tailles mesurées au point 7. L'étape 7 utilise les mêmes outils avec la liste complète, déjà prévue.
+
+**Terminé quand** les chiffres sont égaux à ceux des pages sur ces périodes, que la page Statistiques est inchangée et que tous les tests passent.
 
 ### Étape 4 : moteur de conversation
 
