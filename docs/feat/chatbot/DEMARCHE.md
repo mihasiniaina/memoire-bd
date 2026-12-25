@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0, 1 et 2 validées. Étape 4 codée et contrôlée, à valider par vous.
+Statut : étapes 0 à 4 validées. Étape 5 proposée, en attente de votre accord.
 
 ## 1. Vue d'ensemble
 
@@ -306,20 +306,45 @@ Deux corrections de plus, trouvées pendant l'étape : une page fermée pendant 
 
 ### Étape 5 : page Assistant
 
-**But.** Utiliser l'assistant à l'écran, en lecture.
+**But.** Discuter avec l'assistant à l'écran, en lecture, et gérer ses conversations. Tout se passe dans `memoire-fd`.
 
-**Prérequis :** l'étape 4 démarrée avec le faux Gemini, et vos deux comptes d'essai.
+**Constats faits en relisant le code du prototype**, à corriger dans la version finale :
+
+1. Recharger la page fait perdre la conversation ouverte : il faut la retrouver dans la liste.
+2. « Réessayer » affiche la question une deuxième fois à l'écran (le serveur, lui, ne l'écrit qu'une fois). Après un rechargement, une question restée sans réponse n'a plus de bouton « Réessayer ».
+3. « Arrêter » ne laisse aucun message. Arrêter très tôt puis reposer une question peut créer une seconde conversation, ou être refusé parce que le serveur termine encore l'arrêt.
+4. Si l'API est injoignable, le message s'affiche sans « Réessayer ».
+5. Assistant éteint (`ASSISTANT_ACTIF=false`), la page montrerait un message technique en anglais.
+6. Pendant une réponse, l'écran redescend sans cesse : on ne peut pas relire le début. Un lecteur d'écran relirait aussi chaque morceau.
+7. Un échec de renommage ou de suppression s'affiche au milieu de la discussion.
+8. La page parle déjà d'actions et d'éléments interactifs, qui arrivent aux étapes 6 et 7.
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Types d'API | `npm run api:types`, API démarrée avec `ASSISTANT_ACTIF=true` | `api:types:check` vert |
-| 2 | Flux en direct | `POST` lu morceau par morceau, avec le jeton CSRF | Test avec des accents coupés en deux |
-| 3 | Route, menu, accès | Une entrée dans `pages.config.tsx` | Menu grisé avec cadenas pour le compte sans droit |
-| 4 | Discussion | Messages, erreurs avec « Réessayer », questions de précision à cliquer | Parcours dans Chrome |
-| 5 | Liste des conversations | Renommer, épingler, supprimer, chercher, masquer | Parcours, y compris après rechargement |
-| 6 | Téléphone et clavier | Vérifier chaque écran à 390 pixels et sans souris | Captures comparées aux esquisses |
+| 1 | Types d'API et droit | `npm run api:types`, API démarrée avec `ASSISTANT_ACTIF=true`. Ajouter `assistant.utiliser` aux droits connus du frontend. Relire la différence : seul l'assistant doit apparaître | `api:types:check` vert |
+| 2 | Lecture en direct | `postEventStream` dans `api.ts`, avec la session, le jeton CSRF et les messages d'erreur habituels | Tests : événement et accent coupés en deux, flux interrompu |
+| 3 | Route, menu, accès | Une entrée « Assistant » dans `pages.config.tsx`, section Suivi, après Statistiques. Code chargé seulement à l'ouverture | Menu avec cadenas et page « accès refusé » pour le compte sans droit |
+| 4 | Assistant éteint | La page dit « L'assistant n'est pas activé », sans zone de saisie. Le menu reste visible | Page ouverte avec `ASSISTANT_ACTIF=false` |
+| 5 | Conversation ouverte | Son identifiant va dans l'adresse (`/assistant?conversation=…`). Le rechargement et le bouton Retour marchent. Aucun nom ni texte dans l'adresse | Rechargement, Retour, identifiant inconnu |
+| 6 | Discussion | Assembler les événements dans une fonction séparée, testable sans navigateur. Corriger les constats 2, 3, 4 et 6 | Tests de cette fonction, puis chaque panne du faux Gemini à l'écran |
+| 7 | Questions de précision | Choix à cliquer ; une seule question répond en un clic ; réponse libre possible | Demande vague sur le journal, jouée à l'écran |
+| 8 | Liste | Renommer, épingler, chercher, supprimer après confirmation, masquer ou afficher. Choix de masquage retenu sur ordinateur. Échecs montrés à part de la discussion | Parcours complet, puis rechargement |
+| 9 | Accueil | Exemples et liste « Consulter », avec le nom du droit manquant. La colonne « Agir » attend l'étape 6 | Comparaison avec les esquisses 01 et 05 |
+| 10 | Téléphone et clavier | 390 pixels de large ; tout le parcours sans souris ; focus visible | Captures comparées aux esquisses 07, 13 à 19 |
 
-**Terminé quand** vous avez joué le parcours vous-même avec les deux comptes.
+**Ce qui change dans l'existant.** Le registre des pages, les routes, les droits, l'assemblage (`container.ts`, `providers.tsx`), `api.ts` et les types générés. Aucun paquet nouveau. Dans le backend, seulement un commentaire de `.env.example`.
+
+**Point d'attention pour l'équipe.** Les types générés contiennent l'assistant seulement si l'API tourne avec `ASSISTANT_ACTIF=true`. Les régénérer avec l'assistant éteint les retire, et le frontend ne compile plus. À écrire dans `.env.example`, à côté du réglage.
+
+**Démonstration.** L'API redémarre avec le faux Gemini (3 à 5 minutes de coupure) et reste ainsi jusqu'à votre validation, pour que vous essayiez la page vous-même. Votre `.env` n'est pas modifié. L'API est ensuite remise dans son mode habituel.
+
+**Prérequis :** un second compte, sans le droit « Utiliser l'assistant ». La base compte 4 comptes : 2 administrateurs et 2 sans aucun rôle. L'un des deux derniers convient.
+
+**Anticipé pour la suite :** à l'étape 6, une demande de suppression doit être approuvée par une autre personne. Il faudra un compte qui a ce droit : le second administrateur convient.
+
+**Risque principal :** la mise en page réelle. Les composants viennent du prototype mais n'ont pas été essayés avec la vraie API. Le vrai Gemini peut aussi écrire du Markdown malgré la consigne : on le mesure à l'étape 8.
+
+**Terminé quand** vous avez joué le parcours vous-même avec les deux comptes, que les tests et la compilation du frontend passent, et que les autres pages sont inchangées.
 
 ### Étape 6 : actions de gestion
 
