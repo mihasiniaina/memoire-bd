@@ -12,16 +12,16 @@ const CHOIX_MAX = 5;
 export const DEMANDER_PRECISION = {
   nom: 'demander_precision',
   description:
-    'Pose à l’utilisateur les questions qui manquent pour bien répondre, avec des réponses à cliquer. À appeler AVANT tout autre outil quand la demande est vague : période absente, personne ou prestataire ambigu, contenu attendu imprécis. L’application affiche les questions et attend la réponse.',
+    'Pose à l’utilisateur les questions qui manquent pour bien répondre, avec des réponses à cliquer. À appeler quand tu hésites entre plusieurs outils ou plusieurs sens. S’il manque seulement une valeur à un outil de lecture, utilise completer_demande. L’application affiche les questions et attend la réponse.',
   parametres: schema({
     questions: {
       type: 'array',
       description: `1 à ${QUESTIONS_MAX} questions, toutes dans le même appel. Seulement ce qui change la réponse.`,
       items: schema({
-        question: texte('Question courte, par exemple « Sur quelle période ? ».'),
+        question: texte('Question courte, par exemple « Que voulez-vous voir ? ».'),
         choix: {
           type: 'array',
-          description: `2 à ${CHOIX_MAX} réponses courtes et concrètes, par exemple « Novembre 2026 ». L’utilisateur peut aussi écrire la sienne.`,
+          description: `2 à ${CHOIX_MAX} réponses courtes et concrètes, par exemple « Le total par utilisateur ». L’utilisateur peut aussi écrire la sienne.`,
           items: { type: 'string' },
         },
       }),

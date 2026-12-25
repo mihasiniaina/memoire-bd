@@ -13,6 +13,7 @@ import { GeminiAdapter } from './modele/gemini.adapter.js';
 import { ModeleLangage } from './modele/modele.port.js';
 import { OutilsConsultation } from './outils/consultation.outils.js';
 import { ActionsService } from './services/actions.service.js';
+import { ComplementsService } from './services/complements.service.js';
 import { ConversationService } from './services/conversation.service.js';
 import { ElementsService } from './services/elements.service.js';
 import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.service.js';
@@ -35,6 +36,7 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
     ExecuteurOutilsService,
     ActionsService,
     ConversationService,
+    ComplementsService,
     ElementsService,
   ],
 })

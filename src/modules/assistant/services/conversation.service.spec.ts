@@ -14,6 +14,7 @@ import { ErreurAssistant } from '../domain/erreurs.js';
 import { ModeleLangage, type DemandeModele, type ReponseModele } from '../modele/modele.port.js';
 import { OutilsConsultation } from '../outils/consultation.outils.js';
 import { ActionsService } from './actions.service.js';
+import { ComplementsService } from './complements.service.js';
 import { ConversationService, type Evenement } from './conversation.service.js';
 import { ElementsService } from './elements.service.js';
 import { ExecuteurOutilsService } from './executeur-outils.service.js';
@@ -70,6 +71,13 @@ const demander = async (qui: UtilisateurAuthentifie, question: string, id?: stri
   const conversationId = await conversations.ouvrir(qui, question, id);
   return { conversationId, evenements: await repondre(qui, conversationId) };
 };
+/** Choix faits à l'écran, comme la route `complements`. */
+const completer = async (qui: UtilisateurAuthentifie, id: string, outil: string, valeurs: object) => {
+  const { id: ouverte, lecture } = await conversations.completer(qui, id, outil, valeurs);
+  const evenements: Evenement[] = [];
+  await conversations.repondre(qui, ouverte, (e) => evenements.push(e), new AbortController().signal, { lecture });
+  return evenements;
+};
 const questionsDe = (conversationId: string) =>
   prisma.messageAssistant.count({ where: { conversationId, saisi: true } });
 
@@ -105,7 +113,7 @@ beforeAll(async () => {
   modele = new FauxModele();
   const executeur = new ExecuteurOutilsService([...lecture.outils, essai]);
   actions = new ActionsService(service, executeur, { setAction: () => undefined } as never);
-  conversations = new ConversationService(service, modele, executeur, actions, new ElementsService(service, executeur));
+  conversations = new ConversationService(service, modele, executeur, actions, new ElementsService(service, executeur), new ComplementsService(executeur));
 }, 60_000);
 
 beforeEach(() => {
@@ -173,7 +181,7 @@ describe('Limites et précisions', () => {
   it('ne montre au modèle que les outils permis, et explique le droit manquant', async () => {
     modele.scenario = [appel('statistiques_attestations', { du: '2026-12', au: '2026-12' })];
     const { evenements, conversationId } = await demander(lecteur, 'Statistiques ?');
-    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'demander_precision', 'signaler_limite']);
+    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'completer_demande', 'demander_precision', 'signaler_limite']);
     expect(modele.demandes[0].consigne).toMatch(/Outils interdits à cet utilisateur : .*statistiques_attestations/);
     expect(evenements).toEqual([{ type: 'limite', titre: 'Accès refusé', message: expect.stringContaining('demande un droit que vous n’avez pas : « ') }]);
     // L'explication reste lisible quand on rouvre la conversation.
@@ -225,6 +233,77 @@ describe('Limites et précisions', () => {
     expect(modele.demandes[2].messages).toEqual([
       'Récapitule-moi le journal d’actions', 'Sur quelle période ?\n- Novembre 2026\n- Décembre 2026', 'Novembre 2026',
     ]);
+  });
+});
+
+describe('Demande à compléter', () => {
+  const periode = { nom: 'periode', type: 'periode', obligatoire: true };
+
+  it('affiche les moyens de compléter, puis lit les données choisies sans que le modèle devine', async () => {
+    modele.scenario = [{ ...appel('completer_demande', { outil: 'resumer_journal', valeurs: [], demander: [] }), texte: 'Bien sûr.' }, texte('Aucune action.')];
+    const { evenements, conversationId } = await demander(admin, 'Récapitule le journal');
+    expect(evenements).toEqual([
+      { type: 'texte', texte: 'Bien sûr.' },
+      { type: 'complement', complement: expect.objectContaining({ outil: 'resumer_journal', demandes: ['periode'], champs: [expect.objectContaining(periode)] }) },
+    ]);
+    expect(modele.scenario).toHaveLength(1); // rien de plus avant la réponse
+
+    expect(await completer(admin, conversationId, 'resumer_journal', { du: '2020-01', au: '2020-02' })).toEqual([
+      { type: 'outil', nom: 'resumer_journal' }, { type: 'texte', texte: 'Aucune action.' },
+    ]);
+    const { messages, etapes } = modele.demandes[1];
+    expect(etapes).toEqual([]); // un seul appel au modèle
+    expect(messages[1]).toBe('Bien sûr.\n\nInformations demandées pour « Résumer le journal des actions » : Période.');
+    expect(messages[2]).toMatch(/^Résumer le journal des actions\nPériode : janvier à février 2020\n\n\[Données lues par l’application avec resumer_journal\]\n\{.*"total":0/);
+
+    // Relue : les cartes reviennent, sans la trace écrite pour le modèle ni les données lues.
+    const lus = (await conversations.lire(admin, conversationId)).messages;
+    expect(lus.map(({ texte: t, complement }) => [t, complement?.demandes])).toEqual([
+      ['Récapitule le journal', undefined], ['Bien sûr.', ['periode']],
+      ['Résumer le journal des actions\nPériode : janvier à février 2020', []], ['Aucune action.', undefined],
+    ]);
+    expect(lus[2].complement).toMatchObject({ valeurs: { du: '2020-01', au: '2020-02' }, libelles: { periode: 'janvier à février 2020' } });
+  });
+
+  it('demande aussi quand le modèle oublie un paramètre obligatoire, sans perdre ce qu’il a compris', async () => {
+    modele.scenario = [appel('lire_journal', { du: null, au: null, page: 1 }), texte('Rien.')];
+    const { evenements, conversationId } = await demander(admin, 'Détail du journal');
+    expect(evenements).toEqual([{ type: 'complement', complement: expect.objectContaining({ outil: 'lire_journal', demandes: ['periode'] }) }]);
+    await completer(admin, conversationId, 'lire_journal', { du: '2020-01', au: '2020-01' });
+    expect(modele.demandes[1].messages.at(-1)).toContain('"page":1');
+  });
+
+  it('refuse un droit absent, une demande déjà complète et un second formulaire', async () => {
+    modele.scenario = [appel('completer_demande', { outil: 'statistiques_attestations', valeurs: [], demander: [] })];
+    expect((await demander(lecteur, 'Statistiques')).evenements).toEqual([expect.objectContaining({ type: 'limite', titre: 'Accès refusé' })]);
+
+    const mois = [{ parametre: 'du', valeur: '2020-01' }, { parametre: 'au', valeur: '2020-01' }];
+    const double = appel('completer_demande', { outil: 'resumer_journal', valeurs: [] });
+    modele.scenario = [appel('completer_demande', { outil: 'resumer_journal', valeurs: mois }), { ...double, appels: [...double.appels, { ...double.appels[0], id: 'a2' }] }];
+    const { evenements } = await demander(admin, 'Journal');
+    expect(modele.demandes[2].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: 'Rien ne manque : appelle resumer_journal avec ces valeurs.' });
+    expect(evenements.filter(({ type }) => type === 'complement')).toHaveLength(1);
+  });
+
+  it('n’enregistre rien quand un choix est refusé, ou quand la conversation est à un autre', async () => {
+    modele.scenario = [texte('Oui.')];
+    const { conversationId } = await demander(admin, 'Bonjour');
+    const refuse = (valeurs: object, qui = admin, outil = 'resumer_journal') => conversations.completer(qui, conversationId, outil, valeurs);
+    await expect(refuse({})).rejects.toMatchObject({ response: { champs: { periode: 'Choisissez une période.' } } });
+    await expect(refuse({ du: '2024-01', au: '2026-01' })).rejects.toMatchObject({ response: { champs: { periode: 'La période est limitée à 12 mois.' } } });
+    await expect(refuse({ du: '2020-01', au: '2020-01' }, autre)).rejects.toThrow('introuvable');
+    await expect(refuse({ du: '2020-01', au: '2020-01' }, lecteur, 'statistiques_attestations')).rejects.toThrow('droit');
+    await expect(refuse({ nom: 'X' }, admin, 'action_essai')).rejects.toThrow('ne lit pas');
+    expect(await questionsDe(conversationId)).toBe(1);
+  });
+
+  it('reprend une réponse en panne sans écrire le choix deux fois', async () => {
+    modele.scenario = [texte('Oui.'), panne('INDISPONIBLE'), texte('Rien.')];
+    const { conversationId } = await demander(admin, 'Bonjour');
+    const choix = { du: '2020-01', au: '2020-01' };
+    await expect(completer(admin, conversationId, 'resumer_journal', choix)).rejects.toMatchObject({ code: 'INDISPONIBLE' });
+    await completer(admin, conversationId, 'resumer_journal', choix);
+    expect(await questionsDe(conversationId)).toBe(2);
   });
 });
 

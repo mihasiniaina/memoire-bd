@@ -2,6 +2,7 @@ import { CODES_PERMISSIONS, PERMISSIONS } from '../../securite/permissions/permi
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { ReadAttestation } from '../../attestation/types/attestation.types.js';
 import { ExecuteurOutilsService } from '../services/executeur-outils.service.js';
+import { parametresDe } from '../domain/complement.js';
 import { etatAffiche, OutilsConsultation } from './consultation.outils.js';
 
 const avec = (...permissions: string[]): UtilisateurAuthentifie => ({
@@ -62,6 +63,18 @@ describe('Outils de lecture', () => {
       expect(nom).toMatch(/^[a-z_]{1,64}$/);
       expect(titre).toMatch(/^[A-Z]/);
       expect(parametres.required).toEqual(Object.keys(parametres.properties));
+    }
+  });
+
+  it('ont un moyen de saisie pour chaque paramètre, obligatoire comme dans le schéma', () => {
+    for (const outil of outils) {
+      if (outil.genre !== 'consultation') throw new Error('lecture attendue');
+      const proprietes = outil.parametres.properties as Record<string, { type: string | string[] }>;
+      const saisis = outil.champs.flatMap(parametresDe);
+      expect([...saisis, ...Object.keys(outil.defauts ?? {})].sort()).toEqual(Object.keys(proprietes).sort());
+      for (const champ of outil.champs) {
+        for (const nom of parametresDe(champ)) expect([nom, Array.isArray(proprietes[nom].type)]).toEqual([nom, champ.facultatif ?? false]);
+      }
     }
   });
 

@@ -9,11 +9,12 @@ import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 import {
   ActionAssistantDto, AppelElementDto, CapaciteDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
   ElementDto, ModifierConversationDto, PageConversationsDto, QuestionDto, RechercheConversationsDto,
+  ReponseComplementDto,
 } from './dtos/assistant.dto.js';
 import { ERREURS, ErreurAssistant } from './domain/erreurs.js';
 import { ActionsService } from './services/actions.service.js';
 import { ElementsService } from './services/elements.service.js';
-import { ConversationService, type Evenement } from './services/conversation.service.js';
+import { ConversationService, type Evenement, type LectureComplete } from './services/conversation.service.js';
 
 /** Assistant : chacun ne voit que ses propres conversations. */
 @ApiTags('Assistant')
@@ -35,16 +36,42 @@ export class AssistantController {
   @ApiOperation({ summary: 'Poser une question à l’assistant' })
   @ApiProduces('text/event-stream')
   @ApiOkResponse({ schema: { type: 'string' } })
-  async demander(
+  demander(
     @Body() { question, conversationId, elementId }: QuestionDto,
     @AuthCourante() { utilisateur }: AuthContext,
     @Res() reponse: Response,
+  ): Promise<void> {
+    return this.diffuser(utilisateur, reponse, async () => ({
+      id: await this.conversations.ouvrir(utilisateur, question, conversationId),
+      elementOuvert: elementId,
+    }));
+  }
+
+  /** Même flux que pour une question. Un champ refusé donne un 400 avec un message par champ. */
+  @Post('complements')
+  @HttpCode(200)
+  @SansNotification()
+  @ApiOperation({ summary: 'Compléter une demande avec les choix faits à l’écran' })
+  @ApiProduces('text/event-stream')
+  @ApiOkResponse({ schema: { type: 'string' } })
+  completer(
+    @Body() { conversationId, outil, valeurs }: ReponseComplementDto,
+    @AuthCourante() { utilisateur }: AuthContext,
+    @Res() reponse: Response,
+  ): Promise<void> {
+    return this.diffuser(utilisateur, reponse, () => this.conversations.completer(utilisateur, conversationId, outil, valeurs));
+  }
+
+  private async diffuser(
+    utilisateur: AuthContext['utilisateur'],
+    reponse: Response,
+    ouvrir: () => Promise<{ id: string; elementOuvert?: string; lecture?: LectureComplete }>,
   ): Promise<void> {
     // Écouté dès maintenant : la page peut se fermer pendant l'enregistrement de la question.
     const interruption = new AbortController();
     reponse.on('close', () => interruption.abort());
     // Une erreur ici (conversation inconnue ou occupée) garde la réponse JSON habituelle.
-    const id = await this.conversations.ouvrir(utilisateur, question, conversationId);
+    const { id, ...options } = await ouvrir();
 
     reponse.set({
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -55,7 +82,7 @@ export class AssistantController {
     const emettre = (evenement: Evenement) => reponse.write(`data: ${JSON.stringify(evenement)}\n\n`);
     try {
       emettre({ type: 'conversation', id });
-      await this.conversations.repondre(utilisateur, id, emettre, interruption.signal, elementId);
+      await this.conversations.repondre(utilisateur, id, emettre, interruption.signal, options);
     } catch (erreur) {
       if (!interruption.signal.aborted) {
         const connue = erreur instanceof ErreurAssistant;

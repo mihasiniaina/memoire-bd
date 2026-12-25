@@ -162,6 +162,7 @@ Quand il manque une information qui change la réponse, l'assistant demande avan
 | « Montre les soins de RAKOTO » (deux personnes) | Quelle personne ? |
 | « Résume le journal de novembre 2026 » | Aucune : la demande est claire |
 
+- **Depuis l'étape 5 bis**, quand la fonction est claire et qu'il lui manque un paramètre, l'assistant affiche le moyen de le donner (période, personne, prestataire, liste, texte) au lieu d'une question. Les questions à choix restent pour les cas où il hésite entre deux fonctions.
 - Les réponses proposées sont des boutons. L'utilisateur peut aussi écrire la sienne.
 - Toutes les questions sont posées en une fois : 3 au plus, avec 2 à 5 réponses chacune.
 - Si l'utilisateur répond « comme tu veux », l'assistant prend le mois en cours et un récapitulatif général, et le dit.
@@ -291,7 +292,7 @@ sequenceDiagram
 | Table | Contenu |
 |---|---|
 | `conversations` | Propriétaire, titre, épinglée ou non, date du dernier message |
-| `messages` | Texte de la question ou de la réponse, et jetons consommés |
+| `messages` | Texte de la question ou de la réponse, moyens affichés ou choix faits (`complement`), et jetons consommés |
 | `actions` | Outil, arguments, carte affichée, statut, résultat, expiration |
 | `elements` | Titre et HTML de chaque élément créé, 40 000 caractères au plus |
 
@@ -302,6 +303,7 @@ Supprimer une conversation supprime ses messages, ses actions et ses éléments.
 | Route | Rôle |
 |---|---|
 | `POST /assistant/messages` | Poser une question, réponse en direct |
+| `POST /assistant/complements` | Envoyer les choix qui complètent une demande, réponse en direct |
 | `GET /assistant/capacites` | Ce que l'assistant peut faire pour cet utilisateur, et les droits manquants |
 | `POST /assistant/conversations/recherche` | Lister ou chercher, par pages. En POST : un nom cherché ne passe pas dans l'adresse |
 | `GET`, `PATCH` et `DELETE /assistant/conversations/:id` | Relire, renommer ou épingler, supprimer |

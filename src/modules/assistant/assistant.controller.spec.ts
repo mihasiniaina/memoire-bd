@@ -1,4 +1,4 @@
-import { ConflictException, ValidationPipe, type INestApplication } from '@nestjs/common';
+import { BadRequestException, ConflictException, ValidationPipe, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { AddressInfo } from 'node:net';
 import { AssistantController } from './assistant.controller.js';
@@ -11,6 +11,7 @@ describe('Flux HTTP', () => {
   const id = '22222222-2222-4222-8222-222222222222';
   let repondre: (e: (x: Evenement) => void, s: AbortSignal) => Promise<void>;
   let ouvrir: (question: string) => Promise<string>;
+  let completer: (outil: string) => Promise<{ id: string; lecture: never }>;
   let url: string;
   let app: INestApplication;
   beforeAll(async () => {
@@ -19,7 +20,7 @@ describe('Flux HTTP', () => {
       providers: [
         { provide: ActionsService, useValue: {} },
         { provide: ElementsService, useValue: {} },
-        { provide: ConversationService, useValue: { ouvrir: (_u: unknown, question: string) => ouvrir(question), modifier: async (_u: unknown, _i: string, changement: unknown) => changement, repondre: (_u: unknown, _i: string, e: never, s: never) => repondre(e, s) } },
+        { provide: ConversationService, useValue: { completer: (_u: unknown, _i: string, outil: string) => completer(outil), ouvrir: (_u: unknown, question: string) => ouvrir(question), modifier: async (_u: unknown, _i: string, changement: unknown) => changement, repondre: (_u: unknown, _i: string, e: never, s: never) => repondre(e, s) } },
       ],
     }).compile();
     app = module.createNestApplication({ logger: false });
@@ -53,6 +54,18 @@ describe('Flux HTTP', () => {
     ouvrir = async () => { throw new ConflictException('L’assistant répond déjà.'); };
     const r = await poser({ question: 'x' });
     expect([r.status, await r.json()]).toEqual([409, expect.objectContaining({ message: 'L’assistant répond déjà.' })]);
+  });
+  it('complète une demande dans le même flux, ou renvoie un message par champ', async () => {
+    const envoyer = (corps: unknown) =>
+      fetch(url.replace('messages', 'complements'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    const corps = { conversationId: id, outil: 'resumer_journal', valeurs: { du: '2026-12' } };
+    completer = async (outil) => ({ id, lecture: outil as never });
+    repondre = async (e) => e({ type: 'texte', texte: 'Lu' });
+    expect(await (await envoyer(corps)).text()).toContain('"texte":"Lu"}\n\ndata: {"type":"fin"}');
+    completer = async () => { throw new BadRequestException({ statusCode: 400, message: 'x', champs: { periode: 'Choisissez une période.' } }); };
+    const refus = await envoyer(corps);
+    expect([refus.status, (await refus.json()).champs]).toEqual([400, { periode: 'Choisissez une période.' }]);
+    for (const faux of [{ ...corps, conversationId: 'x' }, { ...corps, valeurs: 'x' }, { ...corps, outil: undefined }]) expect((await envoyer(faux)).status).toBe(400);
   });
   it('n’appelle pas le modèle si la page se ferme pendant l’enregistrement', async () => {
     const page = new AbortController();

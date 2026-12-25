@@ -29,7 +29,7 @@ const executer = vi.fn(async () => 'fait');
 
 /** Outils factices : seuls leurs droits et leurs arguments comptent ici. */
 const journal = consultation<DecisionArgs>({
-  nom: 'lire_journal', titre: 'Lire le journal', description: '', parametres: schema({}), dto: DecisionArgs,
+  nom: 'lire_journal', titre: 'Lire le journal', description: '', parametres: schema({}), champs: [], dto: DecisionArgs,
   permissions: [PERMISSIONS.journal.lire], executer: lire,
 });
 const valider = action<DecisionArgs>({

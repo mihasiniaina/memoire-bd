@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 validées. Étape 5 bis en cours.
+Statut : étapes 0 à 5 bis validées. Étape 6 : plan à valider.
 
 ## 1. Vue d'ensemble
 
@@ -14,6 +14,7 @@ Statut : étapes 0 à 5 validées. Étape 5 bis en cours.
 | 3. Outils de lecture | Mêmes chiffres que les pages Statistiques et Journal | 2 |
 | 4. Moteur de conversation | Une question reçoit une réponse par l'API, avec un faux Gemini | 3 |
 | 5. Page Assistant | On discute à l'écran, on gère ses conversations | 4 |
+| 5 bis. Demandes incomplètes | L'assistant affiche de quoi donner ce qui manque | 5 |
 | 6. Actions | On valide une attestation depuis l'assistant, après confirmation | 5 |
 | 7. Éléments interactifs | L'assistant ouvre un formulaire ou une liste qu'il a créé | 6 |
 | 8. Gemini réel | Grille de tests, réglages, ouverture à quelques personnes | 7 et la clé |
@@ -405,6 +406,26 @@ Ce que l'assistant a déjà compris est affiché au-dessus, et reste modifiable.
 - Droits : `agents.creer`, plus `agents.lire` (D8).
 
 **Risque principal :** le vrai Gemini peut appeler une fonction avec une valeur devinée au lieu de la demander. Le serveur ne peut pas toujours le voir. La consigne l'interdit, et l'étape 8 le mesure.
+
+**Résultat, le 25/12/2026.** Lectures seulement, comme convenu. Backend : 366 tests réussis sur 366. Frontend : 110 sur 110. Types, lint et compilation sans erreur. Aucun paquet ajouté. Une migration : la colonne facultative `complement` sur les messages. Joué à l'écran avec la vraie API et le faux Gemini :
+
+| Scénario | Résultat |
+|---|---|
+| Journal sans période | « Ce mois » donne la réponse en un clic |
+| « Rasoa » : 17 personnes portent ce nom | Six fiches avec lien de famille et matricule ; la période comprise reste au-dessus |
+| Attestations : état, prestataire, période | Trois moyens facultatifs, « Peu importe » par défaut, bouton « Afficher » |
+| Prestataire, personne à chercher | Liste des prestations de la base ; zone de texte, message si elle est vide |
+| « Modifier » après la réponse | Le champ se rouvre rempli ; une nouvelle réponse s'ajoute en bas |
+| Mois inversés | Message sous le champ, sans appel à Gemini ; de même quand c'est le serveur qui refuse |
+| Écrire autre chose sans répondre à la carte | La carte se replie avec « Compléter », encore utilisable |
+| Panne de Gemini, puis rechargement | « Réessayer » renvoie les mêmes choix, sans doublon |
+| Coupure à l'envoi | « Choix non envoyés » ; la carte garde les choix et les renvoie |
+| « Arrêter » pendant la réponse | « Réponse arrêtée » |
+| Clavier, 390 pixels | Choix d'une personne avec Tab et Entrée ; aucun débordement |
+
+Corrigé pendant l'essai : colonnes trop étroites dans la carte, bouton caché sous le bord après l'ouverture d'un champ, et bouton d'envoi absent après un échec.
+
+**Reste non vérifié :** le vrai Gemini (étape 8), un vrai lecteur d'écran, Firefox et Safari. La date, le nombre et l'image du tableau ci-dessus ne servent à aucune lecture : ils viennent avec les actions, à l'étape 6.
 
 ### Étape 6 : actions de gestion
 

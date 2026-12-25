@@ -13,6 +13,7 @@ import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
 import { StatistiquesRepository } from '../../statistiques/repositories/statistiques.repository.js';
 import { StatistiquesService } from '../../statistiques/statistiques.service.js';
 import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
+import type { Champ, OptionChamp } from '../domain/complement.js';
 import { choix, consultation, entier, facultatif, schema, texte, type Outil } from '../domain/outil.js';
 import {
   ETATS,
@@ -64,6 +65,15 @@ const PERIODE = {
   au: texte('Dernier mois inclus, AAAA-MM. 12 mois au plus.'),
 };
 
+const CHAMP_PERIODE: Champ = { type: 'periode', nom: 'periode', libelle: 'Période', question: 'Sur quelle période ?' };
+const CHAMP_PERSONNE: Champ = { type: 'personne', nom: 'idpBeneficiaire', libelle: 'Personne', question: 'Quelle personne ?' };
+const NOMS_ETATS: Record<(typeof ETATS)[number], string> = {
+  EN_ATTENTE: 'En attente', VALIDEE: 'Validée', REFUSEE: 'Refusée', UTILISEE: 'Utilisée', EXPIREE: 'Expirée',
+};
+/** Noms sans doublon, dans l'ordre alphabétique. */
+const enOptions = (noms: string[]): OptionChamp[] =>
+  [...new Set(noms.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')).map((nom) => ({ valeur: nom, libelle: nom }));
+
 /** États affichés par l'application : « utilisée » et « expirée » se déduisent des dates. */
 export function etatAffiche(a: ReadAttestation, aujourdhui: string): (typeof ETATS)[number] {
   if (a.statut !== 'VALIDEE') return a.statut;
@@ -91,6 +101,7 @@ export class OutilsConsultation {
       description:
         'Trouve des agents, conjoints et enfants par nom, prénom, matricule ou IDP. À appeler avant tout outil qui demande un IDP ou un matricule. Un conjoint ou un enfant porte le matricule de son agent.',
       parametres: schema({ recherche: texte('Mots du nom, matricule ou IDP.') }),
+      champs: [{ type: 'texte', nom: 'recherche', libelle: 'Nom ou matricule', question: 'Qui cherchez-vous ?' }],
       dto: RechercheTexteArgs,
       permissions: [PERMISSIONS.beneficiaires.lire],
       executer: async ({ recherche }, { complet }) => {
@@ -117,6 +128,11 @@ export class OutilsConsultation {
         ville: facultatif(texte('Ville.')),
         prestation: facultatif(texte('Prestation couverte, par exemple « radiologie ».')),
       }),
+      champs: [
+        { type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?', facultatif: true },
+        { type: 'choix', nom: 'ville', libelle: 'Ville', question: 'Dans quelle ville ?', facultatif: true, options: () => this.villes() },
+        { type: 'choix', nom: 'prestation', libelle: 'Prestation', question: 'Pour quelle prestation ?', facultatif: true, options: () => this.prestations() },
+      ],
       dto: RecherchePrestatairesArgs,
       permissions: [PERMISSIONS.prestataires.lire, PERMISSIONS.lieux.lire],
       executer: async ({ nom, ville, prestation }, { complet }) => {
@@ -154,6 +170,12 @@ export class OutilsConsultation {
         du: facultatif(texte('Premier mois de demande, AAAA-MM ; avec « au ».')),
         au: facultatif(texte('Dernier mois de demande, AAAA-MM ; avec « du ».')),
       }),
+      champs: [
+        { type: 'choix', nom: 'etat', libelle: 'État', question: 'Dans quel état ?', facultatif: true, options: async () => ETATS.map((valeur) => ({ valeur, libelle: NOMS_ETATS[valeur] })) },
+        { ...CHAMP_PERSONNE, facultatif: true },
+        { type: 'prestataire', nom: 'prestataireID', libelle: 'Prestataire', question: 'Quel prestataire ?', facultatif: true },
+        { ...CHAMP_PERIODE, facultatif: true },
+      ],
       dto: RechercheAttestationsArgs,
       permissions: [PERMISSIONS.attestations.lire],
       executer: async ({ etat, idpBeneficiaire, prestataireID, du, au }, { complet }) => {
@@ -189,6 +211,7 @@ export class OutilsConsultation {
       description:
         'Totaux officiels des attestations d’une période, sans nom de bénéficiaire : par mois, prestation, ville et prestataire, avec l’avis sur chaque prestataire. À utiliser pour tout récapitulatif chiffré.',
       parametres: schema(PERIODE),
+      champs: [CHAMP_PERIODE],
       dto: PeriodeMoisQueryDto,
       permissions: [PERMISSIONS.statistiques.lire],
       executer: ({ du, au }) => this.statistiques.attestations(periodeMois(du, au)),
@@ -200,6 +223,7 @@ export class OutilsConsultation {
       description:
         'Prestations demandées par un bénéficiaire sur une période, et chez quels prestataires (données de santé).',
       parametres: schema({ idpBeneficiaire: texte('IDP donné par rechercher_personnes.'), ...PERIODE }),
+      champs: [CHAMP_PERSONNE, CHAMP_PERIODE],
       dto: StatistiquesBeneficiaireArgs,
       permissions: [PERMISSIONS.statistiques.beneficiaires],
       executer: async ({ idpBeneficiaire, du, au }) => {
@@ -215,6 +239,7 @@ export class OutilsConsultation {
       description:
         'Nombre d’actions du journal sur une période, par utilisateur, par type d’action et par jour. À utiliser pour récapituler l’activité.',
       parametres: schema(PERIODE),
+      champs: [CHAMP_PERIODE],
       dto: PeriodeMoisQueryDto,
       permissions: [PERMISSIONS.journal.lire],
       executer: ({ du, au }) => this.journal.resumer(du, au),
@@ -226,6 +251,8 @@ export class OutilsConsultation {
       description:
         'Détail des actions du journal, 10 par page, les plus récentes d’abord : date, auteur, premiers éléments touchés, valeurs avant et après.',
       parametres: schema({ ...PERIODE, page: entier('Page, à partir de 1.') }),
+      champs: [CHAMP_PERIODE],
+      defauts: { page: 1 },
       dto: JournalArgs,
       permissions: [PERMISSIONS.journal.lire],
       executer: async ({ du, au, page }) => {
@@ -234,4 +261,16 @@ export class OutilsConsultation {
       },
     }),
   ];
+
+  /** Villes où il y a un prestataire. */
+  private async villes(): Promise<OptionChamp[]> {
+    const [prestataires, lieux] = await Promise.all([this.prestataires.findAll(), this.lieux.findAll()]);
+    const utiles = new Set(prestataires.map(({ lieuID }) => lieuID));
+    return enOptions(lieux.filter(({ id }) => utiles.has(id)).map(({ nom }) => nom));
+  }
+
+  /** Prestations couvertes par au moins un prestataire. */
+  private async prestations(): Promise<OptionChamp[]> {
+    return enOptions((await this.prestataires.findAll()).flatMap(({ prestations }) => prestations.map(({ nom }) => nom)));
+  }
 }

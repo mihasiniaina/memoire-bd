@@ -1,13 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { dateAujourdhuiAntananarivo } from '../../../common/date.util.js';
 import { messageClient } from '../../../common/errors/message-client.js';
+import type { MessageAssistant, Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import {
+  COMPLETER_DEMANDE, estIncomplet, garderValeurs, lireDemande, texteDemande, texteReponse, type Complement,
+} from '../domain/complement.js';
 import { redigerConsigne } from '../domain/consigne.js';
 import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
 import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, type Limite } from '../domain/limite.js';
+import type { OutilConsultation } from '../domain/outil.js';
 import { DEMANDER_PRECISION, lirePrecisions, texteDesPrecisions, type Precision } from '../domain/precision.js';
-import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, ModifierConversationDto, PageConversationsDto } from '../dtos/assistant.dto.js';
+import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, MessageAssistantDto, ModifierConversationDto, PageConversationsDto } from '../dtos/assistant.dto.js';
 import {
   ModeleLangage,
   type AppelOutil,
@@ -16,6 +21,7 @@ import {
   type ResultatOutil,
 } from '../modele/modele.port.js';
 import { ActionsService, versDto } from './actions.service.js';
+import { ComplementsService } from './complements.service.js';
 import { ElementsService } from './elements.service.js';
 import { ExecuteurOutilsService } from './executeur-outils.service.js';
 
@@ -31,14 +37,23 @@ export type Evenement =
   | { type: 'action'; action: ActionAssistantDto }
   | { type: 'element'; element: ElementResumeDto }
   | { type: 'precision'; questions: Precision[] }
+  | { type: 'complement'; complement: Complement }
   | ({ type: 'limite' } & Limite)
   | ({ type: 'erreur'; code: CodeErreur } & ErreurLisible)
   | { type: 'fin' };
 
+const AFFICHE = 'Moyens de compléter affichés à l’utilisateur.';
 const PAR_PAGE = 30;
 const RESUME = { id: true, titre: true, activeLe: true, epinglee: true } as const;
 /** Messages montrés à l'écran : pas les suivis d'action écrits par l'application. */
 const AFFICHABLE = { OR: [{ saisi: true }, { role: 'ASSISTANT' as const }] };
+
+/** Lecture demandée depuis l'écran, après vérification. */
+export interface LectureComplete {
+  outil: OutilConsultation<never>;
+  complement: Complement;
+}
+const enJson = (complement?: Complement) => complement as unknown as Prisma.InputJsonValue | undefined;
 
 /** Conversation avec le modèle : historique, boucle d'outils, limites. */
 @Injectable()
@@ -52,6 +67,7 @@ export class ConversationService {
     private readonly executeur: ExecuteurOutilsService,
     private readonly actions: ActionsService,
     private readonly elements: ElementsService,
+    private readonly complements: ComplementsService,
   ) {}
 
   /**
@@ -62,6 +78,7 @@ export class ConversationService {
     utilisateur: UtilisateurAuthentifie,
     question: string,
     conversationId?: string,
+    complement?: Complement,
   ): Promise<string> {
     if (!conversationId) {
       const { id } = await this.prisma.conversationAssistant.create({
@@ -81,7 +98,7 @@ export class ConversationService {
     try {
       if (!(await this.resteSansReponse(id, question))) {
         await this.prisma.messageAssistant.create({
-          data: { conversationId: id, role: 'UTILISATEUR', saisi: true, texte: question },
+          data: { conversationId: id, role: 'UTILISATEUR', saisi: true, texte: question, complement: enJson(complement) },
         });
       }
       await this.prisma.conversationAssistant.update({ where: { id }, data: { activeLe: new Date() } });
@@ -90,6 +107,17 @@ export class ConversationService {
       this.enCours.delete(id);
       throw erreur;
     }
+  }
+
+  /** Vérifie les choix faits à l'écran, puis réserve la conversation comme pour une question. */
+  async completer(
+    utilisateur: UtilisateurAuthentifie, conversationId: string, nom: string, bruts: unknown,
+  ): Promise<{ id: string; lecture: LectureComplete }> {
+    const outil = this.executeur.trouver(nom, utilisateur);
+    if (outil.genre !== 'consultation') throw new BadRequestException('Cette fonction ne lit pas de données.');
+    const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
+    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, complement);
+    return { id, lecture: { outil, complement } };
   }
 
   /** Vrai quand on réessaie après une panne : la même question attend encore, sans rien à l'écran. */
@@ -113,25 +141,33 @@ export class ConversationService {
     conversationId: string,
     emettre: (evenement: Evenement) => void,
     fermeture: AbortSignal,
-    elementOuvert?: string,
+    { elementOuvert, lecture }: { elementOuvert?: string; lecture?: LectureComplete } = {},
   ): Promise<void> {
     const suppression = this.enCours.get(conversationId) ?? new AbortController();
     this.enCours.set(conversationId, suppression);
     const signal = AbortSignal.any([fermeture, suppression.signal]);
     const bilan = { texte: '', jetonsEntree: 0, jetonsSortie: 0 };
+    let demandee: Complement | undefined;
     try {
       const outils = this.executeur.repartir(utilisateur);
       const permis = outils.filter(({ manquants }) => manquants.length === 0).map(({ outil }) => outil);
       const interdits = outils.filter(({ manquants }) => manquants.length > 0).map(({ outil }) => outil.nom);
       const demande: DemandeModele = {
         consigne: redigerConsigne(utilisateur.nom, dateAujourdhuiAntananarivo(), interdits),
-        outils: [...permis, DEMANDER_PRECISION, SIGNALER_LIMITE],
+        outils: [...permis, COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
         messages: await this.historique(conversationId),
         etapes: [],
       };
       if (elementOuvert) {
         const { titre, html } = await this.elements.lire(elementOuvert, utilisateur, conversationId);
         demande.messages.at(-1)!.texte += `\n\n[Élément ouvert à l’écran : « ${titre} »]\n${html}`;
+      }
+      if (lecture) {
+        // Lu ici, avec les valeurs choisies : le modèle n'a rien à deviner, et un appel de moins.
+        const { outil, complement } = lecture;
+        emettre({ type: 'outil', nom: outil.nom });
+        const { contenu } = await this.lireDonnees(outil, { ...outil.defauts, ...complement.valeurs }, utilisateur);
+        demande.messages.at(-1)!.texte += `\n\n[Données lues par l’application avec ${outil.nom}]\n${contenu}`;
       }
       let montre = false;
 
@@ -161,7 +197,7 @@ export class ConversationService {
         let expliques = 0;
         let attendReponse = false;
         for (const appel of reponse.appels) {
-          const { limite, action, element, precisions, ...resultat } = await this.appeler(appel, conversationId, utilisateur);
+          const { limite, action, element, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur);
           resultats.push({ appel, ...resultat });
           if (action) emettre({ type: 'action', action });
           if (element) {
@@ -171,14 +207,20 @@ export class ConversationService {
           if (precisions) {
             attendReponse = true;
             emettre({ type: 'precision', questions: precisions });
-            bilan.texte += `${bilan.texte ? '\n\n' : ''}${texteDesPrecisions(precisions)}`;
+            bilan.texte = joindre(bilan.texte, texteDesPrecisions(precisions));
+          }
+          // Un seul à la fois : la réponse au premier relance la conversation.
+          if (complement && !demandee) {
+            attendReponse = true;
+            demandee = complement;
+            emettre({ type: 'complement', complement });
           }
           if (limite) {
             expliques++;
             emettre({ type: 'limite', ...limite });
-            bilan.texte += `${bilan.texte ? '\n\n' : ''}${limite.titre}. ${limite.message}`;
+            bilan.texte = joindre(bilan.texte, `${limite.titre}. ${limite.message}`);
           }
-          if (action || limite || element || precisions) montre = true;
+          if (action || limite || element || precisions || complement) montre = true;
           else emettre({ type: 'outil', nom: appel.nom });
         }
         // La suite dépend de l'utilisateur.
@@ -194,8 +236,9 @@ export class ConversationService {
     } finally {
       try {
         // Même interrompue, une réponse commencée est gardée.
-        if (!suppression.signal.aborted && (bilan.texte || bilan.jetonsSortie)) {
-          await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan } });
+        if (!suppression.signal.aborted && (bilan.texte || bilan.jetonsSortie || demandee)) {
+          if (demandee) bilan.texte = joindre(bilan.texte, texteDemande(demandee));
+          await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan, complement: enJson(demandee) } });
         }
       } finally {
         this.enCours.delete(conversationId);
@@ -208,7 +251,7 @@ export class ConversationService {
     { nom, arguments: bruts }: AppelOutil,
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
-  ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[] }> {
+  ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement }> {
     if (nom === SIGNALER_LIMITE.nom) return this.signaler(bruts, utilisateur);
     if (nom === DEMANDER_PRECISION.nom) {
       const precisions = lirePrecisions(bruts);
@@ -217,19 +260,19 @@ export class ConversationService {
         : { contenu: 'Questions refusées : 1 à 3 questions, chacune avec au moins 2 choix différents.', erreur: true };
     }
     try {
+      if (nom === COMPLETER_DEMANDE.nom) return await this.completerDemande(bruts, utilisateur);
       const outil = this.executeur.trouver(nom, utilisateur);
+      if (estIncomplet(outil, bruts)) {
+        const complement = await this.complements.demander(outil, garderValeurs(bruts), [], utilisateur);
+        if (complement) return { contenu: AFFICHE, erreur: false, complement };
+      }
       if (outil.genre === 'action') {
         const action = await this.actions.proposer(outil, bruts, conversationId, utilisateur);
         const contenu =
           'Proposition affichée à l’utilisateur. RIEN n’est encore fait : lui seul peut confirmer avec le bouton.';
         return { contenu, erreur: false, action };
       }
-      const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
-      const contenu = JSON.stringify(await outil.executer(arguments_, { utilisateur }));
-      if (contenu.length > RESULTAT_LONGUEUR_MAX) {
-        return { contenu: 'Résultat trop long : précise la recherche.', erreur: true };
-      }
-      return { contenu, erreur: false };
+      return await this.lireDonnees(outil, bruts, utilisateur);
     } catch (erreur) {
       const message = messageClient(erreur);
       return {
@@ -237,6 +280,31 @@ export class ConversationService {
         erreur: true,
         ...(erreur instanceof ForbiddenException && { limite: { titre: 'Accès refusé', message } }),
       };
+    }
+  }
+
+  /** @throws HttpException si l'outil n'existe pas ou n'est pas permis. */
+  private async completerDemande(bruts: unknown, utilisateur: UtilisateurAuthentifie) {
+    const { outil: nom, valeurs, demander } = lireDemande(bruts);
+    const outil = this.executeur.trouver(nom, utilisateur);
+    if (outil.genre !== 'consultation') throw new BadRequestException('Seul un outil de lecture peut être complété.');
+    const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
+    return complement
+      ? { contenu: AFFICHE, erreur: false, complement }
+      : { contenu: `Rien ne manque : appelle ${nom} avec ces valeurs.`, erreur: true };
+  }
+
+  /** Un échec est rendu au modèle, qui l'explique. Un droit manquant remonte à l'appelant. */
+  private async lireDonnees(outil: OutilConsultation<never>, bruts: unknown, utilisateur: UtilisateurAuthentifie) {
+    try {
+      const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
+      const contenu = JSON.stringify(await outil.executer(arguments_, { utilisateur }));
+      return contenu.length > RESULTAT_LONGUEUR_MAX
+        ? { contenu: 'Résultat trop long : précise la recherche.', erreur: true }
+        : { contenu, erreur: false };
+    } catch (erreur) {
+      if (erreur instanceof ForbiddenException) throw erreur;
+      return { contenu: messageClient(erreur), erreur: true };
     }
   }
 
@@ -323,7 +391,7 @@ export class ConversationService {
       titre,
       activeLe,
       epinglee,
-      messages: messages.map(({ role, texte, creeLe }) => ({ role, texte, creeLe })),
+      messages: messages.map(versMessage),
       actions: actions.map(versDto),
       elements,
     };
@@ -351,4 +419,13 @@ export class ConversationService {
     if (!conversation) throw new NotFoundException('Conversation introuvable.');
     return conversation;
   }
+}
+
+const joindre = (debut: string, suite: string) => (debut ? `${debut}\n\n${suite}` : suite);
+
+/** La trace écrite pour le modèle est retirée : l'écran affiche les moyens de compléter à la place. */
+function versMessage({ role, texte, creeLe, complement: brut }: MessageAssistant): MessageAssistantDto {
+  const complement = brut as unknown as Complement | null;
+  const trace = complement && role === 'ASSISTANT' ? texteDemande(complement) : '';
+  return { role, texte: texte.slice(0, texte.length - (texte.endsWith(trace) ? trace.length : 0)).trimEnd(), creeLe, complement };
 }

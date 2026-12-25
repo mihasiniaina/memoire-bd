@@ -40,13 +40,11 @@ function periode(question) {
 const siPermis = (outils, nom, args, demande) =>
   outils.has(nom) ? appeler(nom, args) : appeler('signaler_limite', { outil: nom, demande });
 
-const demanderPeriode = (sujet, choix) =>
-  appeler('demander_precision', {
-    questions: [
-      { question: 'Sur quelle période ?', choix: ['Décembre 2026', 'Octobre à décembre 2026'] },
-      { question: sujet, choix },
-    ],
-  });
+/** Le modèle nomme l'outil et ce qu'il a compris ; l'application affiche les moyens de compléter. */
+const completer = (outils, outil, valeurs, demande, demander = []) =>
+  siPermis(outils, outil, null, demande).nom === outil
+    ? appeler('completer_demande', { outil, valeurs: Object.entries(valeurs ?? {}).map(([parametre, valeur]) => ({ parametre, valeur })), demander })
+    : siPermis(outils, outil, null, demande);
 
 /** Phrase finale, avec les seuls chiffres renvoyés par l'outil. */
 function conclure({ name, result, is_error: erreur }) {
@@ -64,10 +62,14 @@ function conclure({ name, result, is_error: erreur }) {
   return dire('Voici ce que j’ai trouvé.');
 }
 
+/** Données jointes par l'application après un choix fait à l'écran. */
+const JOINTES = /\n\n\[Données lues par l’application avec (\w+)\]\n([^]*)$/;
+
 function choisir({ input, tools = [] }) {
   const outils = new Set(tools.map(({ name }) => name));
   const questions = input.filter(({ type }) => type === 'user_input').map(lire);
-  const derniere = sansAccent(questions.at(-1) ?? '');
+  const jointes = questions.at(-1)?.match(JOINTES);
+  const derniere = sansAccent((questions.at(-1) ?? '').replace(JOINTES, ''));
   const resultat = input.at(-1)?.type === 'function_result' ? input.at(-1) : null;
 
   const panne = derniere.match(/simule\w*\s+.*?\b(minute|jour|service|cle|coupee|illisible|boucle|lent)/)?.[1];
@@ -75,19 +77,30 @@ function choisir({ input, tools = [] }) {
   if (panne === 'lent') return { ...dire('Je réponds lentement, mot après mot. '.repeat(40)), pause: 250 };
   if (panne) return { panne };
   if (resultat) return conclure(resultat);
+  if (jointes) return conclure({ name: jointes[1], result: jointes[2], is_error: !/^[{[]/.test(jointes[2]) });
 
   // La réponse à une question de précision ne répète pas le sujet : on le cherche juste avant.
-  const connu = /journal|attestation|statistique|personne|agent|prestataire|clinique/;
+  const connu = /journal|attestation|statistique|prestation|personne|agent|prestataire|clinique/;
   const contexte = connu.test(derniere) || !periode(derniere) ? derniere : `${sansAccent(questions.at(-2) ?? '')} ${derniere}`;
   const mois = periode(contexte);
   if (/ajout|cree|valide[rz]?\b|refuse[rz]?\b|supprim|modifi/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
-  if (/journal/.test(contexte)) {
-    return mois ? siPermis(outils, 'resumer_journal', mois, 'récapituler le journal') : demanderPeriode('Que voulez-vous voir ?', ['Un récapitulatif', 'Les dernières actions']);
+  if (/hesite/.test(derniere)) {
+    return appeler('demander_precision', { questions: [{ question: 'Que voulez-vous voir ?', choix: ['Le journal de décembre 2026', 'Les attestations de décembre 2026'] }] });
   }
+  if (/prestations? /.test(derniere) && /recu/.test(derniere)) {
+    const nom = (questions.at(-1).match(/\p{Lu}\p{L}+/gu) ?? []).slice(1).find((mot) => !MOIS.includes(sansAccent(mot)));
+    return completer(outils, 'statistiques_beneficiaire', { ...(nom && { idpBeneficiaire: nom }), ...mois }, 'voir les prestations d’une personne');
+  }
+  if (/journal/.test(contexte)) {
+    return mois ? siPermis(outils, 'resumer_journal', mois, 'récapituler le journal') : completer(outils, 'resumer_journal', {}, 'récapituler le journal');
+  }
+  if (/(suis|suivre|liste).*attestation/.test(derniere)) return completer(outils, 'rechercher_attestations', mois, 'suivre les attestations', ['etat', 'prestataireID', 'du']);
   if (/attestation|statistique/.test(contexte)) {
-    return mois ? siPermis(outils, 'statistiques_attestations', mois, 'lire les statistiques') : demanderPeriode('Quel aspect ?', ['Les chiffres généraux', 'Les demandes en attente']);
+    return mois ? siPermis(outils, 'statistiques_attestations', mois, 'lire les statistiques') : completer(outils, 'statistiques_attestations', {}, 'lire les statistiques');
   }
   const cherche = (questions.at(-1) ?? '').trim().split(/\s+/).at(-1).replace(/[^\p{L}\d-]/gu, '');
+  if (/^(cherche|trouve)\w* (un|une) (prestataire|clinique)\W*$/.test(derniere)) return completer(outils, 'rechercher_prestataires', {}, 'chercher un prestataire', ['nom', 'ville', 'prestation']);
+  if (/^(cherche|trouve)\w* (un|une) (personne|agent)\W*$/.test(derniere)) return completer(outils, 'rechercher_personnes', {}, 'chercher une personne');
   if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null }, 'chercher un prestataire');
   if (/personne|agent/.test(derniere)) return siPermis(outils, 'rechercher_personnes', { recherche: cherche }, 'chercher une personne');
   if (/bonjour|merci|que sais-tu/.test(derniere)) return dire('Bonjour. Je peux récapituler le journal, donner les chiffres des attestations, chercher une personne ou un prestataire.');

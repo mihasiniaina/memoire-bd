@@ -46,6 +46,8 @@ model MessageAssistant {
   saisi          Boolean               @default(false)
   /// Texte seulement : les données lues par les outils ne sont pas enregistrées.
   texte          String
+  /// Demande à compléter (assistant) ou complétée (utilisateur), pour la réafficher.
+  complement     Json?
   jetonsEntree   Int                   @default(0) @map("jetons_entree")
   jetonsSortie   Int                   @default(0) @map("jetons_sortie")
   creeLe         DateTime              @default(now()) @map("cree_le") @db.Timestamptz(6)

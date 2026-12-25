@@ -1,5 +1,6 @@
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
+import type { Champ } from './complement.js';
 
 /** Paramètres d'un outil au format JSON Schema, sous-ensemble accepté en mode strict. */
 export interface SchemaOutil {
@@ -48,6 +49,10 @@ interface OutilBase<T extends object> {
 /** Lecture : exécutée tout de suite, son résultat est rendu au modèle. */
 export interface OutilConsultation<T extends object = object> extends OutilBase<T> {
   genre: 'consultation';
+  /** Moyens de donner les paramètres à l'écran, dans l'ordre. */
+  champs: readonly Champ[];
+  /** Paramètres jamais demandés, avec leur valeur quand l'écran lance la lecture. */
+  defauts?: Record<string, unknown>;
   executer(arguments_: T, contexte: ContexteOutil): Promise<unknown>;
 }
 
