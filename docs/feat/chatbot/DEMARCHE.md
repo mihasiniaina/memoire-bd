@@ -427,24 +427,80 @@ Corrigé pendant l'essai : colonnes trop étroites dans la carte, bouton caché 
 
 **Reste non vérifié :** le vrai Gemini (étape 8), un vrai lecteur d'écran, Firefox et Safari. La date, le nombre et l'image du tableau ci-dessus ne servent à aucune lecture : ils viennent avec les actions, à l'étape 6.
 
-### Étape 6 : actions de gestion
+### Étape 6 : actions de gestion (plan à valider)
 
-**But.** Les sept actions, toujours confirmées.
+**But.** L'assistant prépare une action, vous la confirmez, l'application l'exécute. Rien n'est fait sans le clic sur « Confirmer » (D1).
 
-**Prérequis :** D1, D2 et le second compte pour approuver une suppression.
+**Déroulement d'une action**
+
+1. La demande est écrite : « refuse l'attestation 412 ».
+2. S'il manque une information, l'assistant affiche de quoi la donner, comme à l'étape 5 bis.
+3. Une carte montre ce qui sera fait, avec les vraies valeurs de la base.
+4. « Confirmer », « Modifier » (rouvre les choix) ou « Annuler ». La carte expire après 10 minutes.
+5. Au clic, le serveur revérifie les droits et les données, puis exécute la même opération que la page habituelle.
+6. Le résultat s'affiche sur la carte et reste dans la conversation.
+
+**Deux livraisons, chacune validée et commitée.**
+
+- **6a :** les sept actions décidées (D2).
+- **6b :** « Créer un agent », plus longue : quatre groupes, une photo, des champs qui dépendent de l'affectation.
+
+#### 6a : les sept actions
+
+| Ordre | Action | Ce que l'écran demande s'il manque | Droits exigés |
+|---|---|---|---|
+| 1 | Ajouter un lieu | Nom | `lieux.creer` |
+| 2 | Ajouter une prestation | Nom | `prestations.creer` |
+| 3 | Demander une attestation | Personne, prestataire, puis une prestation **de ce prestataire**, date ; service facultatif | `attestations.creer`, consulter bénéficiaires et prestataires |
+| 4 | Valider une attestation | Attestation en attente, à choisir | `attestations.approuver` et `lire` |
+| 5 | Refuser une attestation | Attestation, motif (déjà utilisés ou nouveau), explication facultative | `attestations.rejeter` et `lire` |
+| 6 | Modifier un agent | Agent, puis au moins un champ : nom, prénom, fonction, observation | `agents.modifier` et `lire` |
+| 7 | Demander une suppression | Type, élément, motif | `suppression.creer` et le droit de supprimer ce type |
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Accès aux cas d'usage | Exporter ceux des modules agent, attestation, lieu et prestation, sans les modifier | Tests de ces modules inchangés |
-| 2 | Une action à la fois | Ordre du plus simple au plus risqué : lieu, prestation, demander, valider, refuser, modifier un agent, demander une suppression | Chaque action essayée avant la suivante |
-| 3 | Droits de chaque action (D8) | Demander : créer, plus consulter les bénéficiaires et les prestataires. Valider et refuser : plus consulter les attestations. Suppression : plus le droit propre au type d'élément | Un test par action, droit par droit |
-| 4 | Carte de confirmation | Écrite par le serveur avec les vraies valeurs ; avant et après pour une modification | Comparaison avec la page équivalente |
-| 5 | Concurrence | Refaire la préparation au clic et comparer ; refuser si les données ont changé | Test : modification entre la carte et le clic, et double clic |
-| 6 | Traces | Journal au nom de l'utilisateur avec « (assistant) », notifications habituelles | Lignes vérifiées dans la page Journal |
+| 1 | Accès aux opérations | Exporter celles des modules agent, attestation, lieu et prestation, sans les modifier | Tests de ces modules inchangés |
+| 2 | Mêmes règles que les pages | Reprendre les validations de l'API. Le prototype en avait une version plus faible pour les noms de lieu et de prestation | Mêmes valeurs refusées des deux côtés |
+| 3 | Moyens de compléter | Étendre ceux de la 5 bis aux actions. Nouveaux : date, texte long, attestation, agent, prestation d'un prestataire, élément à supprimer | Un test par action, avec et sans valeur |
+| 4 | Un choix qui dépend d'un autre | Changer de prestataire vide la prestation choisie et recharge la liste | Test et essai à l'écran |
+| 5 | Carte de confirmation | Écrite par le serveur ; ancienne et nouvelle valeur pour une modification | Comparaison avec la page équivalente |
+| 6 | Refus avant la carte | Doublon d'attestation, agent actif sans fonction, retraité à qui on donne une fonction : le dire tout de suite, pas après « Confirmer » | Un test par cas |
+| 7 | Concurrence | Refaire la préparation au clic et comparer | Donnée modifiée entre la carte et le clic, double clic, carte expirée |
+| 8 | Traces | Journal au nom de l'utilisateur avec « (assistant) », notifications habituelles | Lignes vues dans la page Journal |
+| 9 | Pages ouvertes | Après une action, les listes déjà chargées sont actualisées | Lieu ajouté, visible sans recharger |
+| 10 | Faux Gemini et consigne | Les sept demandes, complètes et incomplètes | Parcours à l'écran |
 
-**Point d'attention :** dans le prototype, seule l'action « ajouter un lieu » a été exécutée de bout en bout. Les six autres compilent mais peuvent demander des corrections.
+Chaque action est essayée avant de passer à la suivante. Aucune migration : la table des actions existe depuis l'étape 1. Aucun paquet nouveau.
 
-**Terminé quand** chaque action a sa preuve : faite, tracée, et refusée sans le droit.
+**Constat sur la suppression.** Une demande de suppression ne supprime pas, mais elle **masque aussitôt** l'élément et tout ce qui en dépend, jusqu'à la décision d'une autre personne. Le prototype disait seulement qu'elle « ne supprime rien ». La carte dira : « Ces éléments seront masqués dès maintenant, jusqu'à la décision », avec leur nombre et leur liste.
+
+**D11, proposée : quels types supprimer depuis l'assistant ?** L'application en connaît douze.
+
+- **Recommandé : sept types**, soit agent, conjoint, enfant, attestation, prestataire, prestation, lieu.
+- Agence, direction, service et les deux catégories restent dans leurs pages : la demande est rare et peut entraîner beaucoup d'éléments. L'assistant indiquera où aller.
+
+#### 6b : créer un agent
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Quatre groupes | Identité, affectation, situation, photo ; esquisses 23 à 27. On peut revenir en arrière sans perdre ses choix | Captures comparées aux esquisses |
+| 2 | Champs liés | Agence, direction puis service, ou retraité sans fonction ni structure | Un test par affectation |
+| 3 | Règles | Celles de la page Agents, vérifiées aussi par le serveur : 25 caractères pour le nom, dates cohérentes, matricule libre | Mêmes valeurs refusées des deux côtés |
+| 4 | Matricule | Proposé comme dans la page Agents, modifiable | Matricule déjà pris refusé avant la carte |
+| 5 | Photo | Gardée dans le navigateur, envoyée avec « Confirmer ». Jamais transmise à Gemini. Après un rechargement, elle est redemandée | Contrôle des requêtes, fichier faux, fichier trop lourd |
+| 6 | Échec | Si la création échoue, la photo enregistrée est supprimée, comme aujourd'hui | Test |
+
+Droits : `agents.creer` et `agents.lire`.
+
+**Anticipé pour la suite :** à l'étape 7, un élément créé par l'assistant pourra préparer une de ces actions. Il passera par la même carte. Rien de plus à décider maintenant.
+
+**À préparer de votre côté :** votre second compte administrateur, pour approuver ou rejeter la demande de suppression d'essai. Son auteur ne peut pas l'approuver.
+
+**Données d'essai :** les essais écrivent dans la base de développement (D4) : un lieu, une prestation, des attestations, un agent, tous nommés « ESSAI ». Je vous en donnerai la liste. Le journal en garde la trace.
+
+**Risque principal :** dans le prototype, seule l'action « ajouter un lieu » a été exécutée de bout en bout. Les six autres compilent mais peuvent demander des corrections. Et le vrai Gemini peut mal comprendre une demande : la carte de confirmation est la protection.
+
+**Terminé quand** chaque action a sa preuve : faite, tracée, annulée, et refusée sans le droit.
 
 ### Étape 7 : éléments interactifs
 
