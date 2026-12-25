@@ -116,7 +116,7 @@ L'utilisateur peut ensuite demander une modification (« ajoute une colonne vill
 |---|---|---|
 | `assistant.lire(outil, arguments)` | Lit des données | Droits de l'utilisateur, 30 lectures par ouverture |
 | `assistant.preparer(outil, arguments)` | Affiche une carte à confirmer | Clic récent exigé, puis droits, puis confirmation **hors** de l'élément |
-| `assistant.repondre(texte)` | Envoie un message dans la conversation | Clic récent exigé ; compte dans les 20 questions du jour |
+| `assistant.repondre(texte)` | Envoie un message dans la conversation | Clic récent exigé |
 
 Un élément ne peut donc jamais confirmer une action. Lire et préparer ne consomment pas de demande Gemini : les données vont du serveur au navigateur.
 
@@ -165,7 +165,7 @@ Quand il manque une information qui change la réponse, l'assistant demande avan
 - Les réponses proposées sont des boutons. L'utilisateur peut aussi écrire la sienne.
 - Toutes les questions sont posées en une fois : 3 au plus, avec 2 à 5 réponses chacune.
 - Si l'utilisateur répond « comme tu veux », l'assistant prend le mois en cours et un récapitulatif général, et le dit.
-- Une réponse à ces questions compte dans les 20 questions du jour, car elle consomme aussi le quota de Gemini.
+- Une réponse à ces questions consomme aussi le quota commun de Gemini.
 
 ### Champ d'action
 
@@ -192,7 +192,6 @@ Chaque message dit ce qui se passe, puis quoi faire. Aucun texte technique n'arr
 | Aucune fonction pour cette demande | Fonction non disponible | Utiliser la page de l'application ; rien n'a été fait | non |
 | Trop de demandes par minute (Gemini) | Trop de demandes en même temps | Attendre une minute | oui |
 | Quota gratuit du jour épuisé (Gemini) | Limite du jour atteinte | Revenir après 11 h | non |
-| 20 questions déjà posées par cette personne | Question non envoyée | Revenir demain | non |
 | Conversation refusée car trop volumineuse | Conversation trop longue | Commencer une nouvelle conversation | non |
 | Réponse coupée par la limite de jetons | Réponse incomplète | Poser une question plus précise | non |
 | Plus de 8 étapes de recherche | Demande trop complexe | Une question à la fois | non |
@@ -218,7 +217,7 @@ Chaque message dit ce qui se passe, puis quoi faire. Aucun texte technique n'arr
 7. Le journal nomme l'utilisateur qui a confirmé et ajoute « (assistant) » à l'action. Les notifications partent comme d'habitude.
 8. Une demande de suppression faite par l'assistant doit toujours être approuvée par une autre personne.
 9. Chacun ne voit, ne renomme et ne supprime que ses propres conversations.
-10. 20 questions par personne et par jour, réglable, pour qu'une seule personne n'épuise pas le quota gratuit commun. À ajuster avec les chiffres d'AI Studio.
+10. Aucune limite de questions par personne (décision D10). La limite gratuite de Gemini est commune : une seule personne peut l'épuiser pour la journée.
 11. L'en-tête d'un élément est affiché par l'application : « Créé par l'assistant. N'y saisissez pas de mot de passe. »
 12. Un élément lit ses données à chaque ouverture, avec les droits du moment. La consigne demande au modèle de ne pas y écrire de chiffres ni de noms, mais aucun contrôle ne peut le garantir : la grille de l'étape 8 le vérifie.
 
@@ -326,8 +325,6 @@ Supprimer une conversation supprime ses messages, ses actions et ses éléments.
 | Un élément imite une page de connexion | En-tête affiché par l'application, et aucun envoi possible vers l'extérieur |
 | Un élément boucle sans fin | Arrêté après 5 secondes dans Chrome |
 | Clé d'API | Variable du serveur, jamais dans le dépôt ni dans le navigateur |
-
-**Limite connue du compteur de questions.** Les 20 questions du jour sont comptées dans les messages gardés. Supprimer une conversation du jour rend donc ses questions à l'utilisateur. Le quota de Gemini, lui, reste consommé. Un compteur séparé corrigerait ce point s'il gêne.
 
 **Limites connues des éléments.**
 
@@ -476,7 +473,7 @@ if (!clicked) throw new Error("Cette fonction demande un clic.");
 1. Vous créez la clé dans AI Studio et la mettez vous-même dans `.devcontainer/.env` : `GEMINI_API_KEY=…` et `ASSISTANT_ACTIF=true`. Ne la collez ni dans le chat ni dans le dépôt.
 2. Vérifier que la base utilisée ne contient que des données factices.
 3. Premier essai : une question, un outil de lecture, une action annulée. C'est là qu'on saura si Gemini accepte nos schémas d'outils, dont les champs facultatifs (`["string", "null"]`), que sa documentation ne décrit pas.
-4. Lire les limites du compte dans AI Studio et ajuster les 20 questions par jour.
+4. Lire les limites du compte dans AI Studio et noter combien de questions elles permettent par jour, pour tous.
 5. Jouer une grille d'environ 50 questions, dont 10 vagues et 10 hors du champ, avec l'outil attendu et la bonne réponse. Prévoir plusieurs jours si le quota gratuit est bas.
 6. Ouvrir à deux ou trois personnes.
 

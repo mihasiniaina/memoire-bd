@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0, 1 et 2 validées. Étape 3 codée et contrôlée, à valider par vous.
+Statut : étapes 0, 1 et 2 validées. Étape 3 validée et commitée (`daab4ef`). Étape 4 proposée, à valider.
 
 ## 1. Vue d'ensemble
 
@@ -60,6 +60,7 @@ Certaines décisions des étapes suivantes modifient l'étape 1. Elles ont donc 
 | D7 | Commits ? | Un commit local par étape validée. Envoi sur GitHub seulement sur demande | toutes |
 | D8 | Quel droit pour préparer une action ? | Le droit de l'action **et** celui de consulter ce que la carte affiche | 2 et 6 |
 | D9 | Quelles valeurs du journal envoyer au modèle ? | Toutes, comme la page Journal. À revoir avant tout usage avec de vraies personnes | 3 et 8 |
+| D10 | Limiter le nombre de questions par personne ? | Non, aucune limite. Seules restent les limites du service Gemini, partagées par tous les utilisateurs | 4 et 8 |
 
 À préparer de votre côté, sans urgence :
 
@@ -235,24 +236,51 @@ Un second défaut du prototype a été corrigé : une recherche sans lettre ni c
 
 ### Étape 4 : moteur de conversation
 
-**But.** Le cycle complet question, outil, réponse, par l'API.
+**But.** Le cycle complet question, outil, réponse, par l'API. Rien de nouveau à l'écran : la page arrive à l'étape 5.
 
-**Anticipé pour la suite :** `ActionsService` et `ElementsService` sont livrés ici, car le moteur les appelle. Aucune action n'est encore branchée, et `creer_element` n'est pas proposé au modèle avant l'étape 7.
+**Constats faits en préparant l'étape**, à corriger par rapport au prototype :
+
+1. Deux questions envoyées presque ensemble dans la même conversation peuvent être enregistrées toutes les deux ; la seconde reçoit alors « Erreur inattendue ».
+2. « Réessayer » après une panne enregistrerait la question une deuxième fois.
+3. Supprimer une conversation pendant que l'assistant y répond provoque une erreur à la fin de la réponse.
+4. La consigne donnée au modèle parle déjà des actions et des éléments interactifs, qui n'existent pas encore.
+5. La limite de 20 questions par jour, réglage posé à l'étape 1, est à retirer (D10).
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Faux Gemini | Petit serveur local de développement qui rejoue des réponses prévues, choisi par `GOOGLE_GEMINI_BASE_URL`. **À écrire** : il n'est pas dans CODE.md | Permet les démonstrations 4 à 7 sans clé |
-| 2 | Port et adaptateur | Isoler Gemini derrière `ModeleLangage` ; rendre ses étapes de raisonnement sans les modifier | Tests contre un faux serveur HTTP |
-| 3 | Erreurs | Un catalogue fermé : chaque code de Gemini donne un message français et une conduite à tenir | Un test par famille d'erreurs |
-| 4 | Boucle | 8 étapes au plus, arrêt si l'utilisateur ferme la page | Test d'une boucle sans fin et d'une coupure |
-| 5 | Consigne | Champ d'action, demandes vagues, période. Courte, car renvoyée à chaque demande | Relecture avec vous ; mesure réelle à l'étape 8 |
-| 6 | Questions de précision | Outil `demander_precision` : la boucle s'arrête et attend | Test : aucun appel de plus avant la réponse |
-| 7 | Conversations | Créer, lire, renommer, épingler, chercher, supprimer ; chacun les siennes | Test avec deux utilisateurs |
-| 8 | Quota | 20 questions par personne et par jour | Test de la 21e question |
+| 1 | Faux Gemini | `scripts/faux-gemini.mjs`, sans paquet nouveau. Il écoute dans le conteneur seulement, choisit sa réponse d'après des mots de la question, et sait simuler chaque panne. **À écrire** : il n'est pas dans le prototype | Démonstrations des étapes 4 à 7 sans clé |
+| 2 | Port et adaptateur | Isoler Gemini derrière `ModeleLangage`. Ses étapes de raisonnement lui sont rendues sans modification. Une panne passagère est retentée une fois, si aucun texte n'est affiché | Requête et flux comparés à la forme attendue, contre un serveur HTTP de test |
+| 3 | Erreurs | Catalogue fermé de 10 messages en français. Le message technique n'arrive jamais à l'écran, et ni question ni réponse ne vont dans les logs | Un test par famille |
+| 4 | Boucle | 8 appels au modèle par question au plus ; 20 derniers messages relus ; résultat d'outil limité à 20 000 caractères (7 463 mesurés à l'étape 3) ; arrêt si l'utilisateur ferme la page, le texte déjà reçu étant gardé | Boucle sans fin, coupure, résultat trop long |
+| 5 | Demandes simultanées | Réserver la conversation avant d'enregistrer la question. La seconde demande est refusée clairement, sans être enregistrée | Deux envois en même temps |
+| 6 | Réessayer | Si la dernière question est identique et restée sans réponse, on la reprend au lieu de l'écrire de nouveau | Une panne puis un essai réussi : une seule question en base |
+| 7 | Consigne | Champ d'action, demandes vagues, période. Les parties « actions » et « éléments » sont ajoutées aux étapes 6 et 7 | Texte relu avec vous à la fin de l'étape ; qualité mesurée à l'étape 8 |
+| 8 | Questions de précision et limites | `demander_precision` arrête la boucle et attend. `signaler_limite` est vérifié : le modèle ne peut pas inventer un refus | Aucun appel de plus avant votre réponse |
+| 9 | Conversations | Créer, lire, renommer, épingler, chercher, supprimer. Aucune expiration, aucun quota | Deux utilisateurs : chacun ne voit que les siennes. Suppression pendant une réponse |
+| 10 | Branchement | `AssistantModule` dans `app.module.ts`, chargé seulement si `ASSISTANT_ACTIF=true` | L'API démarre dans les deux cas ; à `false`, `/assistant` répond 404 |
+
+**Ce qui change dans l'existant.** Trois fichiers : `app.module.ts`, et `env.validator.ts` avec `.env.example` pour retirer `ASSISTANT_QUESTIONS_PAR_JOUR`. Pas de migration, pas de paquet.
+
+**Conséquence de D10.** La limite gratuite de Gemini est commune à tous : une seule personne peut l'épuiser. Les autres liront alors « Limite du jour atteinte » jusqu'au lendemain. L'application continue de marcher.
+
+**Démonstration.** L'API est redémarrée avec le faux Gemini, compter 3 à 5 minutes de coupure. `ASSISTANT_ACTIF`, l'adresse du faux Gemini et une clé factice sont donnés à ce démarrage seulement : votre `.env` n'est pas modifié. Six scénarios joués par l'API avec le compte Administrateur :
+
+| Question | Ce qui doit se passer |
+|---|---|
+| « Récapitule le journal d'actions » | L'assistant demande la période et ce qui vous intéresse |
+| « Récapitule le journal de décembre 2026 » | Outil appelé, réponse avec le total de la page (457 actions en base aujourd'hui) |
+| « Quelle est la capitale du Japon ? » | Hors champ, avec ce qu'il sait faire |
+| Limite par minute, limite du jour, panne, réponse coupée | Le message français de chaque cas |
+| Page fermée pendant la réponse | L'appel au modèle s'arrête |
+| Renommer, épingler, chercher, supprimer | Résultat relu dans la base |
+
+Les réponses du faux Gemini sont écrites d'avance : elles prouvent le mécanisme, pas l'intelligence du modèle. Les conversations de démonstration sont supprimées à la fin.
+
+**Anticipé pour la suite :** `ActionsService` et `ElementsService` sont livrés ici, car le moteur les appelle, avec toutes les routes, pour que les types de l'étape 5 soient complets. Aucune action n'est branchée, et `creer_element` n'est pas proposé au modèle avant l'étape 7. Pour l'étape 5, il faudra votre compte d'essai presque sans droit.
 
 **Risque principal :** l'écart entre le faux Gemini et le vrai. On ne le lève qu'à l'étape 8.
 
-**Terminé quand** une question posée par l'API reçoit une réponse au fil de l'eau, y compris chaque erreur.
+**Terminé quand** les six scénarios passent par l'API, que les 317 tests existants et les nouveaux passent, et que l'application est inchangée avec `ASSISTANT_ACTIF=false`.
 
 ### Étape 5 : page Assistant
 
@@ -314,7 +342,7 @@ Un second défaut du prototype a été corrigé : une recherche sans lettre ni c
 |---|---|---|---|
 | 1 | Clé | Vous l'ajoutez dans `.devcontainer/.env` ; je vérifie seulement qu'elle est présente, sans l'afficher | L'API démarre |
 | 2 | Premier contact | Une question, une lecture, une action annulée | Gemini accepte nos schémas d'outils |
-| 3 | Quota | Lire les limites dans AI Studio et ajuster les 20 questions par jour | Valeur notée dans le plan |
+| 3 | Quota | Lire les limites dans AI Studio et estimer le nombre de questions possibles par jour, pour tous (D10 : pas de limite par personne) | Valeur notée dans le plan |
 | 4 | Grille | Environ 50 questions, dont 10 vagues et 10 hors du champ, sur plusieurs jours si besoin | Seuils du plan atteints |
 | 5 | Corrections | Modifier d'abord la description des outils et la consigne, puis rejouer **toute** la grille | Aucun recul sur les questions déjà réussies |
 | 6 | Ouverture | Deux ou trois personnes, puis bilan | Votre décision d'ouvrir plus largement ou non |
