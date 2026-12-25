@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étape 0 faite, étape 1 codée et contrôlée, à valider par vous.
+Statut : étapes 0 et 1 validées. Étape 2 proposée, à valider.
 
 ## 1. Vue d'ensemble
 
@@ -58,6 +58,7 @@ Certaines décisions des étapes suivantes modifient l'étape 1. Elles ont donc 
 | D5 | Comment installer `@google/genai` ? | Ajouter les paquets manquants, sans toucher aux autres | 1 et 4 |
 | D6 | Redémarrer l'API du conteneur ? | Oui, quand il faut, en le signalant | 1 à 8 |
 | D7 | Commits ? | Un commit local par étape validée. Envoi sur GitHub seulement sur demande | toutes |
+| D8 | Quel droit pour préparer une action ? | Le droit de l'action **et** celui de consulter ce que la carte affiche | 2 et 6 |
 
 À préparer de votre côté, sans urgence :
 
@@ -119,18 +120,35 @@ Sauvegarde : `memoire/sauvegardes/avant-assistant-2026-12-25.dump`, relue avec `
 
 ### Étape 2 : contrat des outils et droits
 
-**But.** Tester la barrière de sécurité seule, avant tout modèle.
+**But.** Tester la barrière de sécurité seule, avant tout modèle. Aucun changement visible : rien n'est encore branché à l'application.
 
-**Anticipé pour la suite :** la forme des outils d'action (étape 6) et des questions de précision (étape 4) est fixée ici, pour ne pas revenir sur le contrat.
+**Fichiers.** Cinq fichiers de code, dont quatre dans `src/modules/assistant/`, et un fichier de tests. Aucun fichier existant n'est modifié, aucune migration, aucun redémarrage de l'API.
 
-| # | Point | Comment on l'attaque | Preuve |
-|---|---|---|---|
-| 1 | Type `Outil` | Deux genres : lecture (`executer`) et action (`preparer` puis `executer`). Le type interdit une action sans préparation | La compilation échoue si `preparer` manque |
-| 2 | Filtre des droits | Une seule fonction, `repartir`, sert au modèle, aux refus et à la page | Test : droit retiré, outil masqué et appel bloqué |
-| 3 | Arguments | Validés par `class-validator`, comme l'API : le modèle n'est pas cru sur parole | Test avec des arguments faux ou en trop |
-| 4 | Messages de refus | Écrits par le serveur : droit, fonction absente, hors du champ d'action | Test sur le texte exact |
+**Constat fait en préparant l'étape.** Dans l'API, le droit posé sur une route remplace celui du contrôleur. Valider une attestation exige donc `attestations.approuver`, sans `attestations.lire`. Le prototype reprenait ces droits, mais sa carte affiche le nom du bénéficiaire : elle aurait pu le montrer à quelqu'un qui n'a pas le droit de le consulter. D'où la décision D8.
 
-**Terminé quand** ces tests passent. Pas de démonstration à l'écran : je vous montre les résultats.
+| # | Point | Fichier | Comment on l'attaque | Preuve |
+|---|---|---|---|---|
+| 1 | Contrat d'un outil | `domain/outil.ts` | Deux genres : lecture (`executer`) et action (`preparer`, qui lit, puis `executer`, qui écrit) | La compilation échoue si une action n'a pas de `preparer` |
+| 2 | Droits d'un outil | `domain/outil.ts` | Séparer `permissions` (agir) et `consulte` (droits de lecture de la carte), puis exiger les deux. Prévoir un droit qui dépend des arguments : demander une suppression exige un droit différent selon le type d'élément | Test : approuver sans consulter est refusé, avec le nom du droit manquant |
+| 3 | Filtre | `services/executeur-outils.service.ts` | Une seule fonction, `repartir`, sert au modèle, aux refus et à la page. Le droit est revérifié à chaque appel | Tests : outil masqué, appel direct bloqué, droit retiré entre deux appels, outil inconnu |
+| 4 | Arguments | même fichier | Mêmes règles que l'API : les champs en trop sont ignorés, les valeurs fausses refusées en français. Une valeur `null` veut dire « non fourni » | Tests : champ manquant, mauvais type, champ en trop, `null`, réponse qui n'est pas un objet |
+| 5 | Messages de refus | `domain/limite.ts` | Écrits par le serveur à partir du catalogue des permissions | Test du texte exact des trois messages |
+| 6 | Questions de précision | `domain/precision.ts` | 3 questions au plus, 2 à 5 réponses à cliquer chacune. Une forme incorrecte est rejetée | Tests : trop de questions, une seule réponse, doublons, texte trop long |
+| 7 | Erreurs internes | `common/errors/message-client.ts` | Même message français que l'API, sans détail technique | Test : une erreur de base inconnue ne montre rien de technique |
+
+Les trois messages :
+
+> **Accès refusé.** « Valider une attestation » demande un droit que vous n'avez pas : « … ». Demandez-le à un administrateur.
+>
+> **Fonction non disponible.** L'assistant n'a pas de fonction pour : envoyer un e-mail. Rien n'a été fait. Utilisez la page correspondante de l'application.
+>
+> **Hors de mon champ d'action.** Je réponds seulement sur la gestion des frais médicaux de la CEM dans cette application. Je ne peux donc pas traiter : donner une recette. Rien n'a été fait. Vous pouvez par exemple me demander de : …
+
+**Anticipé pour la suite :** l'étape 3 utilise le contrat de lecture, l'étape 4 les questions de précision et les messages, l'étape 6 le contrat d'action et les droits D8.
+
+**Limite.** Les outils de test sont factices : les vrais arrivent aux étapes 3 et 6. Le fichier de CODE.md sera adapté à D8 pendant cette étape.
+
+**Terminé quand** ces tests passent, avec les 285 tests existants, la compilation et le lint. Pas de démonstration à l'écran : je vous montre les cas testés et leurs résultats.
 
 ### Étape 3 : outils de lecture
 
@@ -197,9 +215,10 @@ Sauvegarde : `memoire/sauvegardes/avant-assistant-2026-12-25.dump`, relue avec `
 |---|---|---|---|
 | 1 | Accès aux cas d'usage | Exporter ceux des modules agent, attestation, lieu et prestation, sans les modifier | Tests de ces modules inchangés |
 | 2 | Une action à la fois | Ordre du plus simple au plus risqué : lieu, prestation, demander, valider, refuser, modifier un agent, demander une suppression | Chaque action essayée avant la suivante |
-| 3 | Carte de confirmation | Écrite par le serveur avec les vraies valeurs ; avant et après pour une modification | Comparaison avec la page équivalente |
-| 4 | Concurrence | Refaire la préparation au clic et comparer ; refuser si les données ont changé | Test : modification entre la carte et le clic, et double clic |
-| 5 | Traces | Journal au nom de l'utilisateur avec « (assistant) », notifications habituelles | Lignes vérifiées dans la page Journal |
+| 3 | Droits de chaque action (D8) | Demander : créer, plus consulter les bénéficiaires et les prestataires. Valider et refuser : plus consulter les attestations. Suppression : plus le droit propre au type d'élément | Un test par action, droit par droit |
+| 4 | Carte de confirmation | Écrite par le serveur avec les vraies valeurs ; avant et après pour une modification | Comparaison avec la page équivalente |
+| 5 | Concurrence | Refaire la préparation au clic et comparer ; refuser si les données ont changé | Test : modification entre la carte et le clic, et double clic |
+| 6 | Traces | Journal au nom de l'utilisateur avec « (assistant) », notifications habituelles | Lignes vérifiées dans la page Journal |
 
 **Point d'attention :** dans le prototype, seule l'action « ajouter un lieu » a été exécutée de bout en bout. Les six autres compilent mais peuvent demander des corrections.
 
