@@ -1,0 +1,236 @@
+# Assistant (chatbot) : démarche d'implémentation
+
+Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
+
+Statut : proposition. Aucun code n'est dans `src/`.
+
+## 1. Vue d'ensemble
+
+| Étape | Résultat visible | Dépend de |
+|---|---|---|
+| 0. Préparation | Décisions prises, base sauvegardée, tests de départ verts | vos réponses (partie 3) |
+| 1. Socle | La permission « Utiliser l'assistant » existe, les tables aussi | 0 |
+| 2. Contrat des outils et droits | Tests : un droit manquant bloque l'outil et donne son nom | 1 |
+| 3. Outils de lecture | Mêmes chiffres que les pages Statistiques et Journal | 2 |
+| 4. Moteur de conversation | Une question reçoit une réponse par l'API, avec un faux Gemini | 3 |
+| 5. Page Assistant | On discute à l'écran, on gère ses conversations | 4 |
+| 6. Actions | On valide une attestation depuis l'assistant, après confirmation | 5 |
+| 7. Éléments interactifs | L'assistant ouvre un formulaire ou une liste qu'il a créé | 6 |
+| 8. Gemini réel | Grille de tests, réglages, ouverture à quelques personnes | 7 et la clé |
+
+**L'ordre change par rapport au premier découpage.** La conversation arrivait avant les outils qu'elle utilise, et les actions avant l'écran qui permet de les confirmer. Le nouvel ordre a été contrôlé sur le prototype : les fichiers d'une étape ne dépendent pas d'une étape suivante, sauf deux points d'assemblage (le module et la page), complétés aux étapes 6 et 7. Le serveur arrêté à l'étape 4 compile et ses 14 tests passent.
+
+## 2. Méthode, la même à chaque étape
+
+1. **Proposition.** Avant de coder, je vous présente le plan d'attaque de l'étape, mis à jour avec ce que l'étape précédente a appris, **et ce dont les étapes suivantes auront besoin**.
+2. **Votre accord.** Pas de code avant.
+3. **Code et tests**, dans la branche `feat/chatbot` des deux dépôts.
+4. **Contrôles** : compilation, lint, tests de l'étape, puis tests existants touchés.
+   Le fichier de tests de CODE.md est la version finale : ses tests sont répartis au fil des étapes 2 à 7.
+5. **Démonstration** sur la base de développement, avec les critères « Terminé quand ».
+6. **Votre validation**, puis un commit par dépôt concerné. On passe alors à la suite.
+
+Toute erreur trouvée en chemin, sans rapport avec l'assistant, va dans `docs/erreurs-decouvertes.md`.
+
+**Filet de sécurité.** Avec `ASSISTANT_ACTIF=false`, le module n'est pas chargé : l'application se comporte comme avant. On peut donc s'arrêter après n'importe quelle étape.
+
+### Contraintes de l'environnement, constatées le 25/12/2026
+
+| Constat | Conséquence |
+|---|---|
+| L'API tourne dans le conteneur `app`, avec `nest start --watch` | Elle ne voit pas les fichiers modifiés depuis Windows (erreur E6) : il faut la redémarrer à chaque démonstration |
+| `node_modules` est partagé entre Windows et le conteneur | Un `npm install` ordinaire peut retirer les modules natifs de l'autre système (erreur E5) : aperçu PDF ou tests cassés |
+| La configuration est dans `.devcontainer/.env`, ignoré par git | Les variables de l'assistant et la clé Gemini iront dans ce fichier |
+| Docker lit ce fichier seulement à la création du conteneur | Le modifier ne suffit pas : voir l'étape 1, point 2 |
+| Des index existent en SQL mais pas dans le schéma Prisma (erreur E7) | Utiliser `prisma migrate deploy`, jamais `migrate dev`, qui voudrait les supprimer |
+| Le conteneur atteint le serveur de Gemini | Pas de blocage réseau prévu à l'étape 8 |
+
+## 3. Ce que je vous demande dès maintenant
+
+Certaines décisions des étapes suivantes modifient l'étape 1. Les demander plus tard obligerait à refaire la migration ou les droits.
+
+| # | Question | Sert à l'étape | Pourquoi maintenant | Ma recommandation |
+|---|---|---|---|---|
+| D1 | Une action exige-t-elle toujours une confirmation ? | 6 | La table `actions` est créée à l'étape 1 | Oui |
+| D2 | Les sept actions proposées conviennent-elles ? | 6 | Fixe les droits à prévoir et les comptes d'essai | Oui |
+| D3 | Quels rôles reçoivent `assistant.utiliser`, en plus d'ADMIN ? | 5 et 8 | La migration de l'étape 1 donne le droit | ADMIN seul au début ; les autres depuis « Utilisateurs et droits » |
+| D4 | La base de développement contient-elle des personnes réelles ? | 8 | Si oui, il faut une base factice, à préparer avant la migration | Si oui : base séparée, remplie par `scripts/seed` |
+| D5 | Comment installer `@google/genai` ? | 1 et 4 | Risque sur `node_modules` partagé | Ajouter les nouveaux paquets sans rien retirer (étape 1, point 1) |
+| D6 | Puis-je redémarrer l'API du conteneur pour les démonstrations ? | 3 à 8 | Coupe l'application quelques secondes | Oui |
+| D7 | Un commit par étape validée ? Avec envoi sur GitHub ? | toutes | Les documents du plan ne sont pas encore commités | Commit oui, envoi seulement quand vous le demandez |
+
+À préparer de votre côté, sans urgence :
+
+| Quoi | Pour l'étape |
+|---|---|
+| Deux comptes d'essai : un avec tous les droits, un presque sans droit. Vous vous connectez vous-même | 5 |
+| Le même second compte avec le droit d'approuver une suppression | 6 |
+| La clé Gemini, dans `.devcontainer/.env`, jamais dans le chat | 8 |
+| Deux ou trois personnes pour l'essai final | 8 |
+
+## 4. Plan d'attaque de chaque étape
+
+### Étape 0 : préparation
+
+| Point | Comment on l'attaque | Preuve |
+|---|---|---|
+| Décisions | Reporter vos réponses D1 à D7 dans PLAN.md | Plus de choix ouvert pour l'étape 1 |
+| Sauvegarde | `pg_dump` de la base vers `memoire/sauvegardes`, comme pour les travaux précédents | Fichier relu avec `pg_restore --list` |
+| État de départ | Lancer les tests et la compilation des deux dépôts avant tout changement | Résultats notés : un échec ancien ne sera pas confondu avec un nouveau |
+| Documents | Commit de `docs/feat/chatbot` et `docs/chatbot`, si D7 est accepté | Vos fichiers `STATISTIQUES.md` et `CLAUDE.md` ne sont pas inclus |
+
+**État de départ, mesuré le 25/12/2026** (branches `feat/chatbot`, avant tout code) :
+
+| Contrôle | Backend | Frontend |
+|---|---|---|
+| Tests | 285 réussis sur 285 | 89 réussis sur 89 |
+| Compilation | sans erreur | sans erreur |
+| Lint | code de sortie 0 | code de sortie 0 |
+
+Sauvegarde : `memoire/sauvegardes/avant-assistant-2026-12-25.dump`, relue avec `pg_restore --list` (34 tables sur 34). Elle n'a pas été restaurée pour essai.
+
+### Étape 1 : socle
+
+**But.** Poser ce dont tout dépend, sans changement visible, sauf une permission de plus.
+
+**Anticipé pour la suite :** les tables des étapes 4 à 7 (`conversations`, `messages`, `actions`, `elements`) sont créées en une seule migration.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Dépendance `@google/genai` | Mettre à jour `package.json` et le fichier de verrouillage sans toucher `node_modules`, installer à part, puis copier seulement les paquets qui manquent. Les paquets ajoutés sont en JavaScript, sans module natif | Tests PGlite verts sous Windows **et** aperçu PDF d'une attestation correct dans le conteneur |
+| 2 | Variables d'environnement | Déclarer `ASSISTANT_ACTIF`, `GEMINI_API_KEY`, `ASSISTANT_MODELE`, `ASSISTANT_QUESTIONS_PAR_JOUR` dans `env.validator.ts` et `.env.example`. Les valeurs vont dans `.devcontainer/.env`. Pour les relire sans recréer le conteneur : démarrer l'API avec `DOTENV_CONFIG_PATH=.devcontainer/.env` | L'API démarre sans aucune de ces variables, et les lit quand elles existent |
+| 3 | Permission | Code, nom et description dans le catalogue ; attribution par la migration selon D3 | Visible dans « Utilisateurs et droits » |
+| 4 | Schéma et migration | Schéma `assistant` séparé : rien n'est modifié dans les tables existantes. `prisma migrate deploy`, puis `prisma generate` | Migration appliquée ; comptes de lignes identiques avant et après dans les autres tables |
+
+**Risque principal :** le point 1. **Retour arrière :** supprimer le schéma `assistant`, la permission et la ligne de migration ; restaurer la sauvegarde si besoin.
+
+**Terminé quand** la permission est visible, l'application marche comme avant et les tests existants passent.
+
+### Étape 2 : contrat des outils et droits
+
+**But.** Tester la barrière de sécurité seule, avant tout modèle.
+
+**Anticipé pour la suite :** la forme des outils d'action (étape 6) et des questions de précision (étape 4) est fixée ici, pour ne pas revenir sur le contrat.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Type `Outil` | Deux genres : lecture (`executer`) et action (`preparer` puis `executer`). Le type interdit une action sans préparation | La compilation échoue si `preparer` manque |
+| 2 | Filtre des droits | Une seule fonction, `repartir`, sert au modèle, aux refus et à la page | Test : droit retiré, outil masqué et appel bloqué |
+| 3 | Arguments | Validés par `class-validator`, comme l'API : le modèle n'est pas cru sur parole | Test avec des arguments faux ou en trop |
+| 4 | Messages de refus | Écrits par le serveur : droit, fonction absente, hors du champ d'action | Test sur le texte exact |
+
+**Terminé quand** ces tests passent. Pas de démonstration à l'écran : je vous montre les résultats.
+
+### Étape 3 : outils de lecture
+
+**But.** Sept outils dont les chiffres sont ceux de l'application.
+
+**Anticipé pour la suite :** les outils acceptent déjà une liste complète, dont les éléments interactifs auront besoin à l'étape 7.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Statistiques | Sortir l'avis sur les prestataires du contrôleur vers `StatistiquesService`, **sans changer le résultat** | Tests existants inchangés et verts |
+| 2 | Résumé du journal | Compter en SQL par utilisateur, action et jour. Ne pas faire compter le modèle | Même total que la page Journal |
+| 3 | Recherches | S'appuyer sur les lectures existantes ; 30 lignes au plus pour le modèle, avec le total réel | Test avec 40 lignes |
+| 4 | Données envoyées | Ne garder que les champs utiles | Revue champ par champ avec vous |
+
+**Décision demandée pendant l'étape :** les trois périodes à comparer avec les pages.
+
+**Terminé quand** les chiffres sont égaux sur ces trois périodes.
+
+### Étape 4 : moteur de conversation
+
+**But.** Le cycle complet question, outil, réponse, par l'API.
+
+**Anticipé pour la suite :** `ActionsService` et `ElementsService` sont livrés ici, car le moteur les appelle. Aucune action n'est encore branchée, et `creer_element` n'est pas proposé au modèle avant l'étape 7.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Faux Gemini | Petit serveur local de développement qui rejoue des réponses prévues, choisi par `GOOGLE_GEMINI_BASE_URL`. **À écrire** : il n'est pas dans CODE.md | Permet les démonstrations 4 à 7 sans clé |
+| 2 | Port et adaptateur | Isoler Gemini derrière `ModeleLangage` ; rendre ses étapes de raisonnement sans les modifier | Tests contre un faux serveur HTTP |
+| 3 | Erreurs | Un catalogue fermé : chaque code de Gemini donne un message français et une conduite à tenir | Un test par famille d'erreurs |
+| 4 | Boucle | 8 étapes au plus, arrêt si l'utilisateur ferme la page | Test d'une boucle sans fin et d'une coupure |
+| 5 | Consigne | Champ d'action, demandes vagues, période. Courte, car renvoyée à chaque demande | Relecture avec vous ; mesure réelle à l'étape 8 |
+| 6 | Questions de précision | Outil `demander_precision` : la boucle s'arrête et attend | Test : aucun appel de plus avant la réponse |
+| 7 | Conversations | Créer, lire, renommer, épingler, chercher, supprimer ; chacun les siennes | Test avec deux utilisateurs |
+| 8 | Quota | 20 questions par personne et par jour | Test de la 21e question |
+
+**Risque principal :** l'écart entre le faux Gemini et le vrai. On ne le lève qu'à l'étape 8.
+
+**Terminé quand** une question posée par l'API reçoit une réponse au fil de l'eau, y compris chaque erreur.
+
+### Étape 5 : page Assistant
+
+**But.** Utiliser l'assistant à l'écran, en lecture.
+
+**Prérequis :** l'étape 4 démarrée avec le faux Gemini, et vos deux comptes d'essai.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Types d'API | `npm run api:types`, API démarrée avec `ASSISTANT_ACTIF=true` | `api:types:check` vert |
+| 2 | Flux en direct | `POST` lu morceau par morceau, avec le jeton CSRF | Test avec des accents coupés en deux |
+| 3 | Route, menu, accès | Une entrée dans `pages.config.tsx` | Menu grisé avec cadenas pour le compte sans droit |
+| 4 | Discussion | Messages, erreurs avec « Réessayer », questions de précision à cliquer | Parcours dans Chrome |
+| 5 | Liste des conversations | Renommer, épingler, supprimer, chercher, masquer | Parcours, y compris après rechargement |
+| 6 | Téléphone et clavier | Vérifier chaque écran à 390 pixels et sans souris | Captures comparées aux esquisses |
+
+**Terminé quand** vous avez joué le parcours vous-même avec les deux comptes.
+
+### Étape 6 : actions de gestion
+
+**But.** Les sept actions, toujours confirmées.
+
+**Prérequis :** D1, D2 et le second compte pour approuver une suppression.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Accès aux cas d'usage | Exporter ceux des modules agent, attestation, lieu et prestation, sans les modifier | Tests de ces modules inchangés |
+| 2 | Une action à la fois | Ordre du plus simple au plus risqué : lieu, prestation, demander, valider, refuser, modifier un agent, demander une suppression | Chaque action essayée avant la suivante |
+| 3 | Carte de confirmation | Écrite par le serveur avec les vraies valeurs ; avant et après pour une modification | Comparaison avec la page équivalente |
+| 4 | Concurrence | Refaire la préparation au clic et comparer ; refuser si les données ont changé | Test : modification entre la carte et le clic, et double clic |
+| 5 | Traces | Journal au nom de l'utilisateur avec « (assistant) », notifications habituelles | Lignes vérifiées dans la page Journal |
+
+**Point d'attention :** dans le prototype, seule l'action « ajouter un lieu » a été exécutée de bout en bout. Les six autres compilent mais peuvent demander des corrections.
+
+**Terminé quand** chaque action a sa preuve : faite, tracée, et refusée sans le droit.
+
+### Étape 7 : éléments interactifs
+
+**But.** L'assistant crée des formulaires, listes et graphiques, dans un cadre isolé.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Isolement d'abord | Écrire l'élément hostile **avant** les beaux exemples | Aucune donnée ne sort du cadre |
+| 2 | Pont | Trois fonctions seulement : lire, préparer, répondre. Un clic est exigé pour les deux dernières | Test de chaque appel mal formé |
+| 3 | Règle `frame-src` | L'ajouter dans `index.html`, puis revérifier les PDF existants | Conventions, attestations et journal toujours affichés et imprimés |
+| 4 | Ouverture au modèle | Ajouter `creer_element` à la liste d'outils en dernier | Trois exemples joués sur la base de développement |
+| 5 | Autres navigateurs | Essayer Firefox, non testé jusqu'ici | Résultat noté dans le plan |
+
+**Terminé quand** les trois exemples marchent, que l'élément hostile est contenu et que les PDF marchent toujours.
+
+### Étape 8 : Gemini réel et ouverture
+
+**But.** Mesurer la qualité des réponses, puis ouvrir.
+
+**Prérequis :** la clé, et une base sans personne réelle (D4).
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 1 | Clé | Vous l'ajoutez dans `.devcontainer/.env` ; je vérifie seulement qu'elle est présente, sans l'afficher | L'API démarre |
+| 2 | Premier contact | Une question, une lecture, une action annulée | Gemini accepte nos schémas d'outils |
+| 3 | Quota | Lire les limites dans AI Studio et ajuster les 20 questions par jour | Valeur notée dans le plan |
+| 4 | Grille | Environ 50 questions, dont 10 vagues et 10 hors du champ, sur plusieurs jours si besoin | Seuils du plan atteints |
+| 5 | Corrections | Modifier d'abord la description des outils et la consigne, puis rejouer **toute** la grille | Aucun recul sur les questions déjà réussies |
+| 6 | Ouverture | Deux ou trois personnes, puis bilan | Votre décision d'ouvrir plus largement ou non |
+
+**Terminé quand** les seuils sont atteints et que vous décidez de l'ouverture. La fusion dans `develop` se fait à ce moment, sur votre demande.
+
+## 5. Risques suivis pendant tout le travail
+
+| Risque | Étape où on le lève | Si cela arrive |
+|---|---|---|
+| L'installation casse un module natif | 1 | Remettre les paquets d'origine ; traiter E5 avec un volume dédié |
+| Gemini refuse un schéma d'outil | 8 | Simplifier ce schéma : un seul fichier par outil à toucher |
+| Quota gratuit trop faible | 8 | Autre modèle gratuit (`ASSISTANT_MODELE`), ou offre payante |
+| Une action ne se comporte pas comme sa page | 6 | L'action est retirée de la liste, les autres restent |
+| Données réelles envoyées à Google | 0 | Pas d'étape 8 sans base factice |
