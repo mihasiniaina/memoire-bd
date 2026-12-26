@@ -9,11 +9,13 @@
  *   ASSISTANT_ACTIF=true GEMINI_API_KEY=factice GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3999
  *
  * Pannes : « simule » suivi de minute, jour, service, clé, coupée, illisible, boucle ou lent.
+ * GRILLE=juste ou GRILLE=decalee : récite la grille de questions (`scripts/grille`), bien ou mal.
  * Les éléments interactifs de `elements-essai` sont écrits à la main, dans la forme demandée au modèle.
  */
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { setTimeout as attendre } from 'node:timers/promises';
+import { reciter } from './grille/recitant.mjs';
 
 const PORT = Number(process.env.PORT ?? 3999);
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
@@ -294,6 +296,10 @@ function choisir({ input: recu, tools = [] }) {
   const derniere = sansAccent((questions.at(-1) ?? '').replace(JOINTES, ''));
   const resultat = input.at(-1)?.type === 'function_result' ? input.at(-1) : null;
 
+  if (process.env.GRILLE) {
+    const recitee = reciter(questions.at(-1) ?? '', resultat, outils, process.env.GRILLE === 'decalee');
+    if (recitee) return recitee;
+  }
   const derniereQuestion = questions.at(-1) ?? '';
   const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurAgent(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
   const element = resultat || jointes ? null : creerElement(derniere, ouvert, outils);
@@ -385,7 +391,7 @@ async function repondre(reponse, demande) {
   for (const mot of (texte ?? 'Voici le début de la réponse, qui va être').match(/\S+\s*/gu)) {
     if (reponse.destroyed) return console.log('  arrêté : l’application a coupé la connexion');
     envoyer({ event_type: 'step.delta', index: 1, delta: { type: 'text', text: mot } });
-    await attendre(pause);
+    if (pause) await attendre(pause);
   }
   return finir(panne === 'coupee' ? 'incomplete' : 'completed');
 }

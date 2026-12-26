@@ -504,12 +504,9 @@ Le code de CODE.md a été monté dans un prototype hors du dépôt, avec les mo
 
 **Pas encore vérifié :**
 
-- la qualité des éléments que Gemini écrira : ceux des esquisses ont été écrits à la main ;
-- si Gemini reconnaît bien une demande vague ou hors du champ, et s'il accepte le schéma de `demander_precision` (une liste dans une liste) : les tests utilisent un modèle simulé ;
-- les éléments dans Firefox et Safari, et les aperçus PDF existants avec la règle `frame-src` ;
-- aucun appel à la vraie API Gemini : prévu à l'étape 8, avec votre clé ;
-- les actions des livraisons 6b à 6d. Les 15 de la 6a ont été exécutées à l'écran le 25/12/2026 (voir DEMARCHE.md) ;
-- la suite complète du backend n'a pas été rejouée.
+- la qualité des réponses et des éléments du vrai Gemini, et s'il accepte nos schémas d'outils : c'est l'objet de l'étape 8, avec la grille de [GRILLE.md](GRILLE.md) ;
+- les éléments dans Safari, et l'impression sur papier ;
+- la fuite restante dans Chrome et Edge (étape 7) : acceptée le 26/12/2026 tant que les données sont factices. Servir les éléments depuis une seconde adresse devient obligatoire avant toute vraie donnée.
 
 ## 7. Questions ouvertes
 

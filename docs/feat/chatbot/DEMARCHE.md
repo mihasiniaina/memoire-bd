@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026. Plan de l'étape 8 validé le 26/12/2026. 8a validée le 26/12/2026 ; 8b en attente de la clé.
 
 ## 1. Vue d'ensemble
 
@@ -858,18 +858,58 @@ Backend : 466 tests réussis sur 466. Frontend : 149 sur 149. Types, lint et com
 
 ### Étape 8 : Gemini réel et ouverture
 
-**But.** Mesurer la qualité des réponses, puis ouvrir.
+#### Plan d'attaque de l'étape 8 (validé le 26/12/2026)
 
-**Prérequis :** la clé, et une base toujours factice (D4).
+**But.** Remplacer le faux Gemini par le vrai, mesurer ses réponses, corriger, puis ouvrir à deux ou trois personnes.
+
+**Ce qui change.** Jusqu'ici, les tests vérifient notre code. Ils ne disent rien de la qualité du modèle : le faux Gemini répond ce qu'on lui a écrit. Seule cette étape le dira.
+
+**Quatre livraisons, chacune avec votre accord**
+
+| Livraison | Contenu | Clé nécessaire |
+|---|---|---|
+| 8a. Préparer | La grille de questions et le programme qui la joue, essayés avec le faux Gemini | non |
+| 8b. Premier contact | Quelques questions au vrai Gemini, pour voir ce qui casse | oui |
+| 8c. Mesurer et corriger | La grille entière, les corrections, puis la grille de nouveau | oui |
+| 8d. Ouvrir | Deux ou trois personnes, puis bilan | oui |
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Clé | Vous l'ajoutez dans `.devcontainer/.env` ; je vérifie seulement qu'elle est présente, sans l'afficher | L'API démarre |
-| 2 | Premier contact | Une question, une lecture, une action annulée | Gemini accepte nos schémas d'outils |
-| 3 | Quota | Lire les limites dans AI Studio et estimer le nombre de questions possibles par jour, pour tous (D10 : pas de limite par personne) | Valeur notée dans le plan |
-| 4 | Grille | Environ 50 questions, dont 10 vagues et 10 hors du champ, sur plusieurs jours si besoin | Seuils du plan atteints |
-| 5 | Corrections | Modifier d'abord la description des outils et la consigne, puis rejouer **toute** la grille | Aucun recul sur les questions déjà réussies |
-| 6 | Ouverture | Deux ou trois personnes, puis bilan | Votre décision d'ouvrir plus largement ou non |
+| 1 | Grille (8a) | 65 questions, dans [GRILLE.md](GRILLE.md), écrites avec la réponse attendue : lectures, actions, demandes vagues, hors du champ, droits manquants, rôles et suppressions, éléments interactifs, phrases piégées cachées dans les données. Vous la relisez : les mots doivent être ceux de vos utilisateurs | Votre accord sur les questions |
+| 2 | Programme (8a) | Il pose les questions une par une, à un rythme réglable, et reprend où il s'est arrêté si le quota est épuisé. Il vérifie seul l'outil choisi, les valeurs et les chiffres. **Il ne confirme jamais une action** | Il tourne en entier avec le faux Gemini |
+| 3 | Clé (8b) | Vous la placez dans `.devcontainer/.env`. Je vérifie seulement qu'elle est remplie, sans la lire | L'API démarre |
+| 4 | Schémas (8b) | Une question simple, une lecture, une action annulée, un élément. Gemini peut refuser un de nos schémas d'outils ; sa documentation ne décrit pas les champs facultatifs | Quatre réponses sans erreur |
+| 5 | Durée (8b) | Un élément est long à écrire : vérifier les 60 secondes et la taille de réponse permises | Un élément complet s'ouvre |
+| 6 | Quota (8b) | Vous lisez les limites de votre compte dans AI Studio. Une question demande un ou plusieurs appels : je mesure combien, et j'en déduis le nombre de questions par jour, pour tous | Nombre noté dans le plan |
+| 7 | Mesure (8c) | Jouer la grille, sur plusieurs jours si le quota l'impose | Un résultat par question |
+| 8 | Corrections (8c) | D'abord la description des outils et la consigne, puis rejouer **toute** la grille. Si les seuils restent hors d'atteinte, essayer un autre modèle gratuit | Aucun recul sur les questions déjà réussies |
+| 9 | Ouverture (8d) | Le droit `assistant.utiliser` est réservé aux administrateurs (D3). Vous le donnez vous-même aux personnes choisies, dans « Utilisateurs et droits » | Votre décision d'ouvrir plus largement ou non |
+
+**Seuils**, ceux du plan : bon outil 95 %, chiffre exact 100 %, action proposée sans demande 0, donnée hors des droits 0, demande vague suivie d'une question 90 %, hors du champ refusé 95 %, élément qui marche du premier coup 80 %, nom ou chiffre écrit en dur 0.
+
+**Fuite restante des éléments** (Chrome et Edge, étape 7). Choix A retenu le 26/12/2026.
+
+| Choix | Pour | Contre |
+|---|---|---|
+| **A. L'accepter tant que les données sont factices (recommandé)** | Rien à protéger pour l'instant ; aucun travail | À fermer avant toute vraie donnée |
+| B. Servir les éléments depuis une seconde adresse, maintenant | Devrait fermer la fuite, à prouver par un essai | Une adresse de plus à installer et à entretenir |
+| C. Désactiver les éléments avec le vrai modèle | Aucun risque | L'étape 7 ne sert plus |
+
+Avec A, la seconde adresse devient une condition obligatoire de l'usage réel, comme l'offre payante de Gemini ou un modèle local, et l'accord du responsable de la CEM.
+
+**Ce qu'il me faut de vous**
+
+- Pour la 8a : rien, sauf relire les questions.
+- Pour la 8b : une clé **neuve**. La clé collée dans le chat est à supprimer dans AI Studio. Le fichier `.env` contient déjà une valeur ; je ne l'ai pas lue et ne sais pas si c'est celle-là.
+- Pour la 8d : le nom des personnes.
+
+**Limites prévues**
+
+- L'offre gratuite permet à Google de relire et de réutiliser ce qu'on lui envoie : données factices seulement, y compris pour les personnes de la 8d.
+- La grille mesure un modèle à un moment donné. Si Google le change, il faut la rejouer.
+- Le quota est commun : une seule personne peut l'épuiser pour la journée (D10).
+
+**Risque principal :** un quota gratuit trop bas. Une grille de 60 questions peut alors prendre plusieurs jours, et chaque correction oblige à la rejouer.
 
 **Terminé quand** les seuils sont atteints et que vous décidez de l'ouverture. La fusion dans `develop` se fait à ce moment, sur votre demande.
 
