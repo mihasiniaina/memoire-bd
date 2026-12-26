@@ -2,6 +2,7 @@ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
 import type { Champ, Valeurs } from './complement.js';
 import type { DocumentAffiche } from './document.js';
+import type { TypeFichier } from './fichier.js';
 
 /** Paramètres d'un outil au format JSON Schema, sous-ensemble accepté en mode strict. */
 export interface SchemaOutil {
@@ -22,6 +23,15 @@ export interface ContexteOutil {
 
 export interface FichierRecu {
   buffer: Buffer;
+  /** Type lu dans le contenu, pour une image. */
+  mimetype?: string;
+}
+
+/** Image déjà enregistrée, montrée sur la carte : l'écran la lit avec les routes de l'application. */
+export interface CarteActuelle {
+  type: 'agent' | 'famille';
+  /** Matricule de l'agent, ou identifiant du membre de la famille. */
+  id: number;
 }
 
 /** Une ligne de la carte de confirmation ; `avant` est absent pour une création. */
@@ -37,6 +47,9 @@ export interface Proposition {
   lignes: LigneProposition[];
   /** Version de la fiche lue, revérifiée à l'exécution (412 si elle a changé). */
   version?: string;
+  /** Ce que la version ne couvre pas, comme le fichier à remplacer : s'il a changé, rien n'est fait. Jamais montré. */
+  etat?: string;
+  carteActuelle?: CarteActuelle;
 }
 
 interface OutilBase<T extends object> {
@@ -76,8 +89,8 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
   libelleJournal: string;
   /** Décision sur laquelle on ne revient pas : une seule carte par réponse. */
   definitive?: boolean;
-  /** PDF à joindre avec « Confirmer ». */
-  fichier?: { libelle: string };
+  /** Fichier à joindre avec « Confirmer ». */
+  fichier?: { libelle: string; type: TypeFichier };
   /**
    * Contrôles sur les valeurs déjà connues, même s'il en manque : un message par champ refusé.
    * L'écran les demande après chaque groupe de champs.

@@ -69,6 +69,10 @@ function conclure({ name, result, is_error: erreur }) {
     return dire(`Attestation ${lu.reference}, ${lu.beneficiaire} : ${lu.etat}.${lu.motifRefus ? ` Motif : ${lu.motifRefus}.` : ''}`);
   }
   if (name === 'lister_motifs_refus') return dire(`Motifs utilisés :\n${lu.motifs.map(({ libelle, utilisations }) => `- ${libelle} : ${utilisations}`).join('\n')}`);
+  if (name === 'lister_agents') {
+    const noms = lu.elements.slice(0, 10).map(({ nom, prenom, matricule, structure, service }) => `- ${nom} ${prenom} (${matricule}), ${[structure, service].filter(Boolean).join(', ')}`);
+    return dire(`${lu.total} agent(s) :\n${noms.join('\n')}`);
+  }
   if (name === 'rechercher_prestataires') {
     const noms = lu.elements.map(({ nom, ville, finConvention }) => `- ${nom}, ${ville}, convention jusqu’au ${finConvention.split('-').reverse().join('/')}`);
     return dire(`${lu.total} prestataire(s) trouvé(s) :\n${noms.slice(0, 10).join('\n')}`);
@@ -190,6 +194,67 @@ function agirSurPrestataire(question, outils) {
   return null;
 }
 
+/** « crée l'agent X, …, à l'agence Y », « X passe à l'agence Y », « ajoute un conjoint à X : … », « change la carte de X ». */
+function agirSurAgent(question, outils) {
+  const phrase = question.trim().replace(/’/g, "'").replace(/[.?!]+$/, '');
+  const dit = (motif) => phrase.match(motif)?.[1]?.trim();
+  const jour = (motif) => dit(motif)?.split('/').reverse().join('-');
+  const preparer = (action, valeurs) =>
+    outils.has('preparer_action')
+      ? appeler('preparer_action', { action, valeurs: Object.entries(valeurs).filter(([, valeur]) => valeur !== undefined).map(([parametre, valeur]) => ({ parametre, valeur })) })
+      : appeler('signaler_limite', { outil: action, demande: 'modifier un agent ou sa famille' });
+  /** Un vrai modèle sépare le nom du prénom. */
+  const identite = (complet) => {
+    const [nom, ...prenom] = (complet ?? '').split(/\s+/).filter(Boolean);
+    return { nom, prenom: prenom.join(' ') || undefined };
+  };
+  const personne = {
+    sexe: /f[ée]minin|femme/i.test(phrase) ? 'FEMININ' : /masculin|homme/i.test(phrase) ? 'MASCULIN' : undefined,
+    dateNaissance: jour(/n[ée]e? le (\d\d\/\d\d\/\d{4})/i),
+  };
+  const structure = dit(/(?:agence|direction)\s+([^,]+?)(?=,|$)/i);
+  const situation = {
+    structureID: structure, codeService: dit(/service\s+([^,]+)/i), fonction: dit(/fonction\s+([^,]+)/i),
+    statutPEC: dit(/statut\s+([^,]+)/i), categorieID: dit(/cat[ée]gorie\s+([^,]+)/i), observationMatricule: dit(/observation\s+([^,]+)/i),
+  };
+  if (/^(cr[ée]e|ajoute)\w*\s+(l'|un )agent/i.test(phrase)) {
+    return preparer('creer_agent', {
+      ...identite(dit(/agent\s+([^,]+)/i)), ...personne, ...situation, matricule: dit(/matricule\s+([^,]+)/i), dateEntree: jour(/entr[ée]e? le (\d\d\/\d\d\/\d{4})/i),
+      backOfficeFrontOffice: /retrait[ée]/i.test(phrase) ? 'RETRAITE' : undefined,
+    });
+  }
+  const membre = /conjoint/i.test(phrase) ? 'conjoint' : /enfant/i.test(phrase) ? 'enfant' : null;
+  if (membre && /^ajoute/i.test(phrase)) {
+    return preparer(`ajouter_${membre}`, { agent: dit(/\s(?:à|de)\s+(?:l'agent\s+)?([^:,]+)/i), ...identite(dit(/:\s*([^,]+)/)), ...personne });
+  }
+  if (/^(change|remplace)\w*.*carte (professionnelle|sociale)/i.test(phrase)) {
+    const qui = dit(/carte \w+ (?:de l'agent |du conjoint |de l'enfant |du |de |d')(.+)$/i);
+    if (/professionnelle/i.test(phrase)) return preparer('changer_carte_professionnelle', { agent: qui });
+    return preparer(`changer_carte_${membre ?? 'enfant'}`, { personne: qui });
+  }
+  const retraite = dit(/^(?:mets |met )?(?:l'agent )?(.*?)\s*(?:à la retraite|passe en retraite|prend sa retraite)/i);
+  if (retraite !== undefined) return preparer('mettre_a_la_retraite', { agent: retraite || undefined });
+  const mute = dit(/^(?:l'agent )?(.+?) passe (?:à|au)\s/i);
+  if (mute) return preparer('modifier_agent', { agent: mute, ...situation });
+  const modifie = phrase.match(/^(?:modifie|corrige)\w*\s+(?:l'|le )?(agent|conjoint|enfant)\s*([^,:]*)/i);
+  if (modifie) {
+    const [, quoi, nom] = modifie;
+    const donnees = { ...identite(dit(/nouveau nom\s+([^,]+)/i)), ...personne };
+    return /agent/i.test(quoi)
+      ? preparer('modifier_agent', { agent: nom || undefined, ...donnees, ...situation })
+      : preparer(`modifier_${quoi.toLowerCase()}`, { personne: nom || undefined, ...donnees });
+  }
+  if (/^(montre|affiche|ouvre)\w*.*(agent|famille|fiche de|carte de)/i.test(phrase)) {
+    const qui = dit(/(?:l'agent|famille de|fiche de|carte de)\s+(.+?)(?: et sa famille)?$/i);
+    return completer(outils, 'afficher_agent', qui ? { agent: qui } : {}, 'afficher un agent');
+  }
+  if (/^(liste|quels|qui sont).*(agents|retrait[ée]s)/i.test(phrase) && !/cat[ée]gorie/i.test(phrase)) {
+    const situationAgent = /retrait[ée]s/i.test(phrase) ? 'RETRAITE' : null;
+    return siPermis(outils, 'lister_agents', { structure: structure ?? null, service: situation.codeService ?? null, situation: situationAgent }, 'lister les agents');
+  }
+  return null;
+}
+
 /** Données jointes par l'application après un choix fait à l'écran. */
 const JOINTES = /\n\n\[Données lues par l’application avec (\w+)\]\n([^]*)$/;
 
@@ -201,7 +266,7 @@ function choisir({ input, tools = [] }) {
   const resultat = input.at(-1)?.type === 'function_result' ? input.at(-1) : null;
 
   const derniereQuestion = questions.at(-1) ?? '';
-  const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
+  const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurAgent(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
   if (demandee) return demandee;
   const panne = derniere.match(/simule\w*\s+.*?\b(minute|jour|service|cle|coupee|illisible|boucle|lent)/)?.[1];
   if (panne === 'boucle') return appeler('resumer_journal', { du: '2026-12', au: '2026-12' });

@@ -13,7 +13,7 @@ import { UpdateProviderUseCase } from '../../provider/use-cases/provider.update.
 import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
 import { ValeurRefusee, type Champ } from '../domain/complement.js';
 import { etatConvention, NOMS_CONVENTION } from '../domain/convention.js';
-import { enClair, jour } from '../domain/etat-affiche.js';
+import { enClair, enJour, jour } from '../domain/etat-affiche.js';
 import { nommerManquants } from '../domain/limite.js';
 import {
   action, consultation, entier, schema, type ContexteOutil, type LigneProposition, type Outil, type Proposition,
@@ -23,7 +23,7 @@ import { CreerPrestataireArgs, ModifierPrestataireArgs, PrestataireArgs } from '
 const { prestataires: DROITS, prestations: DROITS_PRESTATIONS, lieux, categories } = PERMISSIONS;
 const CONSULTE = [DROITS.lire, lieux.lire, categories.lire, DROITS_PRESTATIONS.lire];
 const STATUTS = { PRIVE: 'Privé', PUBLIC: 'Public' } as const;
-const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)' };
+const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)', type: 'pdf' } as const;
 
 /** Informations d'un prestataire, sans ses prestations ni sa convention PDF. */
 type Fiche = Omit<ReadProvider, 'id' | 'prestations' | 'version'>;
@@ -36,7 +36,6 @@ const CHAMPS_FICHE = Object.keys(NOMS_CHAMPS) as (keyof Fiche)[];
 
 const champPrestataire = (question: string): Champ => ({ type: 'prestataire', nom: 'prestataireID', libelle: 'Prestataire', question });
 const periode = (debut: Date, fin: Date) => `Du ${enClair(jour(debut)!)} au ${enClair(jour(fin)!)}`;
-const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
 /** Un texte vidé à l'écran efface la valeur. */
 const ouNul = (texte: string | null | undefined) => (texte === undefined ? undefined : texte || null);
 

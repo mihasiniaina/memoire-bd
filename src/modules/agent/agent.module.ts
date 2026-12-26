@@ -29,6 +29,6 @@ import { OrganizationalStructureModule } from '../organizational-structure/organ
     GetAgentCardUseCase,
     RetireAgentUseCase,
   ],
-  exports: [AgentRepository],
+  exports: [AgentRepository, SaveAgentUseCase, UpdateAgentUseCase, RetireAgentUseCase],
 })
 export class AgentModule {}

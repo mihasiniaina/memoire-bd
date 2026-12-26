@@ -12,6 +12,9 @@ export const jour = (date: Date | null) => date?.toISOString().slice(0, 10) ?? n
 /** `2026-12-28` → `28/12/2026`. */
 export const enClair = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
+/** Jour d'une date reçue en texte ou déjà convertie. */
+export const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
+
 /** États affichés par l'application : « utilisée » et « expirée » se déduisent des dates. */
 export function etatAffiche(a: ReadAttestation, aujourdhui: string): EtatAffiche {
   if (a.statut !== 'VALIDEE') return a.statut;

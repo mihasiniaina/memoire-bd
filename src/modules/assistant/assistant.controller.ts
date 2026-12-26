@@ -199,7 +199,7 @@ export class AssistantController {
     return this.conversations.preparer(utilisateur, id, outil, bruts);
   }
 
-  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. Le PDF éventuel va au stockage, jamais au modèle. */
+  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. Le fichier éventuel va au stockage, jamais au modèle. */
   @Post('actions/:id/confirmation')
   @HttpCode(200)
   @SansNotification()

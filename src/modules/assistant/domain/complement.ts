@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
+import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import type { EtatAffiche } from './etat-affiche.js';
 import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
 
@@ -11,6 +12,8 @@ export interface OptionChamp {
   libelle: string;
   /** Autre façon de nommer la même option, par exemple un nom sans son code. */
   nom?: string;
+  /** Valeur du champ `depend` avec laquelle cette option est possible, comme la direction d'un service. */
+  pour?: string;
 }
 
 /** Ce que l'écran demande pour remplir un ou plusieurs paramètres d'un outil. */
@@ -25,8 +28,16 @@ export interface Champ {
   groupe?: string;
   /** Valeurs possibles d'un `choix` ou d'une `liste`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
   options?: (connues: Valeurs) => Promise<OptionChamp[]>;
-  /** Champ prestataire dont dépendent les options : le changer change la liste. */
+  /** Champ dont dépendent les options : le changer change la liste. */
   depend?: string;
+  /** Valeurs de `depend` avec lesquelles ce champ a un sens ; avec une autre, il n'est ni demandé ni gardé. */
+  pour?: readonly string[];
+  /** Lien de famille accepté pour une `personne` ; absent : tous. */
+  parmi?: CodeFamille;
+  /** Valeur proposée tant que l'utilisateur n'en a pas donné. */
+  propose?: () => Promise<string>;
+  /** Précision affichée sous le champ. */
+  aide?: string;
   /** Jours permis d'une `date`, AAAA-MM-JJ inclus. */
   bornes?: () => Bornes;
   /** Longueur d'un `texte`, 100 par défaut. */
@@ -68,6 +79,9 @@ export interface ChampAffiche {
   obligatoire: boolean;
   options?: OptionChamp[];
   depend?: string;
+  pour?: readonly string[];
+  parmi?: CodeFamille;
+  aide?: string;
   min?: string;
   max?: string;
   longueur?: number;
@@ -124,7 +138,7 @@ const VALEURS = {
 export const PREPARER_ACTION = 'preparer_action';
 
 /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
-const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
+const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', personne: ', nom ou matricule', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
 
 const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts }: Champ): string =>
   ecarts

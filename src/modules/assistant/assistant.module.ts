@@ -3,6 +3,8 @@ import { AuditModule } from '../../infrastructure/audit/audit.module.js';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module.js';
 import { StorageModule } from '../../infrastructure/storage/storage.module.js';
 import { AgentCategoryModule } from '../agent-category/agent-category.module.js';
+import { AgentFamilyModule } from '../agent-family/agent-family.module.js';
+import { AgentModule } from '../agent/agent.module.js';
 import { AttestationModule } from '../attestation/attestation.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { BeneficiaryModule } from '../beneficiary/beneficiary.module.js';
@@ -17,6 +19,7 @@ import { AssistantController } from './assistant.controller.js';
 import type { Outil } from './domain/outil.js';
 import { GeminiAdapter } from './modele/gemini.adapter.js';
 import { ModeleLangage } from './modele/modele.port.js';
+import { OutilsAgents } from './outils/agents.outils.js';
 import { OutilsAttestations } from './outils/attestations.outils.js';
 import { OutilsConsultation } from './outils/consultation.outils.js';
 import { OutilsPrestataires } from './outils/prestataires.outils.js';
@@ -30,7 +33,7 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
 /** Assistant : traduit une conversation en appels aux cas d'usage existants. */
 @Module({
   imports: [
-    AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AttestationModule, BeneficiaryModule, JournalModule,
+    AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AgentFamilyModule, AgentModule, AttestationModule, BeneficiaryModule, JournalModule,
     LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule, StorageModule,
   ],
   controllers: [AssistantController],
@@ -40,9 +43,10 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
     OutilsReferentiels,
     OutilsAttestations,
     OutilsPrestataires,
+    OutilsAgents,
     {
       provide: OUTILS,
-      inject: [OutilsConsultation, OutilsAttestations, OutilsPrestataires, OutilsReferentiels],
+      inject: [OutilsConsultation, OutilsAttestations, OutilsPrestataires, OutilsAgents, OutilsReferentiels],
       useFactory: (...sources: { outils: readonly Outil[] }[]) => sources.flatMap(({ outils }) => outils),
     },
     ExecuteurOutilsService,

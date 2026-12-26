@@ -1,6 +1,6 @@
 # Assistant : code à implémenter
 
-Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis et les livraisons 6a, 6b et 6c sont dans `src/` ; le reste n'y est pas encore.
+Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis et les livraisons 6a à 6d sont dans `src/` ; le reste n'y est pas encore.
 
 ## Backend (`memoire-bd`)
 
@@ -3588,7 +3588,7 @@ http
 
 ### Étape 5 bis : moyens de compléter une demande
 
-Code tel qu’il est dans `src/`, en différence avec l’étape 5. Les fichiers nouveaux sont dans leur version actuelle, livraisons 6a à 6c comprises.
+Code tel qu’il est dans `src/`, en différence avec l’étape 5. Les fichiers nouveaux sont dans leur version actuelle, livraisons 6a à 6d comprises.
 
 #### Nouveau : `prisma/migrations/20261227090000_assistant_complement/migration.sql`
 
@@ -3602,6 +3602,7 @@ ALTER TABLE "assistant"."messages" ADD COLUMN "complement" JSONB;
 ```ts
 import { BadRequestException } from '@nestjs/common';
 import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
+import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import type { EtatAffiche } from './etat-affiche.js';
 import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
 
@@ -3613,6 +3614,8 @@ export interface OptionChamp {
   libelle: string;
   /** Autre façon de nommer la même option, par exemple un nom sans son code. */
   nom?: string;
+  /** Valeur du champ `depend` avec laquelle cette option est possible, comme la direction d'un service. */
+  pour?: string;
 }
 
 /** Ce que l'écran demande pour remplir un ou plusieurs paramètres d'un outil. */
@@ -3627,8 +3630,16 @@ export interface Champ {
   groupe?: string;
   /** Valeurs possibles d'un `choix` ou d'une `liste`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
   options?: (connues: Valeurs) => Promise<OptionChamp[]>;
-  /** Champ prestataire dont dépendent les options : le changer change la liste. */
+  /** Champ dont dépendent les options : le changer change la liste. */
   depend?: string;
+  /** Valeurs de `depend` avec lesquelles ce champ a un sens ; avec une autre, il n'est ni demandé ni gardé. */
+  pour?: readonly string[];
+  /** Lien de famille accepté pour une `personne` ; absent : tous. */
+  parmi?: CodeFamille;
+  /** Valeur proposée tant que l'utilisateur n'en a pas donné. */
+  propose?: () => Promise<string>;
+  /** Précision affichée sous le champ. */
+  aide?: string;
   /** Jours permis d'une `date`, AAAA-MM-JJ inclus. */
   bornes?: () => Bornes;
   /** Longueur d'un `texte`, 100 par défaut. */
@@ -3670,6 +3681,9 @@ export interface ChampAffiche {
   obligatoire: boolean;
   options?: OptionChamp[];
   depend?: string;
+  pour?: readonly string[];
+  parmi?: CodeFamille;
+  aide?: string;
   min?: string;
   max?: string;
   longueur?: number;
@@ -3726,7 +3740,7 @@ const VALEURS = {
 export const PREPARER_ACTION = 'preparer_action';
 
 /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
-const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
+const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', personne: ', nom ou matricule', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
 
 const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts }: Champ): string =>
   ecarts
@@ -3845,6 +3859,7 @@ import { messageClient } from '../../../common/errors/message-client.js';
 import { cleTexte } from '../../../common/utils/cle-texte.js';
 import { periodeMois } from '../../../common/utils/periode-mois.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import {
   parametresDe, ValeurRefusee, type Bornes, type Champ, type ChampAffiche, type Complement, type OptionChamp, type TypeChamp, type Valeurs,
 } from '../domain/complement.js';
@@ -3893,11 +3908,11 @@ export class ComplementsService {
     demander: readonly string[],
     utilisateur: UtilisateurAuthentifie,
   ): Promise<Complement> {
-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur, false);
+    const { complement, erreurs, reste, sansObjet } = await this.lire(outil, valeurs, utilisateur, false);
     // Une question suffit : ce qu'une action accepte en plus est proposé en même temps, sauf si cela dépend de la fiche choisie.
     const avecFacultatifs = outil.genre === 'action' && !outil.actuels && Object.keys(erreurs).length > 0;
     const propose = (champ: ChampAffiche) =>
-      reste.includes(champ.nom) || avecFacultatifs || parametresDe(champ).some((nom) => demander.includes(nom));
+      reste.includes(champ.nom) || (avecFacultatifs && !sansObjet.includes(champ.nom)) || parametresDe(champ).some((nom) => demander.includes(nom));
     complement.demandes = complement.champs
       .filter((champ) => champ.nom in erreurs || (!(champ.nom in complement.libelles) && propose(champ)))
       .map(({ nom }) => nom);
@@ -3943,19 +3958,31 @@ export class ComplementsService {
     };
     const erreurs: Record<string, string> = {};
     const redemandes: string[] = [];
+    const sansObjet: string[] = [];
+    const deduits: string[] = [];
     for (const champ of outil.champs) {
       const { nom, facultatif, type } = champ;
-      const options = (await champ.options?.(complement.valeurs)) ?? [];
-      complement.champs.push(await afficher(champ, options, complement.valeurs, utilisateur));
+      const toutes = (await champ.options?.(complement.valeurs)) ?? [];
+      complement.champs.push(await afficher(champ, toutes, complement.valeurs, utilisateur));
+      const parent = champ.depend === undefined ? undefined : complement.valeurs[champ.depend];
+      const options = parent === undefined ? toutes : toutes.filter(({ pour }) => pour === undefined || pour === parent);
+      // Une agence n'a pas de service, un retraité n'a pas de fonction : ni demandé, ni gardé.
+      if (parent !== undefined && ((champ.pour && !champ.pour.includes(String(parent))) || (toutes.length > 0 && options.length === 0))) {
+        sansObjet.push(nom);
+        continue;
+      }
       const lu = type === 'liste'
         ? await lireListe(champ, options, valeurs, complement.valeurs, saisi, utilisateur)
         : await this.lireChamp(champ, options, valeurs, utilisateur);
       if (!lu) {
-        if (!facultatif) erreurs[nom] = MANQUE[type];
+        const propose = saisi ? undefined : await champ.propose?.();
+        if (propose !== undefined) Object.assign(complement, { valeurs: { ...complement.valeurs, [nom]: propose }, libelles: { ...complement.libelles, [nom]: propose } });
+        else if (!facultatif) erreurs[nom] = MANQUE[type];
       } else if ('attente' in lu) {
         Object.assign(complement.valeurs, lu.attente);
       } else if ('erreur' in lu) {
-        erreurs[nom] = lu.erreur;
+        const ailleurs = type === 'choix' && parent !== undefined && nom in valeurs ? choisir(toutes, String(valeurs[nom])) : undefined;
+        erreurs[nom] = ailleurs ? `« ${ailleurs.libelle} » ne va pas avec « ${complement.libelles[champ.depend!]} ».` : lu.erreur;
         if (lu.recherche) complement.recherches[nom] = lu.recherche;
         if (lu.saisie) complement.valeurs[nom] = lu.saisie;
         // Ce qui est retenu d'une liste reste lisible quand elle est refermée.
@@ -3964,6 +3991,8 @@ export class ComplementsService {
       } else {
         Object.assign(complement.valeurs, lu.valeurs);
         complement.libelles[nom] = lu.libelle;
+        // « Au service Paie » dit aussi la direction. À l'écran, l'utilisateur l'a déjà choisie.
+        if (!saisi) deduits.push(...remonter(complement, erreurs, nom));
       }
     }
     if (outil.genre === 'action' && outil.controler) {
@@ -3975,6 +4004,10 @@ export class ComplementsService {
     let reste: string[] = [];
     if (outil.genre === 'action' && outil.actuels && outil.champs.every(({ nom, facultatif }) => facultatif || !(nom in erreurs))) {
       complement.actuels = await outil.actuels(complement.valeurs);
+      for (const nom of deduits.filter((deduit) => complement.libelles[deduit] === complement.actuels![deduit])) {
+        delete complement.valeurs[nom];
+        delete complement.libelles[nom];
+      }
       if (Object.keys(erreurs).length === 0) {
         const modifiables = Object.keys(complement.actuels);
         if (!modifiables.some((nom) => nom in complement.valeurs)) reste = modifiables;
@@ -3985,7 +4018,7 @@ export class ComplementsService {
       // La valeur refusée reste dans le champ, sans passer pour acceptée.
       for (const nom of Object.keys(erreurs)) delete complement.libelles[nom];
     }
-    return { complement, erreurs, reste, redemandes };
+    return { complement, erreurs, reste, redemandes, sansObjet };
   }
 
   /** Règles de l'API puis préparation, sans rien enregistrer : un refus se voit avant la carte. */
@@ -4004,7 +4037,7 @@ export class ComplementsService {
   }
 
   private async lireChamp(
-    { type, nom, depend, longueur = TEXTE_MAX, bornes, etats = ETATS }: Champ,
+    { type, nom, depend, longueur = TEXTE_MAX, bornes, etats = ETATS, parmi }: Champ,
     options: readonly OptionChamp[],
     valeurs: Valeurs,
     utilisateur: UtilisateurAuthentifie,
@@ -4033,8 +4066,11 @@ export class ComplementsService {
         return null; // Lue par `lireListe`.
       case 'personne':
         return this.identifier(nom, valeur, 'Personne introuvable : choisissez-en une autre.', async () => {
-          const trouvees = await this.chercher<{ idp: string; nom: string; prenom: string; matricule: number }>('rechercher_personnes', { recherche: valeur }, utilisateur);
-          const personne = trouvees.find(({ idp }) => idp === valeur) ?? seul(trouvees, valeur, (p) => `${p.nom} ${p.prenom}`);
+          const toutes = await this.chercher<PersonneTrouvee>('rechercher_personnes', { recherche: valeur }, utilisateur);
+          const trouvees = toutes.filter(({ type: lien }) => !parmi || lien === parmi);
+          // Un conjoint porte le matricule de son agent : il désigne quelqu'un s'il est le seul.
+          const memeMatricule = parmi ? trouvees.filter(({ matricule }) => String(matricule) === valeur.replace(/^0+/, '')) : [];
+          const personne = trouvees.find(({ idp }) => idp === valeur) ?? (memeMatricule.length === 1 ? memeMatricule[0] : undefined) ?? seul(trouvees, valeur, (p) => `${p.nom} ${p.prenom}`);
           return personne && { valeur: personne.idp, libelle: `${personne.nom} ${personne.prenom}, matricule ${personne.matricule}` };
         });
       case 'prestataire':
@@ -4086,6 +4122,14 @@ export class ComplementsService {
   }
 }
 
+interface PersonneTrouvee {
+  idp: string;
+  nom: string;
+  prenom: string;
+  matricule: number;
+  type: CodeFamille;
+}
+
 interface AttestationTrouvee {
   id: number;
   reference: string;
@@ -4093,6 +4137,19 @@ interface AttestationTrouvee {
   beneficiaire: string;
   prestation: string;
   datePEC: string;
+}
+
+/** Remplit les champs dont dépend l'option choisie, s'ils n'ont pas été donnés. Renvoie leurs noms. */
+function remonter({ champs, valeurs, libelles }: Complement, erreurs: Record<string, string>, nom: string): string[] {
+  const { depend, options } = champs.find((champ) => champ.nom === nom)!;
+  const pour = options?.find(({ valeur }) => valeur === valeurs[nom])?.pour;
+  const parent = champs.find((champ) => champ.nom === depend);
+  const option = parent?.options?.find(({ valeur }) => valeur === pour);
+  if (!parent || !option || parent.nom in valeurs || (parent.nom in erreurs && erreurs[parent.nom] !== MANQUE[parent.type])) return [];
+  valeurs[parent.nom] = option.valeur;
+  libelles[parent.nom] = option.libelle;
+  delete erreurs[parent.nom];
+  return [parent.nom, ...remonter({ champs, valeurs, libelles } as Complement, erreurs, parent.nom)];
 }
 
 /** Mêmes mots dans n'importe quel ordre : « Marie Rabe » vaut « RABE Marie ». */
@@ -4145,14 +4202,17 @@ async function lireListe(
 }
 
 async function afficher(
-  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
+  { type, nom, libelle, question, facultatif, options: liste, depend, pour, parmi, aide, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
   options: readonly OptionChamp[], connues: Valeurs, { permissions }: UtilisateurAuthentifie,
 ): Promise<ChampAffiche> {
   const coches = await ecarts?.depart(connues);
   return {
     type, nom, libelle, question, obligatoire: !facultatif,
-    ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle })) }),
+    ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle, ...(option.pour && { pour: option.pour }) })) }),
     ...(depend && { depend }),
+    ...(pour && { pour }),
+    ...(parmi && { parmi }),
+    ...(aide && { aide }),
     ...bornes?.(),
     ...(type === 'texte' && { longueur: longueur ?? TEXTE_MAX }),
     ...(long && { long }),
@@ -4184,7 +4244,10 @@ function choisir(options: readonly OptionChamp[], saisie: string): OptionChamp |
   if (exacte) return exacte;
   const cle = cleTexte(saisie);
   const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? ''].some((texte) => cleTexte(texte) === cle)) : [];
-  return proches.length === 1 ? proches[0] : undefined;
+  if (proches.length > 0 || cle.length < 3) return proches.length === 1 ? proches[0] : undefined;
+  // « Toamasina » pour « Agence Toamasina » : la fin du nom, en mots entiers, si elle n'en désigne qu'un.
+  const finales = options.filter(({ nom }) => nom && cleTexte(nom).endsWith(` ${cle}`));
+  return finales.length === 1 ? finales[0] : undefined;
 }
 
 function lirePeriode(valeurs: Valeurs): Lecture {
@@ -5634,6 +5697,7 @@ import { join } from 'node:path';
 import { ACTION_METIER_METADATA } from '../../../infrastructure/journalisation/action-metier.decorator.js';
 import { PERMISSIONS_METADATA } from '../../securite/authorization/require-permissions.decorator.js';
 import type { Outil, OutilAction } from '../domain/outil.js';
+import { OutilsAgents } from './agents.outils.js';
 import { OutilsAttestations } from './attestations.outils.js';
 import { OutilsPrestataires } from './prestataires.outils.js';
 import { OutilsReferentiels } from './referentiels.outils.js';
@@ -5649,9 +5713,6 @@ const EXCLUES: [RegExp, string][] = [
   [/ \/assistant\//, 'l’assistant lui-même'],
   [/ \/notifications\//, 'marquer comme lu : se fait en ouvrant le panneau'],
 ];
-const A_VENIR: [RegExp, string][] = [
-  [/ \/(agents|agent-families)(\/|$)/, '6d'],
-];
 
 interface Route {
   cle: string;
@@ -5662,7 +5723,7 @@ interface Route {
 const MODULES = join(process.cwd(), 'src', 'modules');
 const routes: Route[] = [];
 const absent = null as never;
-const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires].flatMap(
+const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires, OutilsAgents].flatMap(
   (Classe) => new (Classe as unknown as new (...a: never[]) => { outils: readonly Outil[] })(...Array<never>(21).fill(absent)).outils,
 );
 const actions = outils.filter((outil): outil is OutilAction<never> => outil.genre === 'action');
@@ -5690,15 +5751,15 @@ beforeAll(async () => {
   }
 }, 60_000);
 
-it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
+it('classe chaque route d’écriture : faite ou exclue', () => {
   expect(routes.length).toBeGreaterThan(50);
   const faites = new Set(actions.map(({ route }) => route));
-  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...[...EXCLUES, ...A_VENIR].map(([motif]) => motif.test(cle))].filter(Boolean).length]);
+  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...EXCLUES.map(([motif]) => motif.test(cle))].filter(Boolean).length]);
   expect(classement.filter(([, fois]) => fois !== 1)).toEqual([]);
 });
 
 it('reprend les droits et le libellé de journal de la route', () => {
-  expect(actions).toHaveLength(24);
+  expect(actions).toHaveLength(34);
   for (const { nom, route, permissions, libelleJournal } of actions) {
     const reelle = routes.find(({ cle }) => cle === route);
     expect([nom, reelle?.droits, reelle?.journal]).toEqual([nom, permissions, libelleJournal]);
@@ -6794,9 +6855,10 @@ Code tel qu’il est dans `src/`, en différence avec la livraison 6a.
 export type DocumentAffiche =
   | { type: 'attestation'; attestation: number }
   | { type: 'prestataire'; prestataire: number }
+  | { type: 'agent'; agent: number }
   | { type: 'journal'; du: string; au: string };
 
-export const TYPES_DOCUMENT = ['attestation', 'prestataire', 'journal'] as const satisfies readonly DocumentAffiche['type'][];
+export const TYPES_DOCUMENT = ['attestation', 'prestataire', 'agent', 'journal'] as const satisfies readonly DocumentAffiche['type'][];
 
 const estDocument = (valeur: unknown): valeur is DocumentAffiche =>
   valeur !== null && typeof valeur === 'object' && 'type' in valeur && TYPES_DOCUMENT.some((type) => type === valeur.type);
@@ -6811,6 +6873,8 @@ export function texteDocument(document: DocumentAffiche): string {
       return `Fiche de l’attestation ${document.attestation} affichée, avec ses boutons.`;
     case 'prestataire':
       return `Fiche du prestataire (identifiant ${document.prestataire}) affichée, avec sa convention.`;
+    case 'agent':
+      return `Fiche de l’agent (matricule ${document.agent}) affichée, avec sa famille et les cartes.`;
     case 'journal':
       return `Journal de ${document.du} à ${document.au} affiché, avec son bouton de téléchargement.`;
   }
@@ -6833,6 +6897,9 @@ export const NOMS_ETATS: Record<EtatAffiche, string> = {
 export const jour = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 /** `2026-12-28` → `28/12/2026`. */
 export const enClair = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
+
+/** Jour d'une date reçue en texte ou déjà convertie. */
+export const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
 
 /** États affichés par l'application : « utilisée » et « expirée » se déduisent des dates. */
 export function etatAffiche(a: ReadAttestation, aujourdhui: string): EtatAffiche {
@@ -8701,7 +8768,7 @@ import { UpdateProviderUseCase } from '../../provider/use-cases/provider.update.
 import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
 import { ValeurRefusee, type Champ } from '../domain/complement.js';
 import { etatConvention, NOMS_CONVENTION } from '../domain/convention.js';
-import { enClair, jour } from '../domain/etat-affiche.js';
+import { enClair, enJour, jour } from '../domain/etat-affiche.js';
 import { nommerManquants } from '../domain/limite.js';
 import {
   action, consultation, entier, schema, type ContexteOutil, type LigneProposition, type Outil, type Proposition,
@@ -8711,7 +8778,7 @@ import { CreerPrestataireArgs, ModifierPrestataireArgs, PrestataireArgs } from '
 const { prestataires: DROITS, prestations: DROITS_PRESTATIONS, lieux, categories } = PERMISSIONS;
 const CONSULTE = [DROITS.lire, lieux.lire, categories.lire, DROITS_PRESTATIONS.lire];
 const STATUTS = { PRIVE: 'Privé', PUBLIC: 'Public' } as const;
-const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)' };
+const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)', type: 'pdf' } as const;
 
 /** Informations d'un prestataire, sans ses prestations ni sa convention PDF. */
 type Fiche = Omit<ReadProvider, 'id' | 'prestations' | 'version'>;
@@ -8724,7 +8791,6 @@ const CHAMPS_FICHE = Object.keys(NOMS_CHAMPS) as (keyof Fiche)[];
 
 const champPrestataire = (question: string): Champ => ({ type: 'prestataire', nom: 'prestataireID', libelle: 'Prestataire', question });
 const periode = (debut: Date, fin: Date) => `Du ${enClair(jour(debut)!)} au ${enClair(jour(fin)!)}`;
-const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
 /** Un texte vidé à l'écran efface la valeur. */
 const ouNul = (texte: string | null | undefined) => (texte === undefined ? undefined : texte || null);
 
@@ -10253,305 +10319,1792 @@ it('refuse sans le droit, en le nommant', () => {
    if (/personne|agent/.test(derniere)) return siPermis(outils, 'rechercher_personnes', { recherche: cherche }, 'chercher une personne');
 ```
 
-### Étape 6d : actions du prototype
+### Étape 6d : agents et familles
 
-Prototype d’avant l’élargissement du périmètre : il sera adapté à la mécanique de la 6a.
+Code tel qu’il est dans `src/`, en différence avec la livraison 6c.
 
-#### Nouveau : `src/modules/assistant/outils/gestion.outils.ts`
+#### Nouveau : `src/modules/assistant/domain/fichier.ts`
 
 ```ts
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { ReadAgentUseCase } from '../../agent/use-cases/agent.read.js';
+/** Fichiers qu'une carte de confirmation peut demander. Le contenu fait foi : ni le nom, ni le type annoncé. */
+export const TYPES_FICHIER = ['pdf', 'image'] as const;
+export type TypeFichier = (typeof TYPES_FICHIER)[number];
+
+export const MANQUE_FICHIER: Record<TypeFichier, string> = {
+  pdf: 'Choisissez le PDF pour confirmer.',
+  image: 'Choisissez l’image pour confirmer.',
+};
+export const FAUX_FICHIER: Record<TypeFichier, string> = {
+  pdf: 'Ce fichier n’est pas un PDF. Choisissez un autre fichier.',
+  image: 'Ce fichier n’est pas une image PNG, JPEG ou WebP. Choisissez un autre fichier.',
+};
+
+/** Type MIME d'après les premiers octets ; `undefined` si le contenu n'est pas du type attendu. */
+export function lireType(contenu: Buffer, attendu: TypeFichier): string | undefined {
+  const debut = contenu.subarray(0, 12).toString('latin1');
+  if (attendu === 'pdf') return debut.startsWith('%PDF-') ? 'application/pdf' : undefined;
+  if (debut.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (debut.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  return debut.startsWith('RIFF') && debut.endsWith('WEBP') ? 'image/webp' : undefined;
+}
+```
+
+#### Nouveau : `src/modules/assistant/outils/agents.outils.ts`
+
+```ts
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { dateAujourdhuiAntananarivo } from '../../../common/date.util.js';
+import type { ImageCategory } from '../../../common/settings/storage.settings.js';
+import { cleTexte } from '../../../common/utils/cle-texte.js';
+import { sansFiltreSuppression } from '../../../infrastructure/prisma/extension/soft-delete.extension.js';
+import { FileStorageService } from '../../../infrastructure/storage/file-storage.service.js';
+import { ReadAgentCategoryUseCase } from '../../agent-category/use-cases/agent-category.read.js';
+import { FamilleAgentRepository } from '../../agent-family/repositories/agent-family.repository.js';
+import type { ReadAgentFamily } from '../../agent-family/types/agent-family.types.js';
+import { SaveConjointUseCase } from '../../agent-family/use-cases/conjoint.save.js';
+import { UpdateConjointUseCase } from '../../agent-family/use-cases/conjoint.update.js';
+import { SaveEnfantUseCase } from '../../agent-family/use-cases/enfant.save.js';
+import { UpdateEnfantUseCase } from '../../agent-family/use-cases/enfant.update.js';
+import { AgentRepository } from '../../agent/repositories/agent.repository.js';
+import { BackOfficeFrontOffice } from '../../agent/types/agent.enum.types.js';
+import { AgentType, StatutPEC, type ReadPersonneAgent } from '../../agent/types/agent.types.js';
+import { RetireAgentUseCase } from '../../agent/use-cases/agent.retire.js';
+import { SaveAgentUseCase } from '../../agent/use-cases/agent.save.js';
 import { UpdateAgentUseCase } from '../../agent/use-cases/agent.update.js';
-import { choisirPrestation } from '../../attestation/domain/prestation-attestation.js';
-import { CreateAttestationDto } from '../../attestation/dtos/create-attestation.dto.js';
-import { AttestationRepository } from '../../attestation/repositories/attestation.repository.js';
-import { ReviewAttestationUseCase } from '../../attestation/use-cases/attestation.review.js';
-import { SaveAttestationUseCase } from '../../attestation/use-cases/attestation.save.js';
 import { BeneficiaryRepository } from '../../beneficiary/repositories/beneficiary.repository.js';
-import { SaveLieuUseCase } from '../../location/use-cases/location.save.js';
-import { SavePrestationUseCase } from '../../prestation/use-cases/prestation.save.js';
-import { ProviderRepository } from '../../provider/repositories/provider.repository.js';
+import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
+import { buildCodeFamille } from '../../beneficiary/utils/build-idp.js';
+import { ReadAllAgencesUseCase } from '../../organizational-structure/use-cases/agence.read.js';
+import { ReadAllDirectionsUseCase } from '../../organizational-structure/use-cases/direction.read.js';
+import { Sexe } from '../../personne/personne.types.js';
 import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
-import { DemandeSuppressionService } from '../../suppression/demande-suppression.service.js';
-import { RESSOURCES_RACINES } from '../../suppression/domain/graphe-suppression.js';
-import { PERMISSION_SUPPRESSION_PAR_RACINE } from '../../suppression/domain/permission-par-racine.js';
+import { ValeurRefusee, type Champ, type OptionChamp, type Valeurs } from '../domain/complement.js';
+import { enClair, enJour, jour } from '../domain/etat-affiche.js';
 import {
-  action, choix, entier, facultatif, schema, texte,
-  type LigneProposition, type Outil, type Proposition,
+  action, choix, consultation, facultatif, schema, texte, type ContexteOutil, type LigneProposition, type Outil, type Proposition,
 } from '../domain/outil.js';
 import {
-  DemanderSuppressionArgs, IdentifiantArgs, ModifierAgentArgs, NomArgs, RefuserAttestationArgs,
+  AgentArgs, AjouterMembreArgs, CreerAgentArgs, ListeAgentsArgs, MembreArgs, ModifierAgentArgs, ModifierMembreArgs, SITUATIONS,
 } from '../dtos/arguments-outils.dto.js';
 
-const jour = (date: Date) => date.toLocaleDateString('fr-FR', { timeZone: 'UTC' });
-const CHAMPS_AGENT = {
-  nom: 'Nom',
-  prenom: 'Prénom',
-  fonction: 'Fonction',
-  observationMatricule: 'Observation',
-} as const;
+const { agents: DROITS, famillesAgents: DROITS_FAMILLES, structures, categories, beneficiaires } = PERMISSIONS;
+const CONSULTE = [DROITS.lire, structures.lire, categories.lire, beneficiaires.lire];
+const CONSULTE_FAMILLE = [DROITS_FAMILLES.lire, DROITS.lire, beneficiaires.lire];
+const NAISSANCE_MIN = '1900-01-01';
+const LIGNES_MAXIMUM = 30;
 
-/**
- * Outils d'écriture. `preparer` lit la base et décrit l'effet ; `executer` appelle le
- * cas d'usage de l'API : règles métier, journal et notifications sont les mêmes.
- */
+const { AGENCE, DIRECTION, RETRAITE } = BackOfficeFrontOffice;
+const AFFECTATIONS: Record<BackOfficeFrontOffice, string> = { AGENCE: 'Agence', DIRECTION: 'Direction', RETRAITE: 'Retraité' };
+const NOMS_SITUATIONS = { EN_ACTIVITE: 'En activité', RETRAITE: 'Retraité' } as const;
+const SEXES: Record<Sexe, string> = { MASCULIN: 'Masculin', FEMININ: 'Féminin' };
+const STATUTS: Record<StatutPEC, string> = {
+  AGENT: 'Agent', CHEF_SERVICE: 'Chef de service', CHEF_AGENCE: 'Chef d’agence', DIRECTEUR: 'Directeur',
+};
+
+/** Ce qui se modifie sur un agent. Le matricule n'en fait pas partie : il ne change plus après la création. */
+type Fiche = Omit<CreerAgentArgs, 'matricule'>;
+const NOMS_CHAMPS = {
+  nom: 'Nom', prenom: 'Prénom', sexe: 'Sexe', dateNaissance: 'Date de naissance', dateEntree: 'Date d’entrée',
+  backOfficeFrontOffice: 'Affectation', structureID: 'Agence ou direction', codeService: 'Service', fonction: 'Fonction',
+  statutPEC: 'Statut PEC', categorieID: 'Catégorie', observationMatricule: 'Observation',
+} as const satisfies Record<keyof Fiche, string>;
+const CHAMPS_FICHE = Object.keys(NOMS_CHAMPS) as (keyof Fiche)[];
+const FEMININS: (keyof Fiche)[] = ['fonction', 'categorieID', 'observationMatricule'];
+
+type Identite = Pick<Fiche, 'nom' | 'prenom' | 'sexe' | 'dateNaissance'>;
+const CHAMPS_IDENTITE = ['nom', 'prenom', 'sexe', 'dateNaissance'] as const satisfies readonly (keyof Identite)[];
+
+type LienFamille = Exclude<CodeFamille, 'AGENT'>;
+const MEMBRES = {
+  CONJOINT: { cle: 'conjoint', le: 'le conjoint', un: 'un conjoint', dUn: 'd’un conjoint', route: 'spouses' },
+  ENFANT: { cle: 'enfant', le: 'l’enfant', un: 'un enfant', dUn: 'd’un enfant', route: 'children' },
+} as const satisfies Record<LienFamille, object>;
+
+const enOptions = <T extends string>(noms: Record<T, string>, valeurs = Object.keys(noms) as T[]): OptionChamp[] =>
+  valeurs.map((valeur) => ({ valeur, libelle: noms[valeur] }));
+/** Nom suivi de son code, comme dans la page Agents : deux services peuvent porter le même nom. */
+const nommer = (nom: string, code: string) => (nom === code ? nom : `${nom} (${code})`);
+const nomComplet = ({ nom, prenom }: { nom: string; prenom: string }) => `${nom} ${prenom}`;
+const nomAgent = (agent: ReadPersonneAgent) => `${nomComplet(agent)} (${agent.agent.matricule})`;
+const memePersonne = (a: Omit<Identite, 'sexe'>, b: Omit<Identite, 'sexe'>) =>
+  cleTexte(nomComplet(a)) === cleTexte(nomComplet(b)) && enJour(a.dateNaissance) === enJour(b.dateNaissance);
+const texteIdentite = ({ nom, prenom, sexe, dateNaissance }: Identite) => ({ nom, prenom, sexe: SEXES[sexe], dateNaissance: enClair(enJour(dateNaissance)!) });
+const refuser = (erreurs: Record<string, string>) => {
+  if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
+};
+const dejaActuelle = (donnes: string[]) => new ValeurRefusee(Object.fromEntries(donnes.map((champ) => [champ, 'C’est déjà la valeur actuelle.'])));
+
+const champAgent: Champ = { type: 'personne', nom: 'agent', libelle: 'Agent', question: 'Quel agent ?', parmi: 'AGENT' };
+const champMembre = (lien: LienFamille): Champ => ({
+  type: 'personne', nom: 'personne', libelle: lien === 'CONJOINT' ? 'Conjoint' : 'Enfant', question: `Quel ${MEMBRES[lien].cle} ?`, parmi: lien,
+});
+
+/** Agents et familles : les opérations sont celles de l'API, les contrôles se font avant d'afficher la carte. */
 @Injectable()
-export class OutilsGestion {
+export class OutilsAgents {
   constructor(
     private readonly beneficiaires: BeneficiaryRepository,
-    private readonly prestataires: ProviderRepository,
-    private readonly attestations: AttestationRepository,
-    private readonly creationAttestation: SaveAttestationUseCase,
-    private readonly decision: ReviewAttestationUseCase,
-    private readonly lectureAgent: ReadAgentUseCase,
-    private readonly modificationAgent: UpdateAgentUseCase,
-    private readonly creationLieu: SaveLieuUseCase,
-    private readonly creationPrestation: SavePrestationUseCase,
-    private readonly suppressions: DemandeSuppressionService,
+    private readonly agents: AgentRepository,
+    private readonly familles: FamilleAgentRepository,
+    private readonly agences: ReadAllAgencesUseCase,
+    private readonly directions: ReadAllDirectionsUseCase,
+    private readonly categories: ReadAgentCategoryUseCase,
+    private readonly creation: SaveAgentUseCase,
+    private readonly modification: UpdateAgentUseCase,
+    private readonly retraite: RetireAgentUseCase,
+    private readonly creationConjoint: SaveConjointUseCase,
+    private readonly modificationConjoint: UpdateConjointUseCase,
+    private readonly creationEnfant: SaveEnfantUseCase,
+    private readonly modificationEnfant: UpdateEnfantUseCase,
+    private readonly stockage: FileStorageService,
   ) {}
 
-  readonly outils: readonly Outil[] = [
-    action<CreateAttestationDto>({
-      nom: 'demander_attestation',
-      titre: 'Demander une attestation',
-      description:
-        'Prépare une demande d’attestation (PEC). Le prestataire doit couvrir la prestation : prendre les identifiants dans rechercher_prestataires.',
-      parametres: schema({
-        idpBeneficiaire: texte('IDP donné par rechercher_personnes.'),
-        prestataireID: entier('Identifiant du prestataire.'),
-        prestationID: entier('Identifiant d’une prestation couverte par ce prestataire.'),
-        servicePrestataire: facultatif(texte('Service du prestataire.')),
-        datePEC: texte('Date de prise en charge, AAAA-MM-JJ.'),
+  private champsIdentite(facultatif: boolean, groupe?: string): Champ[] {
+    const commun = { facultatif, ...(groupe && { groupe }) };
+    return [
+      { type: 'texte', nom: 'nom', libelle: NOMS_CHAMPS.nom, question: 'Quel nom ?', longueur: 25, ...commun },
+      { type: 'texte', nom: 'prenom', libelle: NOMS_CHAMPS.prenom, question: 'Quel prénom ?', longueur: 100, ...commun },
+      { type: 'choix', nom: 'sexe', libelle: NOMS_CHAMPS.sexe, question: 'Quel sexe ?', options: async () => enOptions(SEXES), ...commun },
+      {
+        type: 'date', nom: 'dateNaissance', libelle: NOMS_CHAMPS.dateNaissance, question: 'Quelle date de naissance ?',
+        bornes: () => ({ min: NAISSANCE_MIN, max: dateAujourdhuiAntananarivo() }), ...commun,
+      },
+    ];
+  }
+
+  /** Mêmes champs pour créer et modifier. À la création, ils sont demandés en trois groupes. */
+  private champsAgent(modifier: boolean): Champ[] {
+    const champ = (nom: keyof Fiche, groupe: string, reste: Omit<Champ, 'nom' | 'libelle' | 'facultatif'>, facultatif = false): Champ => ({
+      nom, libelle: NOMS_CHAMPS[nom], facultatif: modifier || facultatif, ...reste, ...(!modifier && { groupe }),
+    });
+    const matricule: Champ = {
+      type: 'texte', nom: 'matricule', libelle: 'Matricule', question: 'Quel matricule ?', longueur: 9, groupe: 'Identité',
+      propose: async () => String(Math.max(0, ...(await this.matriculesPris())) + 1),
+      aide: 'Prochain numéro libre, modifiable.',
+    };
+    return [
+      ...this.champsIdentite(modifier, modifier ? undefined : 'Identité'),
+      champ('dateEntree', 'Identité', { type: 'date', question: 'Quelle date d’entrée ?', bornes: () => ({ min: NAISSANCE_MIN }) }),
+      ...(modifier ? [] : [matricule]),
+      champ('backOfficeFrontOffice', 'Affectation', {
+        type: 'choix', question: 'Quelle affectation ?', options: async () => enOptions(AFFECTATIONS, modifier ? [AGENCE, DIRECTION] : undefined),
       }),
-      dto: CreateAttestationDto,
-      permissions: [PERMISSIONS.attestations.creer],
-      consulte: [PERMISSIONS.beneficiaires.lire, PERMISSIONS.prestataires.lire],
-      libelleJournal: 'Demande d’attestation',
-      preparer: async (args) => {
-        const [beneficiaire, prestataire] = await Promise.all([
-          this.beneficiaires.findByIdp(args.idpBeneficiaire),
-          this.prestataires.findById(args.prestataireID),
-        ]);
-        const { naturePrestation } = choisirPrestation(prestataire, args.prestationID);
+      champ('structureID', 'Affectation', {
+        type: 'choix', question: 'Quelle agence ou direction ?', depend: 'backOfficeFrontOffice', pour: [AGENCE, DIRECTION],
+        options: async () => (await this.structures()).structures,
+      }),
+      champ('codeService', 'Affectation', {
+        type: 'choix', question: 'Quel service ?', depend: 'structureID', options: async () => (await this.structures()).services,
+      }, true),
+      champ('fonction', 'Affectation', { type: 'texte', question: 'Quelle fonction ?', longueur: 100, depend: 'backOfficeFrontOffice', pour: [AGENCE, DIRECTION] }),
+      champ('statutPEC', 'Situation', { type: 'choix', question: 'Quel statut PEC ?', options: async () => enOptions(STATUTS) }),
+      champ('categorieID', 'Situation', {
+        type: 'choix', question: 'Quelle catégorie ?',
+        options: async () => (await this.categories.findAll()).map(({ codeCategory }) => ({ valeur: codeCategory, libelle: codeCategory })),
+      }, true),
+      champ('observationMatricule', 'Situation', { type: 'texte', question: 'Quelle observation ?', longueur: 1000, long: true }, true),
+    ];
+  }
+
+  readonly outils: readonly Outil[] = [
+    consultation<ListeAgentsArgs>({
+      nom: 'lister_agents',
+      titre: 'Lister les agents',
+      description: 'Agents d’une agence, d’une direction ou d’un service, ou les retraités. Sans critère : tous. Pour une personne par son nom, utilise rechercher_personnes.',
+      parametres: schema({
+        structure: facultatif(texte('Nom ou code de l’agence ou de la direction.')),
+        service: facultatif(texte('Nom ou code du service.')),
+        situation: facultatif(choix(SITUATIONS, 'En activité ou à la retraite.')),
+      }),
+      champs: [
+        { type: 'choix', nom: 'structure', libelle: 'Agence ou direction', question: 'Quelle agence ou direction ?', facultatif: true, options: async () => (await this.structures()).structures.map(({ valeur, libelle, nom }) => ({ valeur, libelle, nom })) },
+        { type: 'choix', nom: 'service', libelle: 'Service', question: 'Quel service ?', facultatif: true, options: async () => (await this.structures()).services.map(({ valeur, libelle, nom }) => ({ valeur, libelle, nom })) },
+        { type: 'choix', nom: 'situation', libelle: 'Situation', question: 'En activité ou retraité ?', facultatif: true, options: async () => enOptions(NOMS_SITUATIONS) },
+      ],
+      dto: ListeAgentsArgs,
+      permissions: [DROITS.lire, structures.lire],
+      executer: async ({ structure, service, situation }, { complet }) => {
+        const connues = await this.structures();
+        /** Un code désigne un seul élément ; à défaut, on cherche dans les noms. */
+        const chercher = (options: OptionChamp[], saisie?: string) => {
+          if (!saisie) return undefined;
+          const exactes = options.filter(({ valeur, nom }) => [valeur, nom ?? ''].some((mot) => cleTexte(mot) === cleTexte(saisie)));
+          return new Set((exactes.length ? exactes : options.filter(({ libelle }) => cleTexte(libelle).includes(cleTexte(saisie)))).map(({ valeur }) => valeur));
+        };
+        const [voulues, services] = [chercher(connues.structures, structure), chercher(connues.services, service)];
+        const trouves = (await this.agents.findAllAgents()).filter(({ agent }) =>
+          (!voulues || voulues.has(agent.structureID ?? '')) && (!services || services.has(agent.codeService ?? '')) &&
+          (!situation || (agent.agentType === AgentType.AGENT_RETRAITE) === (situation === 'RETRAITE')));
+        const elements = trouves.map((agent) => {
+          const { structureID, codeService, fonction } = connues.decrire(this.ficheDe(agent, connues.estDirection));
+          return { matricule: agent.agent.matricule, nom: agent.nom, prenom: agent.prenom, structure: structureID || AFFECTATIONS.RETRAITE, service: codeService, fonction };
+        });
+        return { total: elements.length, listeComplete: complet || elements.length <= LIGNES_MAXIMUM, elements: complet ? elements : elements.slice(0, LIGNES_MAXIMUM) };
+      },
+    }),
+
+    consultation<AgentArgs>({
+      nom: 'lire_agent',
+      titre: 'Lire la fiche d’un agent',
+      description: 'Fiche d’un agent et liste de sa famille, pour répondre à une question : affectation, service, fonction, statut PEC, catégorie, dates, conjoints et enfants.',
+      parametres: schema({ agent: texte('IDP ou matricule de l’agent, donné par rechercher_personnes.') }),
+      champs: [champAgent],
+      dto: AgentArgs,
+      permissions: [...CONSULTE, DROITS_FAMILLES.lire],
+      executer: async ({ agent: idp }) => {
+        const agent = await this.trouverAgent(idp);
+        const [connues, membres] = await Promise.all([this.structures(), this.familles.findByAgentMatricule(agent.agent.matricule)]);
+        const fiche = this.ficheDe(agent, connues.estDirection);
+        const lue = connues.decrire(fiche);
         return {
-          titre: 'Demander une attestation',
-          lignes: [
-            { champ: 'Bénéficiaire', apres: `${beneficiaire.nom} ${beneficiaire.prenom} (${beneficiaire.idp})` },
-            { champ: 'Prestataire', apres: prestataire.nom },
-            { champ: 'Prestation', apres: naturePrestation },
-            { champ: 'Service', apres: args.servicePrestataire ?? null },
-            { champ: 'Date', apres: jour(args.datePEC) },
-          ],
+          matricule: agent.agent.matricule,
+          nom: agent.nom,
+          prenom: agent.prenom,
+          situation: fiche.backOfficeFrontOffice === RETRAITE ? 'RETRAITE' : 'EN_ACTIVITE',
+          sexe: agent.sexe,
+          dateNaissance: jour(agent.dateNaissance),
+          dateEntree: jour(agent.agent.dateEntree),
+          affectation: lue.structureID || null,
+          service: lue.codeService || null,
+          fonction: agent.agent.fonction ?? null,
+          statutPEC: lue.statutPEC,
+          categorie: agent.agent.categorieID ?? null,
+          observation: agent.agent.observationMatricule ?? null,
+          famille: trierFamille(membres).map((membre) => ({
+            id: membre.id, lien: lienDe(membre), nom: membre.nom, prenom: membre.prenom, sexe: membre.sexe, dateNaissance: jour(membre.dateNaissance),
+          })),
         };
       },
-      executer: async (args) => `Attestation n° ${await this.creationAttestation.execute(args)} demandée.`,
     }),
 
-    action<IdentifiantArgs>({
-      nom: 'valider_attestation',
-      titre: 'Valider une attestation',
-      description: 'Prépare la validation d’une attestation en attente.',
-      parametres: schema({ id: entier('Numéro de l’attestation.') }),
-      dto: IdentifiantArgs,
-      permissions: [PERMISSIONS.attestations.approuver],
-      consulte: [PERMISSIONS.attestations.lire],
-      libelleJournal: 'Validation d’une attestation',
-      preparer: ({ id }) => this.decrireDecision(id, `Valider l’attestation n° ${id}`),
-      executer: async ({ id }) => {
-        await this.decision.approve(id);
-        return `Attestation n° ${id} validée.`;
+    consultation<AgentArgs>({
+      nom: 'afficher_agent',
+      titre: 'Afficher un agent, sa famille et leurs cartes',
+      description: 'Affiche à l’utilisateur la fiche d’un agent, sa famille et les boutons pour voir les cartes. Pour « montre », « ouvre », « la carte de ». Tu ne reçois pas le contenu.',
+      parametres: schema({ agent: texte('IDP ou matricule de l’agent, donné par rechercher_personnes.') }),
+      champs: [champAgent],
+      dto: AgentArgs,
+      permissions: [...CONSULTE, DROITS_FAMILLES.lire],
+      // Un IDP commence par le matricule.
+      document: ({ agent }) => ({ type: 'agent', agent: Number.parseInt(agent, 10) }),
+      executer: async ({ agent }) => ({ nom: nomAgent(await this.trouverAgent(agent)) }),
+    }),
+
+    action<CreerAgentArgs>({
+      nom: 'creer_agent',
+      titre: 'Créer un agent',
+      description: '',
+      champs: this.champsAgent(false),
+      dto: CreerAgentArgs,
+      permissions: [DROITS.creer],
+      consulte: [DROITS.lire, structures.lire, categories.lire],
+      route: 'POST /agents',
+      libelleJournal: 'Création d’un agent',
+      fichier: { libelle: 'Carte professionnelle', type: 'image' },
+      controler: (connues) => this.controler(connues),
+      preparer: async (saisie) => {
+        const fiche = completer(saisie);
+        const connues = await this.structures();
+        refuser({ ...(await this.controler(saisie as unknown as Valeurs)), ...connues.controler(fiche) });
+        const lu = connues.decrire(fiche);
+        const homonyme = (await this.agents.findAllAgents()).find((agent) => memePersonne(agent, fiche));
+        const retraite = fiche.backOfficeFrontOffice === RETRAITE;
+        const lignes: LigneProposition[] = [
+          { champ: NOMS_CHAMPS.sexe, apres: lu.sexe },
+          { champ: NOMS_CHAMPS.dateNaissance, apres: lu.dateNaissance },
+          { champ: NOMS_CHAMPS.dateEntree, apres: lu.dateEntree },
+          { champ: NOMS_CHAMPS.backOfficeFrontOffice, apres: lu.structureID || lu.backOfficeFrontOffice },
+          ...(retraite ? [] : [{ champ: NOMS_CHAMPS.codeService, apres: lu.codeService || 'Aucun' }, { champ: NOMS_CHAMPS.fonction, apres: lu.fonction }]),
+          { champ: NOMS_CHAMPS.statutPEC, apres: lu.statutPEC },
+          { champ: NOMS_CHAMPS.categorieID, apres: lu.categorieID || 'Aucune' },
+          ...(lu.observationMatricule ? [{ champ: NOMS_CHAMPS.observationMatricule, apres: lu.observationMatricule }] : []),
+          ...(homonyme
+            ? [{ champ: 'À savoir', apres: `Un agent du même nom, né le même jour, existe déjà : matricule ${homonyme.agent.matricule}. Vérifiez que ce n’est pas la même personne.` }]
+            : []),
+        ];
+        return { titre: `Créer l’agent ${nomComplet(fiche)} (${saisie.matricule})`, lignes };
       },
-    }),
-
-    action<RefuserAttestationArgs>({
-      nom: 'refuser_attestation',
-      titre: 'Refuser une attestation',
-      description: 'Prépare le refus d’une attestation en attente. Le motif vient de l’utilisateur : le demander s’il manque.',
-      parametres: schema({
-        id: entier('Numéro de l’attestation.'),
-        motif: texte('Motif court, 100 caractères au plus.'),
-        explication: facultatif(texte('Détails, 500 caractères au plus.')),
-      }),
-      dto: RefuserAttestationArgs,
-      permissions: [PERMISSIONS.attestations.rejeter],
-      consulte: [PERMISSIONS.attestations.lire],
-      libelleJournal: 'Refus d’une attestation',
-      preparer: ({ id, motif, explication }) =>
-        this.decrireDecision(id, `Refuser l’attestation n° ${id}`, [
-          { champ: 'Motif', apres: motif },
-          ...(explication ? [{ champ: 'Explication', apres: explication }] : []),
-        ]),
-      executer: async ({ id, motif, explication }) => {
-        await this.decision.reject(id, motif, explication ?? null);
-        return `Attestation n° ${id} refusée.`;
+      executer: async (saisie, contexte) => {
+        await this.avecImage(contexte, 'carteProfessionnelle', (carteProfessionnellePath) =>
+          this.creation.execute({ ...completer(saisie), matricule: saisie.matricule, carteProfessionnellePath }));
+        return `C’est fait : l’agent ${nomComplet(saisie)} (${saisie.matricule}) est créé, avec sa carte professionnelle.`;
       },
     }),
 
     action<ModifierAgentArgs>({
       nom: 'modifier_agent',
       titre: 'Modifier un agent',
-      description:
-        'Prépare la modification d’un agent : nom, prénom, fonction ou observation. Ne remplir que les champs à changer.',
-      parametres: schema({
-        matricule: entier('Matricule de l’agent.'),
-        nom: facultatif(texte('Nouveau nom.')),
-        prenom: facultatif(texte('Nouveau prénom.')),
-        fonction: facultatif(texte('Nouvelle fonction.')),
-        observationMatricule: facultatif(texte('Nouvelle observation.')),
-      }),
+      description: '',
+      champs: [champAgent, ...this.champsAgent(true)],
       dto: ModifierAgentArgs,
-      permissions: [PERMISSIONS.agents.modifier],
-      consulte: [PERMISSIONS.agents.lire],
+      permissions: [DROITS.modifier],
+      consulte: CONSULTE,
+      route: 'PATCH /agents/:matricule',
       libelleJournal: 'Modification d’un agent',
-      preparer: async ({ matricule, ...champs }): Promise<Proposition> => {
-        const agent = await this.lectureAgent.findByMatricule(matricule);
-        const lignes = (Object.keys(CHAMPS_AGENT) as (keyof typeof CHAMPS_AGENT)[]).flatMap((champ) => {
-          const avant = agent[champ] ?? null;
-          const apres = champs[champ];
-          return apres == null || apres === avant ? [] : [{ champ: CHAMPS_AGENT[champ], avant, apres }];
-        });
-        if (lignes.length === 0) throw new BadRequestException('Aucune valeur ne change.');
-        return {
-          titre: `Modifier l’agent ${agent.nom} ${agent.prenom} (${matricule})`,
-          lignes,
-          version: agent.version,
-        };
+      controler: (connues) => this.controler(connues),
+      actuels: async ({ agent }) => {
+        const connues = await this.structures();
+        return connues.decrire(this.ficheDe(await this.trouverAgent(String(agent)), connues.estDirection));
       },
-      executer: async (args, _contexte, version) => {
-        await this.modificationAgent.updatePartial(args, version);
-        return `Agent ${args.matricule} modifié.`;
+      preparer: async (demande) => (await this.comparer(demande)).proposition,
+      executer: async (demande, _contexte, version) => {
+        const { actuel, change } = await this.comparer(demande);
+        await this.modification.updatePartial({ matricule: actuel.agent.matricule, ...change }, version);
+        return `C’est fait : l’agent ${nomComplet({ ...actuel, ...change })} (${actuel.agent.matricule}) est modifié.`;
       },
     }),
 
-    action<NomArgs>({
-      nom: 'ajouter_lieu',
-      titre: 'Ajouter un lieu',
-      description: 'Prépare l’ajout d’une ville à la liste des lieux.',
-      parametres: schema({ nom: texte('Nom de la ville.') }),
-      dto: NomArgs,
-      permissions: [PERMISSIONS.lieux.creer],
-      consulte: [],
-      libelleJournal: 'Création d’un lieu',
-      preparer: async ({ nom }) => ({ titre: 'Ajouter un lieu', lignes: [{ champ: 'Nom', apres: nom }] }),
-      executer: async (args) => `Lieu « ${(await this.creationLieu.execute(args)).nom} » ajouté.`,
-    }),
-
-    action<NomArgs>({
-      nom: 'ajouter_prestation',
-      titre: 'Ajouter une prestation',
-      description: 'Prépare l’ajout d’une prestation à la liste commune.',
-      parametres: schema({ nom: texte('Nom de la prestation.') }),
-      dto: NomArgs,
-      permissions: [PERMISSIONS.prestations.creer],
-      consulte: [],
-      libelleJournal: 'Création d’une prestation',
-      preparer: async ({ nom }) => ({ titre: 'Ajouter une prestation', lignes: [{ champ: 'Nom', apres: nom }] }),
-      executer: async (args) => `Prestation « ${(await this.creationPrestation.execute(args)).nom} » ajoutée.`,
-    }),
-
-    action<DemanderSuppressionArgs>({
-      nom: 'demander_suppression',
-      titre: 'Demander une suppression',
-      description:
-        'Prépare une demande de suppression. Elle ne supprime rien : une autre personne devra l’approuver dans l’application.',
-      parametres: schema({
-        ressource: choix(RESSOURCES_RACINES, 'Type d’élément.'),
-        identifiant: texte('Matricule d’un agent, code d’une agence, direction ou service, id sinon.'),
-        motif: texte('Motif donné par l’utilisateur.'),
-      }),
-      dto: DemanderSuppressionArgs,
-      permissions: [PERMISSIONS.suppression.creer],
-      consulte: [],
-      // Même contrôle que `POST /deletion-requests` : le droit dépend du type d'élément.
-      droitsSelon: ({ ressource }) => [PERMISSION_SUPPRESSION_PAR_RACINE[ressource]],
-      libelleJournal: 'Demande de suppression',
-      preparer: async ({ ressource, identifiant, motif }) => {
-        const racine = await this.suppressions.resoudreRacine(ressource, identifiant);
-        const arbre = await this.suppressions.apercu(racine.modele, racine.identifiant, true);
+    action<AgentArgs>({
+      nom: 'mettre_a_la_retraite',
+      titre: 'Mettre un agent à la retraite',
+      description: '',
+      champs: [champAgent],
+      dto: AgentArgs,
+      permissions: [DROITS.modifier],
+      consulte: [DROITS.lire, structures.lire, beneficiaires.lire],
+      route: 'PATCH /agents/:matricule/retire',
+      libelleJournal: 'Mise à la retraite d’un agent',
+      preparer: async ({ agent: idp }) => {
+        const agent = await this.trouverAgent(idp);
+        if (agent.agent.agentType === AgentType.AGENT_RETRAITE) throw new ValeurRefusee({ agent: `${nomAgent(agent)} est déjà à la retraite. Choisissez un autre agent.` });
+        const connues = await this.structures();
+        const lu = connues.decrire(this.ficheDe(agent, connues.estDirection));
         return {
-          titre: `Demander la suppression de ${arbre[0].libelle}`,
+          titre: `Mettre à la retraite ${nomAgent(agent)}`,
           lignes: [
-            { champ: 'Motif', apres: motif },
-            { champ: 'Éléments concernés', apres: String(arbre.length) },
-            { champ: 'Détail', apres: arbre.slice(0, 20).map(({ libelle }) => libelle).join(', ') },
+            { champ: 'Situation', avant: NOMS_SITUATIONS.EN_ACTIVITE, apres: NOMS_SITUATIONS.RETRAITE },
+            { champ: 'Structure', avant: lu.structureID, apres: 'Aucune' },
+            ...(lu.codeService ? [{ champ: NOMS_CHAMPS.codeService, avant: lu.codeService, apres: 'Aucun' }] : []),
+            { champ: NOMS_CHAMPS.fonction, avant: lu.fonction, apres: 'Aucune' },
+            { champ: 'À savoir', apres: 'Pour le remettre en activité, il faudra indiquer de nouveau une structure et une fonction.' },
           ],
+          version: agent.agent.version,
         };
       },
-      executer: async ({ ressource, identifiant, motif }, { utilisateur }) => {
-        const racine = await this.suppressions.resoudreRacine(ressource, identifiant);
-        const demande = await this.suppressions.demander({
-          ...racine, motif, avecFilles: true, demandeurId: utilisateur.id,
-        });
-        return `Demande de suppression n° ${demande.id} envoyée. Une autre personne doit l’approuver.`;
+      executer: async ({ agent: idp }) => {
+        const agent = await this.trouverAgent(idp);
+        await this.retraite.retireAgent(agent.agent.matricule);
+        return `C’est fait : ${nomAgent(agent)} est à la retraite.`;
       },
     }),
+
+    action<AgentArgs>({
+      nom: 'changer_carte_professionnelle',
+      titre: 'Remplacer la carte professionnelle d’un agent',
+      description: '',
+      champs: [champAgent],
+      dto: AgentArgs,
+      permissions: [DROITS.modifier],
+      consulte: [DROITS.lire, beneficiaires.lire],
+      route: 'PATCH /agents/:matricule/card',
+      libelleJournal: 'Mise à jour de la carte professionnelle d’un agent',
+      fichier: { libelle: 'Nouvelle carte professionnelle', type: 'image' },
+      preparer: async ({ agent: idp }) => {
+        const agent = await this.trouverAgent(idp);
+        return {
+          titre: `Remplacer la carte professionnelle de ${nomAgent(agent)}`,
+          lignes: [
+            { champ: 'Agent', apres: nomAgent(agent) },
+            { champ: NOMS_CHAMPS.dateNaissance, apres: enClair(jour(agent.dateNaissance)!) },
+            ANCIENNE_IMAGE,
+          ],
+          version: agent.agent.version,
+          etat: agent.agent.carteProfessionnellePath,
+          carteActuelle: { type: 'agent', id: agent.agent.matricule },
+        };
+      },
+      executer: async ({ agent: idp }, contexte) => {
+        const agent = await this.trouverAgent(idp);
+        const { matricule } = agent.agent;
+        await this.avecImage(contexte, 'carteProfessionnelle', (carteProfessionnellePath) =>
+          this.modification.updateProfessionalCard({ matricule, carteProfessionnellePath }));
+        return `C’est fait : la carte professionnelle de ${nomAgent(agent)} est remplacée.`;
+      },
+    }),
+
+    ...this.actionsFamille('CONJOINT'),
+    ...this.actionsFamille('ENFANT'),
   ];
 
-  private async decrireDecision(
-    id: number,
-    titre: string,
-    suite: LigneProposition[] = [],
-  ): Promise<Proposition> {
-    const attestation = await this.attestations.findById(id);
-    if (attestation.statut !== 'EN_ATTENTE') {
-      throw new ConflictException(`L’attestation n° ${id} n’est plus en attente.`);
-    }
-    const { beneficiary, naturePrestation, datePEC, prestataireID, version } = attestation;
-    const { nom } = await this.prestataires.findById(prestataireID);
+  /** Les trois mêmes actions pour un conjoint et pour un enfant. */
+  private actionsFamille(lien: LienFamille): Outil[] {
+    const { cle, le, un, dUn, route } = MEMBRES[lien];
+    // Lues au moment d'agir : `outils` est construit avant que les opérations soient injectées.
+    const operations = () => (lien === 'CONJOINT'
+      ? { creation: this.creationConjoint, modification: this.modificationConjoint }
+      : { creation: this.creationEnfant, modification: this.modificationEnfant });
+    const decrire = (membre: ReadAgentFamily, agent: ReadPersonneAgent) => `${nomComplet(membre)}, ${cle} de ${nomAgent(agent)}`;
+    return [
+      action<AjouterMembreArgs>({
+        nom: `ajouter_${cle}`,
+        titre: `Ajouter ${un}`,
+        description: '',
+        champs: [{ ...champAgent, question: `De quel agent est-ce ${le} ?` }, ...this.champsIdentite(false)],
+        dto: AjouterMembreArgs,
+        permissions: [DROITS_FAMILLES.creer],
+        consulte: CONSULTE_FAMILLE,
+        route: `POST /agent-families/${route}`,
+        libelleJournal: `Ajout ${dUn}`,
+        fichier: { libelle: 'Carte sociale', type: 'image' },
+        preparer: async ({ agent: idp, ...personne }) => {
+          const agent = await this.trouverAgent(idp);
+          const deja = (await this.familles.findByAgentMatricule(agent.agent.matricule)).find((membre) => memePersonne(membre, personne));
+          const { sexe, dateNaissance } = texteIdentite(personne);
+          return {
+            titre: `Ajouter ${le} ${nomComplet(personne)}`,
+            lignes: [
+              { champ: 'Agent', apres: nomAgent(agent) },
+              { champ: NOMS_CHAMPS.sexe, apres: sexe },
+              { champ: NOMS_CHAMPS.dateNaissance, apres: dateNaissance },
+              ...(deja
+                ? [{ champ: 'À savoir', apres: `Cette personne est déjà dans la famille, comme ${MEMBRES[lienDe(deja)].cle}. Vérifiez avant de confirmer.` }]
+                : []),
+            ],
+          };
+        },
+        executer: async ({ agent: idp, nom, prenom, sexe, dateNaissance }, contexte) => {
+          const agent = await this.trouverAgent(idp);
+          await this.avecImage(contexte, 'carteSociale', (carteSocialePath) =>
+            operations().creation.execute({ agentMatricule: agent.agent.matricule, carteSocialePath, personne: { nom, prenom, sexe, dateNaissance } }));
+          return `C’est fait : ${nomComplet({ nom, prenom })} est dans la famille de ${nomAgent(agent)}, avec sa carte sociale.`;
+        },
+      }),
+
+      action<ModifierMembreArgs>({
+        nom: `modifier_${cle}`,
+        titre: `Modifier ${un}`,
+        description: '',
+        champs: [champMembre(lien), ...this.champsIdentite(true)],
+        dto: ModifierMembreArgs,
+        permissions: [DROITS_FAMILLES.modifier],
+        consulte: CONSULTE_FAMILLE,
+        route: `PATCH /agent-families/${route}/:id`,
+        libelleJournal: `Modification ${dUn}`,
+        actuels: async ({ personne }) => texteIdentite((await this.trouverMembre(String(personne), lien)).membre),
+        preparer: async ({ personne, ...donnees }) => {
+          const { membre, agent } = await this.trouverMembre(personne, lien);
+          const [avant, apres] = [texteIdentite(membre), texteIdentite({ ...membre, ...identiteDonnee(donnees) })];
+          const changes = CHAMPS_IDENTITE.filter((champ) => avant[champ] !== apres[champ]);
+          if (changes.length === 0) throw dejaActuelle(Object.keys(identiteDonnee(donnees)));
+          return {
+            titre: `Modifier ${le} ${nomComplet(membre)}`,
+            lignes: [
+              { champ: 'Personne', apres: decrire(membre, agent) },
+              ...changes.map((champ) => ({ champ: NOMS_CHAMPS[champ], avant: avant[champ], apres: apres[champ] })),
+            ],
+            version: membre.version,
+          };
+        },
+        executer: async ({ personne, ...donnees }, _contexte, version) => {
+          const { membre } = await this.trouverMembre(personne, lien);
+          const change = identiteDonnee(donnees);
+          await operations().modification.updatePartial(membre.id, { personne: change }, version);
+          return `C’est fait : ${le} ${nomComplet({ ...membre, ...change })} est modifié.`;
+        },
+      }),
+
+      action<MembreArgs>({
+        nom: `changer_carte_${cle}`,
+        titre: `Remplacer la carte sociale ${dUn}`,
+        description: '',
+        champs: [champMembre(lien)],
+        dto: MembreArgs,
+        permissions: [DROITS_FAMILLES.modifier],
+        consulte: CONSULTE_FAMILLE,
+        route: `PATCH /agent-families/${route}/:id/card`,
+        libelleJournal: `Mise à jour de la carte sociale ${dUn}`,
+        fichier: { libelle: 'Nouvelle carte sociale', type: 'image' },
+        preparer: async ({ personne }) => {
+          const { membre, agent } = await this.trouverMembre(personne, lien);
+          return {
+            titre: `Remplacer la carte sociale de ${nomComplet(membre)}`,
+            lignes: [
+              { champ: 'Personne', apres: decrire(membre, agent) },
+              { champ: NOMS_CHAMPS.dateNaissance, apres: enClair(jour(membre.dateNaissance)!) },
+              ANCIENNE_IMAGE,
+            ],
+            version: membre.version,
+            etat: membre.carteSocialePath,
+            carteActuelle: { type: 'famille', id: membre.id },
+          };
+        },
+        executer: async ({ personne }, contexte) => {
+          const { membre } = await this.trouverMembre(personne, lien);
+          await this.avecImage(contexte, 'carteSociale', (chemin) => operations().modification.updateCarteSociale(membre.id, chemin));
+          return `C’est fait : la carte sociale de ${nomComplet(membre)} est remplacée.`;
+        },
+      }),
+    ];
+  }
+
+  /** @throws ValeurRefusee si l'IDP est celui d'un conjoint ou d'un enfant : on n'agit pas sur l'agent à sa place. */
+  private async trouverAgent(idp: string): Promise<ReadPersonneAgent> {
+    if (/^\d+$/.test(idp)) return this.agents.findByMatriculeWithPersonne(Number(idp));
+    const { matricule, codeFamille } = await this.beneficiaires.findByIdp(idp);
+    if (codeFamille !== 'AGENT') throw new ValeurRefusee({ agent: 'Cette personne n’est pas un agent. Choisissez un agent.' });
+    return this.agents.findByMatriculeWithPersonne(matricule);
+  }
+
+  private async trouverMembre(idp: string, lien: LienFamille): Promise<{ membre: ReadAgentFamily; agent: ReadPersonneAgent }> {
+    const { matricule } = await this.beneficiaires.findByIdp(idp);
+    const membres = await this.familles.findByAgentMatricule(matricule);
+    const membre = membres.find((m) => lienDe(m) === lien && buildCodeFamille(matricule, lien, m.numEnfant ?? undefined, m.numConjoint ?? undefined) === idp);
+    if (!membre) throw new ValeurRefusee({ personne: `Cette personne n’est pas ${MEMBRES[lien].un}. Choisissez une autre personne.` });
+    return { membre, agent: await this.agents.findByMatriculeWithPersonne(matricule) };
+  }
+
+  /** Agences et directions sont des structures : leur code désigne l'une ou l'autre. */
+  private async structures() {
+    const [agences, directions] = await Promise.all([this.agences.findAll(), this.directions.findAll()]);
+    const liste: OptionChamp[] = [
+      ...agences.map(({ codeAgence, nomAgence }) => ({ valeur: codeAgence, libelle: nommer(nomAgence, codeAgence), nom: nomAgence, pour: AGENCE })),
+      ...directions.map(({ codeDirection, nom }) => ({ valeur: codeDirection, libelle: nommer(nom, codeDirection), nom, pour: DIRECTION })),
+    ];
+    const services: OptionChamp[] = directions.flatMap(({ codeDirection, services: siens }) =>
+      siens.map(({ codeService, nom }) => ({ valeur: codeService, libelle: nommer(nom, codeService), nom, pour: codeDirection })));
+    const libelle = (options: OptionChamp[], code?: string | null) => (code ? (options.find(({ valeur }) => valeur === code)?.libelle ?? code) : '');
     return {
-      titre,
-      version,
-      lignes: [
-        { champ: 'Bénéficiaire', apres: `${beneficiary.nom} ${beneficiary.prenom}` },
-        { champ: 'Prestataire', apres: nom },
-        { champ: 'Prestation', apres: naturePrestation },
-        { champ: 'Date', apres: jour(datePEC) },
-        ...suite,
-      ],
+      structures: liste,
+      services,
+      estDirection: (code?: string | null) => directions.some(({ codeDirection }) => codeDirection === code),
+      /** Valeurs telles que l'écran les montre ; `''` si aucune. */
+      decrire: (fiche: Fiche): Record<keyof Fiche, string> => ({
+        ...texteIdentite(fiche),
+        dateEntree: enClair(enJour(fiche.dateEntree)!),
+        backOfficeFrontOffice: AFFECTATIONS[fiche.backOfficeFrontOffice],
+        structureID: libelle(liste, fiche.structureID),
+        codeService: libelle(services, fiche.codeService),
+        fonction: fiche.fonction ?? '',
+        statutPEC: STATUTS[fiche.statutPEC],
+        categorieID: fiche.categorieID ?? '',
+        observationMatricule: fiche.observationMatricule ?? '',
+      }),
+      /** Ce que la base refuserait : un agent en activité a une structure et une fonction, son service dépend de sa direction. */
+      controler: ({ backOfficeFrontOffice, structureID, codeService, fonction }: Fiche): Record<string, string> => {
+        if (backOfficeFrontOffice === RETRAITE) return {};
+        const laquelle = backOfficeFrontOffice === AGENCE ? 'l’agence' : 'la direction';
+        return {
+          ...(!liste.some(({ valeur, pour }) => valeur === structureID && pour === backOfficeFrontOffice) && { structureID: `Choisissez ${laquelle}.` }),
+          ...(codeService && !services.some(({ valeur, pour }) => valeur === codeService && pour === structureID) && { codeService: 'Choisissez un service de cette direction.' }),
+          ...(!fonction && { fonction: 'Indiquez la fonction.' }),
+        };
+      },
     };
   }
+
+  private ficheDe({ agent, nom, prenom, sexe, dateNaissance }: ReadPersonneAgent, estDirection: (code?: string | null) => boolean): Fiche {
+    const { agentType, structureID, codeService, fonction, statutPEC, categorieID, observationMatricule, dateEntree } = agent;
+    return {
+      nom, prenom, sexe, dateNaissance, dateEntree, structureID, codeService, fonction, statutPEC, categorieID, observationMatricule,
+      backOfficeFrontOffice: agentType === AgentType.AGENT_RETRAITE ? RETRAITE : estDirection(structureID) ? DIRECTION : AGENCE,
+    };
+  }
+
+  /** Avec ceux des agents masqués par une demande de suppression : leur matricule reste pris. */
+  private matriculesPris(): Promise<number[]> {
+    return sansFiltreSuppression(async () => (await this.agents.findAll()).map(({ matricule }) => matricule));
+  }
+
+  /** Matricule libre, entrée après la naissance, et pour une modification l'affectation entière : dit sous le champ, avant la carte. */
+  private async controler(connues: Valeurs): Promise<Record<string, string>> {
+    const erreurs: Record<string, string> = {};
+    if (connues.matricule !== undefined) {
+      const saisi = String(connues.matricule).trim();
+      if (!/^\d{1,9}$/.test(saisi) || Number(saisi) < 1) erreurs.matricule = 'Le matricule doit être un entier positif.';
+      else if ((await this.matriculesPris()).includes(Number(saisi))) {
+        const titulaire = (await this.agents.findAllAgents()).find(({ agent }) => agent.matricule === Number(saisi));
+        erreurs.matricule = titulaire ? `Ce matricule est déjà celui de ${nomComplet(titulaire)}.` : 'Ce matricule est déjà pris par un agent en attente de suppression ou supprimé.';
+      }
+    }
+    const actuel = connues.agent === undefined ? undefined : await this.trouverAgent(String(connues.agent));
+    const [naissanceDonnee, entreeDonnee] = [enJour(connues.dateNaissance), enJour(connues.dateEntree)];
+    const naissance = naissanceDonnee ?? enJour(actuel?.dateNaissance);
+    const entree = entreeDonnee ?? enJour(actuel?.agent.dateEntree);
+    if ((naissanceDonnee || entreeDonnee) && naissance && entree && entree < naissance) {
+      if (entreeDonnee) erreurs.dateEntree = `Choisissez une date après la naissance, le ${enClair(naissance)}.`;
+      else erreurs.dateNaissance = `Choisissez une date avant l’entrée, le ${enClair(entree)}.`;
+    }
+    if (actuel) Object.assign(erreurs, await this.controlerAffectation(actuel, connues as unknown as ModifierAgentArgs));
+    return erreurs;
+  }
+
+  /** Seulement si l'affectation, le service ou la fonction change : une vieille fiche incomplète reste modifiable. */
+  private async controlerAffectation(actuel: ReadPersonneAgent, donnees: ModifierAgentArgs): Promise<Record<string, string>> {
+    const { backOfficeFrontOffice, structureID, codeService, fonction } = donnees;
+    if ([backOfficeFrontOffice, structureID, codeService, fonction].every((valeur) => valeur === undefined)) return {};
+    const connues = await this.structures();
+    const avant = this.ficheDe(actuel, connues.estDirection);
+    if (backOfficeFrontOffice === RETRAITE && avant.backOfficeFrontOffice !== RETRAITE) {
+      return { backOfficeFrontOffice: 'Pour cela, demandez de mettre l’agent à la retraite.' };
+    }
+    const apres = appliquer(avant, donnees);
+    if (apres.backOfficeFrontOffice === RETRAITE) return { backOfficeFrontOffice: 'Cet agent est à la retraite : choisissez d’abord son affectation.' };
+    return connues.controler(apres);
+  }
+
+  /** Seul ce qui change vraiment est montré, puis écrit. */
+  private async comparer({ agent: idp, ...donnees }: ModifierAgentArgs) {
+    const [actuel, connues] = await Promise.all([this.trouverAgent(idp), this.structures()]);
+    const avant = this.ficheDe(actuel, connues.estDirection);
+    const apres = appliquer(avant, donnees);
+    const [lu, nouveau] = [connues.decrire(avant), connues.decrire(apres)];
+    const changes = CHAMPS_FICHE.filter((champ) => lu[champ] !== nouveau[champ]);
+    if (changes.length === 0) throw dejaActuelle(CHAMPS_FICHE.filter((champ) => donnees[champ] !== undefined));
+    refuser(await this.controler({ ...donnees, agent: idp } as unknown as Valeurs));
+
+    const deplace = changes.includes('structureID');
+    const serviceRetire = changes.includes('codeService') && !apres.codeService;
+    const lignes: LigneProposition[] = changes
+      .filter((champ) => champ !== 'backOfficeFrontOffice')
+      .map((champ) => champ === 'structureID'
+        ? { champ: NOMS_CHAMPS.backOfficeFrontOffice, avant: lu.structureID || lu.backOfficeFrontOffice, apres: nouveau.structureID }
+        : { champ: NOMS_CHAMPS[champ], avant: lu[champ] || vide(champ), apres: nouveau[champ] || vide(champ) });
+    if (deplace && !changes.includes('fonction')) lignes.push({ champ: 'Fonction gardée', apres: lu.fonction });
+    if (serviceRetire) {
+      lignes.push({
+        champ: 'À savoir',
+        apres: apres.backOfficeFrontOffice === AGENCE
+          ? 'Une agence n’a pas de service : le service actuel sera retiré.'
+          : 'Le service actuel dépend de l’ancienne direction : il sera retiré.',
+      });
+    }
+    const change = Object.fromEntries(changes.filter((champ) => apres[champ] != null).map((champ) => [champ, apres[champ]])) as Partial<Fiche>;
+    const proposition: Proposition = { titre: `Modifier l’agent ${nomAgent(actuel)}`, lignes, version: actuel.agent.version };
+    return { proposition, change, actuel };
+  }
+
+  /** Enregistre l'image, puis la supprime si l'opération échoue, comme les routes de l'API. */
+  private async avecImage({ fichier }: ContexteOutil, categorie: ImageCategory, operation: (chemin: string) => Promise<unknown>): Promise<void> {
+    if (!fichier?.mimetype) throw new BadRequestException('L’image de la carte est obligatoire.');
+    const chemin = await this.stockage.saveImage({ buffer: fichier.buffer, mimetype: fichier.mimetype }, categorie);
+    try {
+      await operation(chemin);
+    } catch (erreur) {
+      await this.stockage.deleteImage(chemin);
+      throw erreur;
+    }
+  }
 }
+
+const ANCIENNE_IMAGE: LigneProposition = { champ: 'À savoir', apres: 'L’ancienne image sera supprimée. Elle ne se récupère pas.' };
+const vide = (champ: keyof Fiche) => (FEMININS.includes(champ) ? 'Aucune' : 'Aucun');
+const lienDe = ({ numConjoint }: ReadAgentFamily): LienFamille => (numConjoint == null ? 'ENFANT' : 'CONJOINT');
+const trierFamille = (membres: ReadAgentFamily[]) =>
+  [...membres].sort((a, b) => lienDe(a).localeCompare(lienDe(b)) || (a.numConjoint ?? a.numEnfant ?? 0) - (b.numConjoint ?? b.numEnfant ?? 0));
+
+const identiteDonnee = (donnees: Partial<Identite>): Partial<Identite> =>
+  Object.fromEntries(CHAMPS_IDENTITE.filter((champ) => donnees[champ] !== undefined).map((champ) => [champ, donnees[champ]]));
+
+/** Un retraité n'a ni structure, ni service, ni fonction ; une agence n'a pas de service. */
+const accorder = (fiche: Fiche): Fiche => ({
+  ...fiche,
+  ...(fiche.backOfficeFrontOffice !== DIRECTION && { codeService: null }),
+  ...(fiche.backOfficeFrontOffice === RETRAITE && { structureID: null, fonction: null }),
+});
+
+/** Agent à créer : ce qui n'est pas donné vaut `null`. */
+const completer = ({ matricule: _matricule, ...saisie }: CreerAgentArgs): Fiche => accorder({
+  ...saisie,
+  structureID: saisie.structureID || null, codeService: saisie.codeService || null, fonction: saisie.fonction || null,
+  categorieID: saisie.categorieID || null, observationMatricule: saisie.observationMatricule || null,
+});
+
+/** Fiche une fois modifiée : changer d'affectation enlève la structure, changer de structure enlève le service. */
+function appliquer(avant: Fiche, donnees: Partial<Fiche>): Fiche {
+  const donnes = Object.fromEntries(CHAMPS_FICHE.filter((champ) => donnees[champ] !== undefined).map((champ) => [champ, donnees[champ]])) as Partial<Fiche>;
+  const affectation = donnes.backOfficeFrontOffice ?? avant.backOfficeFrontOffice;
+  const structureID = donnes.structureID ?? (affectation === avant.backOfficeFrontOffice ? avant.structureID : null);
+  const codeService = donnes.codeService ?? (structureID === avant.structureID ? avant.codeService : null);
+  // Une agence qui garde un vieux service (E41) n'est pas « changée » tant qu'on ne la déplace pas.
+  const fiche = { ...avant, ...donnes, structureID, codeService };
+  return structureID === avant.structureID && affectation === avant.backOfficeFrontOffice ? fiche : accorder(fiche);
+}
+```
+
+#### Nouveau : `src/modules/assistant/outils/agents.outils.spec.ts`
+
+```ts
+import { PGlite } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { MockInstance } from 'vitest';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { PrismaClient } from '../../../generated/prisma/client.js';
+import { createAuditExtension } from '../../../infrastructure/audit/audit.extension.js';
+import { createSoftDeleteExtension } from '../../../infrastructure/prisma/extension/soft-delete.extension.js';
+import type { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { AgentCategoryRepository } from '../../agent-category/repositories/agent-category.repository.js';
+import { FamilleAgentRepository } from '../../agent-family/repositories/agent-family.repository.js';
+import { ConjointRepository } from '../../agent-family/repositories/conjoint.repository.js';
+import { EnfantRepository } from '../../agent-family/repositories/enfant.repository.js';
+import { SaveConjointUseCase } from '../../agent-family/use-cases/conjoint.save.js';
+import { UpdateConjointUseCase } from '../../agent-family/use-cases/conjoint.update.js';
+import { SaveEnfantUseCase } from '../../agent-family/use-cases/enfant.save.js';
+import { UpdateEnfantUseCase } from '../../agent-family/use-cases/enfant.update.js';
+import { AgentRepository } from '../../agent/repositories/agent.repository.js';
+import { RetireAgentUseCase } from '../../agent/use-cases/agent.retire.js';
+import { SaveAgentUseCase } from '../../agent/use-cases/agent.save.js';
+import { UpdateAgentUseCase } from '../../agent/use-cases/agent.update.js';
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { BeneficiaryRepository } from '../../beneficiary/repositories/beneficiary.repository.js';
+import { NotificationService } from '../../notification/notification.service.js';
+import { AgenceRepository } from '../../organizational-structure/repositories/agence.repository.js';
+import { DirectionRepository } from '../../organizational-structure/repositories/direction.repository.js';
+import { PersonneRepository } from '../../personne/repositories/personne.repository.js';
+import { CODES_PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+import { garderValeurs } from '../domain/complement.js';
+import { lireType } from '../domain/fichier.js';
+import type { OutilAction, OutilConsultation } from '../domain/outil.js';
+import { ActionsService } from '../services/actions.service.js';
+import { ComplementsService } from '../services/complements.service.js';
+import { ExecuteurOutilsService } from '../services/executeur-outils.service.js';
+import { OutilsAgents } from './agents.outils.js';
+import { OutilsConsultation } from './consultation.outils.js';
+
+/** Les dix actions, avec les vraies opérations de l'API, sur le schéma réel. Seul le disque est simulé. */
+const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
+const avec = (...permissions: string[]): UtilisateurAuthentifie => ({
+  id: 7, keycloakId: null, email: null, nom: 'U', actif: true, roles: [], groupes: [], permissions,
+});
+const admin = avec(...CODES_PERMISSIONS);
+const image = { buffer: Buffer.from('\x89PNG\r\n\x1a\nessai', 'latin1') };
+
+let db: PGlite;
+let prisma: PrismaClient;
+let executeur: ExecuteurOutilsService;
+let complements: ComplementsService;
+let actions: ActionsService;
+let modification: UpdateAgentUseCase;
+let conversationId: string;
+let notifier: MockInstance<NotificationService['enregistrer']>;
+const journal = vi.fn();
+/** Images présentes dans le stockage. */
+const disque = new Set<string>();
+let fichiers = 0;
+
+beforeAll(async () => {
+  db = new PGlite({ extensions: { btree_gist } });
+  for (const migration of readdirSync(DOSSIER).filter((nom) => !nom.endsWith('.toml')).sort()) {
+    await db.exec(readFileSync(join(DOSSIER, migration, 'migration.sql'), 'utf8'));
+  }
+  await db.exec(`SET TIME ZONE 'UTC'; INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'U');`);
+  // Le masquage seul : les gardes d'écriture demandent une seconde connexion, que PGlite n'a pas.
+  prisma = createSoftDeleteExtension(createAuditExtension(new PrismaClient({ adapter: new PrismaPGlite(db) }), () => 7), { operations: ['find'], models: ['Agent'] }) as never;
+  const p = prisma as unknown as PrismaService;
+  const n = new NotificationService(p, { declencher: () => undefined } as never);
+  const stockage = {
+    saveImage: async ({ mimetype }: { mimetype: string }) => { const chemin = `${++fichiers}.${mimetype.slice(6)}`; disque.add(chemin); return chemin; },
+    deleteImage: async (chemin: string) => void disque.delete(chemin),
+  } as never;
+  const absent = null as never;
+  const audit = { creation: () => ({ createdBy: 7, updatedBy: 7 }), modification: () => ({ updatedBy: 7 }) } as never;
+  notifier = vi.spyOn(n, 'enregistrer');
+  const [agents, personnes, beneficiaires, conjoints, enfants] = [
+    new AgentRepository(p), new PersonneRepository(p), new BeneficiaryRepository(p), new ConjointRepository(p, audit), new EnfantRepository(p, audit),
+  ];
+  const [agences, directions] = [new AgenceRepository(p), new DirectionRepository(p)];
+  await prisma.structureOrganisationnelle.createMany({
+    data: [['AG1', 'AGENCE'], ['AG2', 'AGENCE'], ['DRH', 'DIRECTION'], ['DSI', 'DIRECTION']].map(([id, structureOrganisationnelleType]) => ({ id, structureOrganisationnelleType })) as never,
+  });
+  await agences.create({ codeAgence: 'AG1', nomAgence: 'Agence Nord' });
+  await agences.create({ codeAgence: 'AG2', nomAgence: 'Agence Sud' });
+  await directions.create({ codeDirection: 'DRH', nom: 'Ressources humaines' });
+  await directions.create({ codeDirection: 'DSI', nom: 'Informatique' });
+  await prisma.service.createMany({
+    data: [
+      { codeService: 'PAIE', nom: 'Paie', codeDirection: 'DRH' }, { codeService: 'RESEAU', nom: 'Réseau', codeDirection: 'DSI' },
+    ] as never,
+  });
+  await prisma.categorieAgent.create({ data: { codeCategory: 'C1' } });
+  modification = new UpdateAgentUseCase(p, personnes, agents, stockage, n);
+  executeur = new ExecuteurOutilsService([
+    ...new OutilsConsultation(beneficiaires, absent, absent, absent, absent, absent, absent, absent).outils,
+    ...new OutilsAgents(
+      beneficiaires, agents, new FamilleAgentRepository(p), agences as never, { findAll: () => directions.findAllWithServices() } as never,
+      new AgentCategoryRepository(p) as never, new SaveAgentUseCase(p, personnes, agents, beneficiaires, n), modification, new RetireAgentUseCase(p, agents, n),
+      new SaveConjointUseCase(p, personnes, conjoints, beneficiaires, n), new UpdateConjointUseCase(p, personnes, conjoints, stockage, n),
+      new SaveEnfantUseCase(p, personnes, enfants, beneficiaires, n), new UpdateEnfantUseCase(p, personnes, enfants, stockage, n), stockage,
+    ).outils,
+  ]);
+  complements = new ComplementsService(executeur);
+  actions = new ActionsService(p, executeur, { setAction: journal } as never);
+  conversationId = (await prisma.conversationAssistant.create({ data: { utilisateurId: 7, titre: 'x' } })).id;
+  await creer({ nom: 'Rabe', prenom: 'Jean', matricule: '101' });
+}, 60_000);
+
+afterAll(async () => {
+  await prisma?.$disconnect();
+  await db?.close();
+});
+
+const outil = (nom: string, qui = admin) => executeur.trouver(nom, qui) as OutilAction<never>;
+const demander = (nom: string, valeurs: object, qui = admin) => complements.demander(outil(nom, qui), garderValeurs(valeurs, outil(nom)), [], qui);
+const verifier = (nom: string, valeurs: object, qui = admin) => complements.verifier(outil(nom, qui), garderValeurs(valeurs, outil(nom)), qui);
+const refus = (nom: string, valeurs: object) => verifier(nom, valeurs).then(() => null, (e: { champs?: object }) => e.champs);
+const proposer = async (nom: string, valeurs: object) => actions.proposer(outil(nom), await verifier(nom, valeurs), conversationId, admin);
+const faire = async (nom: string, valeurs: object, fichier?: { buffer: Buffer }) => {
+  const carte = await proposer(nom, valeurs);
+  const { statut, resultat } = await actions.confirmer(carte.id, admin, fichier);
+  expect([statut, resultat]).toEqual(['EXECUTEE', expect.stringContaining('C’est fait')]);
+  return carte;
+};
+const lignes = ({ lignes: l }: { lignes: { champ: string; avant?: string | null; apres: string | null }[] }) =>
+  Object.fromEntries(l.map(({ champ, avant, apres }) => [champ, avant === undefined ? apres : [avant, apres]]));
+
+const agent = (plus: object = {}) => ({
+  nom: 'Rasoa', prenom: 'Marie', sexe: 'FEMININ', dateNaissance: '1990-02-10', dateEntree: '2020-01-06', matricule: '900',
+  backOfficeFrontOffice: 'DIRECTION', structureID: 'DRH', codeService: 'PAIE', fonction: 'Comptable', statutPEC: 'AGENT', ...plus,
+});
+const creer = (plus: object = {}) => faire('creer_agent', agent(plus), image);
+const lireAgent = (matricule: number) => prisma.agent.findUniqueOrThrow({ where: { matricule } });
+const idp = (matricule: number, code = 'AGT01') => `${matricule}${code}`;
+
+describe('Créer un agent', () => {
+  it('propose le prochain matricule et demande le reste en trois groupes', async () => {
+    const complement = await demander('creer_agent', { nom: 'Rasoa' });
+    expect(complement.valeurs).toEqual({ nom: 'Rasoa', matricule: '102' });
+    expect(complement.demandes).not.toContain('matricule');
+    expect([...new Set(complement.champs.map(({ groupe }) => groupe))]).toEqual(['Identité', 'Affectation', 'Situation']);
+    expect(complement.champs.find(({ nom }) => nom === 'codeService')).toMatchObject({ depend: 'structureID', options: [{ valeur: 'RESEAU', pour: 'DSI' }, { valeur: 'PAIE', pour: 'DRH' }] });
+  });
+
+  it('déduit la direction et l’affectation du service dit', async () => {
+    expect(await demander('creer_agent', { codeService: 'paie' })).toMatchObject({
+      valeurs: { codeService: 'PAIE', structureID: 'DRH', backOfficeFrontOffice: 'DIRECTION' },
+      libelles: { structureID: 'Ressources humaines (DRH)', backOfficeFrontOffice: 'Direction' },
+    });
+    // La direction dite n'existe pas : elle est redemandée, pas remplacée par une autre.
+    expect((await demander('creer_agent', { codeService: 'paie', structureID: 'Ailleurs' })).demandes).toContain('structureID');
+  });
+
+  it('refuse un matricule pris, zéro ou texte, et des dates impossibles', async () => {
+    expect(await refus('creer_agent', agent({ matricule: '0101' }))).toEqual({ matricule: 'Ce matricule est déjà celui de Rabe Jean.' });
+    expect(await refus('creer_agent', agent({ matricule: '0' }))).toEqual({ matricule: 'Le matricule doit être un entier positif.' });
+    expect(await refus('creer_agent', agent({ matricule: 'A12' }))).toEqual({ matricule: 'Le matricule doit être un entier positif.' });
+    expect(await refus('creer_agent', agent({ dateEntree: '1980-01-01' }))).toEqual({ dateEntree: 'Choisissez une date après la naissance, le 10/02/1990.' });
+    expect(await refus('creer_agent', agent({ dateNaissance: '1890-01-01' }))).toMatchObject({ dateNaissance: expect.stringContaining('entre le 01/01/1900') });
+  });
+
+  it('refuse le service d’une autre direction, et ne garde ni service en agence ni fonction pour un retraité', async () => {
+    expect(await refus('creer_agent', agent({ codeService: 'RESEAU' }))).toEqual({ codeService: '« Réseau (RESEAU) » ne va pas avec « Ressources humaines (DRH) ».' });
+    expect(await refus('creer_agent', agent({ backOfficeFrontOffice: 'AGENCE' }))).toMatchObject({ structureID: expect.stringContaining('ne va pas avec « Agence »') });
+    const enAgence = await verifier('creer_agent', agent({ backOfficeFrontOffice: 'AGENCE', structureID: 'AG1' }));
+    expect(enAgence.valeurs).not.toHaveProperty('codeService');
+    const retraite = await verifier('creer_agent', agent({ backOfficeFrontOffice: 'RETRAITE' }));
+    expect(retraite.valeurs).not.toHaveProperty('fonction');
+    expect(retraite.valeurs).not.toHaveProperty('structureID');
+    expect((await demander('creer_agent', { backOfficeFrontOffice: 'Retraité' })).demandes).not.toEqual(expect.arrayContaining(['structureID']));
+  });
+
+  it('crée avec l’image, le bénéficiaire et les traces habituelles', async () => {
+    const carte = await proposer('creer_agent', agent({ matricule: '110', codeService: undefined }));
+    expect(carte).toMatchObject({ titre: 'Créer l’agent Rasoa Marie (110)', fichier: { type: 'image', libelle: 'Carte professionnelle', tailleMax: 2 * 1024 * 1024 } });
+    expect(lignes(carte)).toEqual({
+      Sexe: 'Féminin', 'Date de naissance': '10/02/1990', 'Date d’entrée': '06/01/2020', Affectation: 'Ressources humaines (DRH)', Service: 'Aucun',
+      Fonction: 'Comptable', 'Statut PEC': 'Agent', Catégorie: 'Aucune',
+    });
+    expect(await actions.confirmer(carte.id, admin, image)).toMatchObject({
+      statut: 'EXECUTEE', resultat: 'C’est fait : l’agent Rasoa Marie (110) est créé, avec sa carte professionnelle.',
+    });
+    expect(journal).toHaveBeenLastCalledWith('Création d’un agent (assistant)');
+    const cree = await lireAgent(110);
+    expect(cree).toMatchObject({ structureID: 'DRH', serviceID: null, carteProfessionnellePath: `${fichiers}.png` });
+    expect(await prisma.beneficiaire.findUnique({ where: { id: cree.id } })).toMatchObject({ idp: '110AGT01' });
+    expect(notifier).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'AGENT_CREE', ressourceId: '110' }), expect.anything());
+  });
+
+  it('crée un retraité, sans structure ni fonction', async () => {
+    const carte = await faire('creer_agent', agent({ matricule: '111', nom: 'Vieux', backOfficeFrontOffice: 'RETRAITE' }), image);
+    expect(lignes(carte)).toMatchObject({ Affectation: 'Retraité' });
+    expect(lignes(carte)).not.toHaveProperty('Fonction');
+    expect(await lireAgent(111)).toMatchObject({ agentType: 'AGENT_RETRAITE', structureID: null, fonction: null });
+  });
+
+  it('signale un homonyme né le même jour', async () => {
+    const carte = await proposer('creer_agent', agent({ nom: 'RASOA', prenom: 'marie', matricule: '112' }));
+    expect(lignes(carte)['À savoir']).toContain('existe déjà : matricule 110');
+    const autre = await proposer('creer_agent', agent({ dateNaissance: '1991-02-10', matricule: '112' }));
+    expect(lignes(autre)).not.toHaveProperty('À savoir');
+  });
+
+  it('garde la carte utilisable tant que l’image manque, est fausse ou trop lourde', async () => {
+    const carte = await proposer('creer_agent', agent({ matricule: '113' }));
+    const avant = [...disque];
+    await expect(actions.confirmer(carte.id, admin)).rejects.toThrow('Choisissez l’image pour confirmer.');
+    await expect(actions.confirmer(carte.id, admin, { buffer: Buffer.from('%PDF-1.4') })).rejects.toThrow('n’est pas une image PNG, JPEG ou WebP');
+    await expect(actions.confirmer(carte.id, admin, { buffer: Buffer.concat([image.buffer, Buffer.alloc(2 * 1024 * 1024)]) })).rejects.toThrow('dépasse 2 Mo');
+    expect([...disque]).toEqual(avant);
+    expect(await actions.annuler(carte.id, admin)).toMatchObject({ statut: 'ANNULEE' });
+  });
+
+  it('ne garde aucune image si le matricule est pris entre-temps', async () => {
+    const carte = await proposer('creer_agent', agent({ matricule: '114', nom: 'Second' }));
+    await creer({ matricule: '114', nom: 'Premier' });
+    const avant = [...disque];
+    expect(await actions.confirmer(carte.id, admin, image)).toMatchObject({ statut: 'ECHOUEE', resultat: 'Ce matricule est déjà celui de Premier Marie.' });
+    // Refus de la base elle-même : l'image déjà écrite est retirée.
+    const action = outil('creer_agent');
+    const arguments_ = await executeur.valider(action, agent({ matricule: '114' }), admin);
+    await expect(action.executer(arguments_, { utilisateur: admin, fichier: { ...image, mimetype: 'image/png' } })).rejects.toThrow();
+    expect([...disque]).toEqual(avant);
+  });
+});
+
+it('tient compte des agents masqués par une demande de suppression', async () => {
+  await db.exec(`INSERT INTO identifiant.personnes (id, nom, prenom, dt_naissance, sexe) VALUES (9000, 'Masque', 'X', '1980-01-01', 'masculin');
+    INSERT INTO personnel.agents (id, matricule, carte_professionnelle_path, dt_entree, statut_pec, agent_type, "suppressionStatut") VALUES (9000, 950, 'x.png', '2000-01-01', 'agent', 'agent_retraite', 'en_attente');`);
+  expect((await demander('creer_agent', {})).valeurs).toEqual({ matricule: '951' });
+  expect(await refus('creer_agent', agent({ matricule: '950' }))).toEqual({ matricule: 'Ce matricule est déjà pris par un agent en attente de suppression ou supprimé.' });
+});
+
+describe('Modifier un agent', () => {
+  it('passe en agence : la carte annonce le service retiré, et il l’est (E41)', async () => {
+    await creer({ matricule: '120', nom: 'Muté' });
+    const compris = await demander('modifier_agent', { agent: '120', structureID: 'agence nord' });
+    expect(compris).toMatchObject({ demandes: [], valeurs: { agent: idp(120), structureID: 'AG1', backOfficeFrontOffice: 'AGENCE' } });
+    const carte = await actions.proposer(outil('modifier_agent'), compris, conversationId, admin);
+    expect(carte.titre).toBe('Modifier l’agent Muté Marie (120)');
+    expect(lignes(carte)).toEqual({
+      Affectation: ['Ressources humaines (DRH)', 'Agence Nord (AG1)'], Service: ['Paie (PAIE)', 'Aucun'], 'Fonction gardée': 'Comptable',
+      'À savoir': 'Une agence n’a pas de service : le service actuel sera retiré.',
+    });
+    expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'EXECUTEE' });
+    expect(journal).toHaveBeenLastCalledWith('Modification d’un agent (assistant)');
+    expect(await lireAgent(120)).toMatchObject({ structureID: 'AG1', serviceID: null, fonction: 'Comptable' });
+  });
+
+  it('change de direction : sans nouveau service, l’ancien est retiré ; sinon il est remplacé', async () => {
+    await creer({ matricule: '121', nom: 'Bouge' });
+    const carte = await faire('modifier_agent', { agent: idp(121), structureID: 'DSI' });
+    expect(lignes(carte)['À savoir']).toContain('dépend de l’ancienne direction');
+    expect(await lireAgent(121)).toMatchObject({ structureID: 'DSI', serviceID: null });
+    await faire('modifier_agent', { agent: idp(121), backOfficeFrontOffice: 'DIRECTION', structureID: 'DRH', codeService: 'PAIE' });
+    expect(await lireAgent(121)).toMatchObject({ structureID: 'DRH', serviceID: 'PAIE' });
+  });
+
+  it('ne montre pas comme changé ce qui est déduit et déjà vrai', async () => {
+    await creer({ matricule: '122', nom: 'Reste', codeService: undefined });
+    expect((await demander('modifier_agent', { agent: '122', codeService: 'Paie' })).valeurs).toEqual({ agent: idp(122), codeService: 'PAIE' });
+    expect(await refus('modifier_agent', { agent: idp(122), codeService: 'RESEAU' })).toEqual({ codeService: 'Choisissez un service de cette direction.' });
+    expect(await refus('modifier_agent', { agent: idp(122), nom: 'Reste' })).toEqual({ nom: 'C’est déjà la valeur actuelle.' });
+  });
+
+  it('reconnaît une agence sans le mot « agence », mais pas un morceau de mot', async () => {
+    expect((await demander('modifier_agent', { agent: '122', structureID: 'Sud' })).valeurs).toMatchObject({ structureID: 'AG2', backOfficeFrontOffice: 'AGENCE' });
+    expect((await demander('modifier_agent', { agent: '122', structureID: 'umaines' })).erreurs).toEqual({ structureID: '« umaines » n’est pas dans la liste.' });
+  });
+
+  it('demande l’agence quand seule l’affectation est dite', async () => {
+    expect(await demander('modifier_agent', { agent: '122', backOfficeFrontOffice: 'agence' })).toMatchObject({
+      demandes: ['structureID'], erreurs: { structureID: 'Choisissez l’agence.' }, actuels: { structureID: 'Ressources humaines (DRH)', codeService: '' },
+    });
+  });
+
+  it('demande ce qui change, puis l’écrit', async () => {
+    const vide = await demander('modifier_agent', { agent: 'Reste Marie' });
+    expect(vide.demandes).toHaveLength(12);
+    const carte = await faire('modifier_agent', { agent: idp(122), nom: 'Restée', categorieID: 'C1', statutPEC: 'CHEF_SERVICE' });
+    expect(lignes(carte)).toEqual({ Nom: ['Reste', 'Restée'], 'Statut PEC': ['Agent', 'Chef de service'], Catégorie: ['Aucune', 'C1'] });
+  });
+
+  it('ne fait rien si la fiche a changé depuis la carte', async () => {
+    const carte = await proposer('modifier_agent', { agent: idp(122), fonction: 'Chef' });
+    await modification.updatePartial({ matricule: 122, observationMatricule: 'Autre personne' });
+    expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'ECHOUEE', resultat: expect.stringContaining('Les données ont changé') });
+  });
+});
+
+describe('Retraite', () => {
+  it('efface structure, service et fonction, une seule fois', async () => {
+    await creer({ matricule: '130', nom: 'Ancien' });
+    const carte = await proposer('mettre_a_la_retraite', { agent: idp(130) });
+    expect(lignes(carte)).toEqual({
+      Situation: ['En activité', 'Retraité'], Structure: ['Ressources humaines (DRH)', 'Aucune'], Service: ['Paie (PAIE)', 'Aucun'], Fonction: ['Comptable', 'Aucune'],
+      'À savoir': expect.stringContaining('remettre en activité'),
+    });
+    expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'EXECUTEE', resultat: 'C’est fait : Ancien Marie (130) est à la retraite.' });
+    expect(await lireAgent(130)).toMatchObject({ agentType: 'AGENT_RETRAITE', structureID: null, serviceID: null, fonction: null });
+    expect(await refus('mettre_a_la_retraite', { agent: idp(130) })).toEqual({ agent: 'Ancien Marie (130) est déjà à la retraite. Choisissez un autre agent.' });
+    expect((await demander('mettre_a_la_retraite', { agent: '130' })).erreurs).toHaveProperty('agent');
+  });
+
+  it('ne passe jamais par une modification', async () => {
+    expect(await refus('modifier_agent', { agent: idp(122), backOfficeFrontOffice: 'RETRAITE' })).toEqual({ backOfficeFrontOffice: '« RETRAITE » n’est pas dans la liste.' });
+  });
+
+  it('remet en activité avec une structure et une fonction', async () => {
+    expect(await refus('modifier_agent', { agent: idp(130), fonction: 'Conseil' })).toMatchObject({ backOfficeFrontOffice: expect.stringContaining('est à la retraite') });
+    expect(await refus('modifier_agent', { agent: idp(130), backOfficeFrontOffice: 'AGENCE', structureID: 'AG2' })).toEqual({ fonction: 'Indiquez la fonction.' });
+    const carte = await faire('modifier_agent', { agent: idp(130), backOfficeFrontOffice: 'AGENCE', structureID: 'AG2', fonction: 'Conseil' });
+    expect(lignes(carte)).toEqual({ Affectation: ['Retraité', 'Agence Sud (AG2)'], Fonction: ['Aucune', 'Conseil'] });
+    expect(await lireAgent(130)).toMatchObject({ agentType: 'AGENT_ACTIF', structureID: 'AG2' });
+  });
+});
+
+describe('Famille', () => {
+  const personne = (plus: object = {}) => ({ agent: idp(101), nom: 'Exemple', prenom: 'Claire', sexe: 'FEMININ', dateNaissance: '1990-02-10', ...plus });
+  const membres = () => prisma.familleAgent.findMany({ where: { agentMatricule: 101 }, include: { personne: true, conjoint: true, enfant: true }, orderBy: { id: 'asc' } });
+
+  it('ajoute plusieurs conjoints sans remarque, et un enfant', async () => {
+    const premier = await faire('ajouter_conjoint', personne(), image);
+    expect(premier).toMatchObject({ titre: 'Ajouter le conjoint Exemple Claire', fichier: { libelle: 'Carte sociale', type: 'image' } });
+    expect(journal).toHaveBeenLastCalledWith('Ajout d’un conjoint (assistant)');
+    const second = await faire('ajouter_conjoint', personne({ prenom: 'Anne' }), image);
+    expect(lignes(second)).toEqual({ Agent: 'Rabe Jean (101)', Sexe: 'Féminin', 'Date de naissance': '10/02/1990' });
+    await faire('ajouter_enfant', personne({ nom: 'Rabe', prenom: 'Paul', sexe: 'MASCULIN', dateNaissance: '2018-08-20' }), image);
+    expect(journal).toHaveBeenLastCalledWith('Ajout d’un enfant (assistant)');
+    expect((await membres()).map(({ conjoint, enfant }) => [conjoint?.numConjoint, enfant?.numEnfant])).toEqual([[1, undefined], [2, undefined], [undefined, 1]]);
+  });
+
+  it('signale la même personne, et refuse une carte devenue fausse', async () => {
+    const carte = await proposer('ajouter_enfant', personne({ prenom: 'claire' }));
+    expect(lignes(carte)['À savoir']).toBe('Cette personne est déjà dans la famille, comme conjoint. Vérifiez avant de confirmer.');
+    const deux = { nom: 'Rabe', prenom: 'Lina', dateNaissance: '2021-11-03' };
+    const [un, autre] = [await proposer('ajouter_enfant', personne(deux)), await proposer('ajouter_enfant', personne(deux))];
+    expect(await actions.confirmer(un.id, admin, image)).toMatchObject({ statut: 'EXECUTEE' });
+    const avant = [...disque];
+    expect(await actions.confirmer(autre.id, admin, image)).toMatchObject({ statut: 'ECHOUEE' });
+    expect([...disque]).toEqual(avant);
+  });
+
+  it('modifie l’identité', async () => {
+    const carte = await faire('modifier_conjoint', { personne: idp(101, 'CJT02'), dateNaissance: '1991-03-04' });
+    expect(lignes(carte)).toEqual({ Personne: 'Exemple Anne, conjoint de Rabe Jean (101)', 'Date de naissance': ['10/02/1990', '04/03/1991'] });
+    await faire('modifier_enfant', { personne: idp(101, 'EFT01'), prenom: 'Pauline', sexe: 'FEMININ' });
+    expect(journal).toHaveBeenLastCalledWith('Modification d’un enfant (assistant)');
+    expect((await demander('modifier_enfant', { personne: idp(101, 'EFT01') })).actuels).toEqual({ nom: 'Rabe', prenom: 'Pauline', sexe: 'Féminin', dateNaissance: '20/08/2018' });
+  });
+
+  it('identifie la bonne personne : lien de famille, matricule, homonymes', async () => {
+    // Un seul agent porte ce matricule, mais deux conjoints : l'utilisateur choisit.
+    expect((await demander('mettre_a_la_retraite', { agent: '101' })).valeurs).toEqual({ agent: idp(101) });
+    expect(await demander('changer_carte_conjoint', { personne: '101' })).toMatchObject({ demandes: ['personne'], recherches: { personne: '101' } });
+    // Un conjoint n'est pas un agent, même choisi par son IDP.
+    expect((await demander('mettre_a_la_retraite', { agent: 'Exemple Claire' })).demandes).toEqual(['agent']);
+    await expect(outil('mettre_a_la_retraite').preparer({ agent: idp(101, 'CJT01') } as never, { utilisateur: admin })).rejects.toThrow('n’est pas un agent');
+    await creer({ matricule: '140', nom: 'Rabe', prenom: 'Jean', dateNaissance: '1970-01-01' });
+    const homonymes = await demander('modifier_agent', { agent: 'Rabe Jean' });
+    expect(homonymes).toMatchObject({ demandes: ['agent'], recherches: { agent: 'Rabe Jean' }, champs: expect.arrayContaining([expect.objectContaining({ nom: 'agent', parmi: 'AGENT' })]) });
+  });
+});
+
+describe('Remplacer une carte', () => {
+  it.each([
+    ['changer_carte_professionnelle', { agent: idp(101) }, 'Rabe Jean (101)', { type: 'agent', id: 101 }],
+    ['changer_carte_conjoint', { personne: idp(101, 'CJT01') }, 'Exemple Claire', { type: 'famille', id: expect.any(Number) }],
+    ['changer_carte_enfant', { personne: idp(101, 'EFT01') }, 'Rabe Pauline', { type: 'famille', id: expect.any(Number) }],
+  ])('%s : supprime l’ancienne image, et refuse une seconde carte devenue fausse', async (nom, qui, titre, carteActuelle) => {
+    const [carte, autre] = [await proposer(nom, qui), await proposer(nom, qui)];
+    expect(carte).toMatchObject({ titre: expect.stringContaining(titre), carteActuelle, fichier: { type: 'image' } });
+    expect(JSON.stringify(carte)).not.toMatch(/\.png|etat/);
+    const avant = disque.size;
+    expect(await actions.confirmer(carte.id, admin, image)).toMatchObject({ statut: 'EXECUTEE' });
+    expect(journal).toHaveBeenLastCalledWith(expect.stringMatching(/^Mise à jour de la carte .* \(assistant\)$/));
+    expect(disque.has(`${fichiers}.png`)).toBe(true);
+    expect(disque.size).toBe(avant);
+    expect(await actions.confirmer(autre.id, admin, image)).toMatchObject({ statut: 'ECHOUEE', resultat: expect.stringContaining('Les données ont changé') });
+    expect(disque.size).toBe(avant);
+  });
+});
+
+describe('Consulter', () => {
+  const lire = async (nom: string, bruts: object) => {
+    const lecture = executeur.trouver(nom, admin) as OutilConsultation<never>;
+    return lecture.executer(await executeur.valider(lecture, bruts, admin), { utilisateur: admin });
+  };
+
+  it('donne la fiche et la famille, sans le chemin des images', async () => {
+    const lue = await lire('lire_agent', { agent: '101' });
+    expect(lue).toMatchObject({
+      matricule: 101, situation: 'EN_ACTIVITE', affectation: 'Ressources humaines (DRH)', service: 'Paie (PAIE)', categorie: null,
+      famille: [{ lien: 'CONJOINT', prenom: 'Claire' }, { lien: 'CONJOINT', prenom: 'Anne' }, { lien: 'ENFANT', prenom: 'Pauline' }, { lien: 'ENFANT', prenom: 'Lina' }],
+    });
+    expect(JSON.stringify(lue)).not.toMatch(/path|png/i);
+    const afficher = executeur.trouver('afficher_agent', admin) as OutilConsultation<never>;
+    expect(afficher.document!({ agent: idp(101) } as never)).toEqual({ type: 'agent', agent: 101 });
+  });
+
+  it('liste par structure, service ou situation', async () => {
+    const matricules = async (bruts: object) => ((await lire('lister_agents', bruts)) as { elements: { matricule: number }[] }).elements.map(({ matricule }) => matricule).sort();
+    expect(await matricules({ structure: 'agence sud' })).toEqual([130]);
+    expect(await matricules({ structure: 'AG1' })).toEqual([120]);
+    expect(await matricules({ situation: 'RETRAITE' })).toEqual([111]);
+    expect(await matricules({ service: 'paie' })).toEqual([101, 114, 121, 140]);
+    expect(await matricules({ structure: 'Inconnue' })).toEqual([]);
+  });
+});
+
+it('reconnaît une image à son contenu', () => {
+  const type = (...octets: (number | string)[]) => lireType(Buffer.concat(octets.map((o) => (typeof o === 'string' ? Buffer.from(o, 'latin1') : Buffer.from([o])))), 'image');
+  expect(type(0xff, 0xd8, 0xff, 0xe0)).toBe('image/jpeg');
+  expect(type('RIFF', 1, 0, 0, 0, 'WEBPVP8 ')).toBe('image/webp');
+  expect(type('RIFF', 1, 0, 0, 0, 'WAVEfmt ')).toBeUndefined();
+  expect(type('<svg/>')).toBeUndefined();
+  expect(type()).toBeUndefined();
+});
+
+it('refuse sans le droit, en le nommant', () => {
+  const membre = ['ajouter', 'modifier', 'changer_carte'].flatMap((verbe) => ['conjoint', 'enfant'].map((qui) => [`${verbe}_${qui}`, `familles_agents.${verbe === 'ajouter' ? 'creer' : 'modifier'}`]));
+  for (const [nom, code] of [['creer_agent', 'agents.creer'], ['modifier_agent', 'agents.modifier'], ['mettre_a_la_retraite', 'agents.modifier'], ['changer_carte_professionnelle', 'agents.modifier'], ['creer_agent', 'structures.lire'], ...membre]) {
+    expect(() => outil(nom, avec(...CODES_PERMISSIONS.filter((c) => c !== code)))).toThrow(/demande un droit que vous n’avez pas/);
+  }
+});
+```
+
+#### Modifié : `src/modules/assistant/domain/complement.ts`
+
+```diff
+@@ -2,2 +2,3 @@ import { BadRequestException } from '@nestjs/common';
+ import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
++import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
+ import type { EtatAffiche } from './etat-affiche.js';
+@@ -13,2 +14,4 @@ export interface OptionChamp {
+   nom?: string;
++  /** Valeur du champ `depend` avec laquelle cette option est possible, comme la direction d'un service. */
++  pour?: string;
+ }
+@@ -27,4 +30,12 @@ export interface Champ {
+   options?: (connues: Valeurs) => Promise<OptionChamp[]>;
+-  /** Champ prestataire dont dépendent les options : le changer change la liste. */
++  /** Champ dont dépendent les options : le changer change la liste. */
+   depend?: string;
++  /** Valeurs de `depend` avec lesquelles ce champ a un sens ; avec une autre, il n'est ni demandé ni gardé. */
++  pour?: readonly string[];
++  /** Lien de famille accepté pour une `personne` ; absent : tous. */
++  parmi?: CodeFamille;
++  /** Valeur proposée tant que l'utilisateur n'en a pas donné. */
++  propose?: () => Promise<string>;
++  /** Précision affichée sous le champ. */
++  aide?: string;
+   /** Jours permis d'une `date`, AAAA-MM-JJ inclus. */
+@@ -70,2 +81,5 @@ export interface ChampAffiche {
+   depend?: string;
++  pour?: readonly string[];
++  parmi?: CodeFamille;
++  aide?: string;
+   min?: string;
+@@ -126,3 +140,3 @@ export const PREPARER_ACTION = 'preparer_action';
+ /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
+-const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
++const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', personne: ', nom ou matricule', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
+```
+
+#### Modifié : `src/modules/assistant/domain/outil.ts`
+
+```diff
+@@ -4,2 +4,3 @@ import type { Champ, Valeurs } from './complement.js';
+ import type { DocumentAffiche } from './document.js';
++import type { TypeFichier } from './fichier.js';
+ 
+@@ -24,2 +25,11 @@ export interface FichierRecu {
+   buffer: Buffer;
++  /** Type lu dans le contenu, pour une image. */
++  mimetype?: string;
++}
++
++/** Image déjà enregistrée, montrée sur la carte : l'écran la lit avec les routes de l'application. */
++export interface CarteActuelle {
++  type: 'agent' | 'famille';
++  /** Matricule de l'agent, ou identifiant du membre de la famille. */
++  id: number;
+ }
+@@ -39,2 +49,5 @@ export interface Proposition {
+   version?: string;
++  /** Ce que la version ne couvre pas, comme le fichier à remplacer : s'il a changé, rien n'est fait. Jamais montré. */
++  etat?: string;
++  carteActuelle?: CarteActuelle;
+ }
+@@ -78,4 +91,4 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
+   definitive?: boolean;
+-  /** PDF à joindre avec « Confirmer ». */
+-  fichier?: { libelle: string };
++  /** Fichier à joindre avec « Confirmer ». */
++  fichier?: { libelle: string; type: TypeFichier };
+   /**
+```
+
+#### Modifié : `src/modules/assistant/domain/document.ts`
+
+```diff
+@@ -4,5 +4,6 @@ export type DocumentAffiche =
+   | { type: 'prestataire'; prestataire: number }
++  | { type: 'agent'; agent: number }
+   | { type: 'journal'; du: string; au: string };
+ 
+-export const TYPES_DOCUMENT = ['attestation', 'prestataire', 'journal'] as const satisfies readonly DocumentAffiche['type'][];
++export const TYPES_DOCUMENT = ['attestation', 'prestataire', 'agent', 'journal'] as const satisfies readonly DocumentAffiche['type'][];
+ 
+@@ -21,2 +22,4 @@ export function texteDocument(document: DocumentAffiche): string {
+       return `Fiche du prestataire (identifiant ${document.prestataire}) affichée, avec sa convention.`;
++    case 'agent':
++      return `Fiche de l’agent (matricule ${document.agent}) affichée, avec sa famille et les cartes.`;
+     case 'journal':
+```
+
+#### Modifié : `src/modules/assistant/domain/etat-affiche.ts`
+
+```diff
+@@ -14,2 +14,5 @@ export const enClair = (iso: string) => iso.slice(0, 10).split('-').reverse().jo
+ 
++/** Jour d'une date reçue en texte ou déjà convertie. */
++export const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
++
+ /** États affichés par l'application : « utilisée » et « expirée » se déduisent des dates. */
+```
+
+#### Modifié : `src/modules/assistant/domain/consigne.ts`
+
+```diff
+@@ -46,3 +46,4 @@ Données
+   afficher_journal, et n'ajoute rien : l'application affiche les boutons. De même avec afficher_prestataire pour
+-  la fiche ou la convention d'un prestataire ; si tu n'as que son nom, passe par completer_demande.
++  la fiche ou la convention d'un prestataire, et afficher_agent pour la fiche d'un agent, sa famille ou leurs cartes ;
++  si tu n'as qu'un nom, passe par completer_demande.
+ - Cite toujours le numéro d'une attestation (sa « reference »), le matricule ou l'IDP dont tu parles : tu ne revois
+@@ -69,3 +70,5 @@ Modifications
+ - « Ajoute la radiologie à la clinique X » : donne seulement ce qui s'ajoute ou se retire, jamais la liste entière.
+-- Un fichier (convention signée) se joint sur la carte de confirmation : ne le demande pas dans la conversation.
++- Un agent part à la retraite : mettre_a_la_retraite, jamais modifier_agent.
++- Avoir plusieurs conjoints est normal : n'en fais pas la remarque.
++- Un fichier (convention signée, photo d'une carte) se joint sur la carte de confirmation : ne le demande pas dans la conversation.
+ - Si preparer_action n'existe pas ou ne connaît pas la demande, appelle signaler_limite.`;
+```
+
+#### Modifié : `src/modules/assistant/dtos/arguments-outils.dto.ts`
+
+```diff
+@@ -4,2 +4,4 @@ import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
+ import { CreateAgentCategoryDto } from '../../agent-category/dtos/agent-category.dto.js';
++import { AgentInputDto, AgentUpdateDto } from '../../agent/dtos/agent.dto.js';
++import { ConjointInputDto, UpdatePartialFamilleAgentDto } from '../../agent-family/dtos/famille-agent.dto.js';
+ import { CreateAttestationDto } from '../../attestation/dtos/create-attestation.dto.js';
+@@ -121 +123,25 @@ export class ModifierPrestataireArgs extends OmitType(UpdateProviderDto, ['prest
+ }
++
++/** Une personne est désignée par son IDP ; un agent peut l'être aussi par son matricule. */
++export class AgentArgs {
++  @IsString() @IsNotEmpty() agent!: string;
++}
++export const SITUATIONS = ['EN_ACTIVITE', 'RETRAITE'] as const;
++export class ListeAgentsArgs {
++  @IsOptional() @IsString() @MaxLength(100) structure?: string;
++  @IsOptional() @IsString() @MaxLength(100) service?: string;
++  @IsOptional() @IsIn(SITUATIONS) situation?: (typeof SITUATIONS)[number];
++}
++export class CreerAgentArgs extends AgentInputDto {}
++export class ModifierAgentArgs extends AgentUpdateDto {
++  @IsString() @IsNotEmpty() agent!: string;
++}
++export class AjouterMembreArgs extends OmitType(ConjointInputDto, ['agentMatricule']) {
++  @IsString() @IsNotEmpty() agent!: string;
++}
++export class MembreArgs {
++  @IsString() @IsNotEmpty() personne!: string;
++}
++export class ModifierMembreArgs extends UpdatePartialFamilleAgentDto {
++  @IsString() @IsNotEmpty() personne!: string;
++}
+```
+
+#### Modifié : `src/modules/assistant/dtos/assistant.dto.ts`
+
+```diff
+@@ -6,3 +6,6 @@ import {
+ import { StatutActionAssistant } from '../../../generated/prisma/enums.js';
++import { CodeFamille } from '../../beneficiary/types/idp.types.js';
+ import { TYPES_CHAMP, type TypeChamp, type Valeurs } from '../domain/complement.js';
++import { TYPES_FICHIER, type TypeFichier } from '../domain/fichier.js';
++import type { CarteActuelle } from '../domain/outil.js';
+ import { TYPES_DOCUMENT, type DocumentAffiche } from '../domain/document.js';
+@@ -52,2 +55,5 @@ export class OptionChampDto {
+   libelle!: string;
++
++  @ApiPropertyOptional({ description: 'Valeur du champ `depend` avec laquelle cette option est possible.' })
++  pour?: string;
+ }
+@@ -73,5 +79,14 @@ export class ChampAfficheDto {
+ 
+-  @ApiPropertyOptional({ description: 'Champ prestataire dont dépendent les options.' })
++  @ApiPropertyOptional({ description: 'Champ dont dépendent les options.' })
+   depend?: string;
+ 
++  @ApiPropertyOptional({ type: [String], description: 'Valeurs de `depend` avec lesquelles ce champ a un sens ; absent : toutes.' })
++  pour?: readonly string[];
++
++  @ApiPropertyOptional({ enum: Object.values(CodeFamille), description: 'Lien de famille accepté pour une personne ; absent : tous.' })
++  parmi?: CodeFamille;
++
++  @ApiPropertyOptional({ description: 'Précision affichée sous le champ.' })
++  aide?: string;
++
+   @ApiPropertyOptional({ description: 'Premier jour permis, AAAA-MM-JJ.' })
+@@ -143,3 +158,3 @@ export class ComplementDto {
+ 
+-/** Ce que l’écran affiche avec ses boutons : une attestation, un prestataire, ou le journal d’une période. */
++/** Ce que l’écran affiche avec ses boutons : une attestation, un prestataire, un agent, ou le journal d’une période. */
+ export class DocumentAfficheDto {
+@@ -154,2 +169,5 @@ export class DocumentAfficheDto {
+ 
++  @ApiPropertyOptional({ description: 'Matricule de l’agent.' })
++  agent?: number;
++
+   @ApiPropertyOptional()
+@@ -161,4 +179,16 @@ export class DocumentAfficheDto {
+ 
+-/** PDF à joindre à la confirmation. */
++/** Image déjà enregistrée, que l'action remplacera. */
++export class CarteActuelleDto {
++  @ApiProperty({ enum: ['agent', 'famille'] })
++  type!: CarteActuelle['type'];
++
++  @ApiProperty({ description: 'Matricule de l’agent, ou identifiant du membre de la famille.' })
++  id!: number;
++}
++
++/** Fichier à joindre à la confirmation. */
+ export class FichierAttenduDto {
++  @ApiProperty({ enum: TYPES_FICHIER })
++  type!: TypeFichier;
++
+   @ApiProperty()
+@@ -186,2 +216,5 @@ export class ActionAssistantDto {
+ 
++  @ApiPropertyOptional({ type: CarteActuelleDto })
++  carteActuelle?: CarteActuelleDto;
++
+   @ApiProperty({ enum: StatutActionAssistant, enumName: 'StatutActionAssistant' })
+```
+
+#### Modifié : `src/modules/assistant/outils/prestataires.outils.ts`
+
+```diff
+@@ -15,3 +15,3 @@ import { ValeurRefusee, type Champ } from '../domain/complement.js';
+ import { etatConvention, NOMS_CONVENTION } from '../domain/convention.js';
+-import { enClair, jour } from '../domain/etat-affiche.js';
++import { enClair, enJour, jour } from '../domain/etat-affiche.js';
+ import { nommerManquants } from '../domain/limite.js';
+@@ -25,3 +25,3 @@ const CONSULTE = [DROITS.lire, lieux.lire, categories.lire, DROITS_PRESTATIONS.l
+ const STATUTS = { PRIVE: 'Privé', PUBLIC: 'Public' } as const;
+-const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)' };
++const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)', type: 'pdf' } as const;
+ 
+@@ -38,3 +38,2 @@ const champPrestataire = (question: string): Champ => ({ type: 'prestataire', no
+ const periode = (debut: Date, fin: Date) => `Du ${enClair(jour(debut)!)} au ${enClair(jour(fin)!)}`;
+-const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
+ /** Un texte vidé à l'écran efface la valeur. */
+```
+
+#### Modifié : `src/modules/assistant/outils/routes-couvertes.spec.ts`
+
+```diff
+@@ -7,2 +7,3 @@ import { PERMISSIONS_METADATA } from '../../securite/authorization/require-permi
+ import type { Outil, OutilAction } from '../domain/outil.js';
++import { OutilsAgents } from './agents.outils.js';
+ import { OutilsAttestations } from './attestations.outils.js';
+@@ -22,5 +23,2 @@ const EXCLUES: [RegExp, string][] = [
+ ];
+-const A_VENIR: [RegExp, string][] = [
+-  [/ \/(agents|agent-families)(\/|$)/, '6d'],
+-];
+ 
+@@ -35,3 +33,3 @@ const routes: Route[] = [];
+ const absent = null as never;
+-const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires].flatMap(
++const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires, OutilsAgents].flatMap(
+   (Classe) => new (Classe as unknown as new (...a: never[]) => { outils: readonly Outil[] })(...Array<never>(21).fill(absent)).outils,
+@@ -63,6 +61,6 @@ beforeAll(async () => {
+ 
+-it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
++it('classe chaque route d’écriture : faite ou exclue', () => {
+   expect(routes.length).toBeGreaterThan(50);
+   const faites = new Set(actions.map(({ route }) => route));
+-  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...[...EXCLUES, ...A_VENIR].map(([motif]) => motif.test(cle))].filter(Boolean).length]);
++  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...EXCLUES.map(([motif]) => motif.test(cle))].filter(Boolean).length]);
+   expect(classement.filter(([, fois]) => fois !== 1)).toEqual([]);
+@@ -71,3 +69,3 @@ it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
+ it('reprend les droits et le libellé de journal de la route', () => {
+-  expect(actions).toHaveLength(24);
++  expect(actions).toHaveLength(34);
+   for (const { nom, route, permissions, libelleJournal } of actions) {
+```
+
+#### Modifié : `src/modules/assistant/services/complements.service.ts`
+
+```diff
+@@ -5,2 +5,3 @@ import { periodeMois } from '../../../common/utils/periode-mois.js';
+ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
++import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
+ import {
+@@ -53,3 +54,3 @@ export class ComplementsService {
+   ): Promise<Complement> {
+-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur, false);
++    const { complement, erreurs, reste, sansObjet } = await this.lire(outil, valeurs, utilisateur, false);
+     // Une question suffit : ce qu'une action accepte en plus est proposé en même temps, sauf si cela dépend de la fiche choisie.
+@@ -57,3 +58,3 @@ export class ComplementsService {
+     const propose = (champ: ChampAffiche) =>
+-      reste.includes(champ.nom) || avecFacultatifs || parametresDe(champ).some((nom) => demander.includes(nom));
++      reste.includes(champ.nom) || (avecFacultatifs && !sansObjet.includes(champ.nom)) || parametresDe(champ).some((nom) => demander.includes(nom));
+     complement.demandes = complement.champs
+@@ -103,6 +104,15 @@ export class ComplementsService {
+     const redemandes: string[] = [];
++    const sansObjet: string[] = [];
++    const deduits: string[] = [];
+     for (const champ of outil.champs) {
+       const { nom, facultatif, type } = champ;
+-      const options = (await champ.options?.(complement.valeurs)) ?? [];
+-      complement.champs.push(await afficher(champ, options, complement.valeurs, utilisateur));
++      const toutes = (await champ.options?.(complement.valeurs)) ?? [];
++      complement.champs.push(await afficher(champ, toutes, complement.valeurs, utilisateur));
++      const parent = champ.depend === undefined ? undefined : complement.valeurs[champ.depend];
++      const options = parent === undefined ? toutes : toutes.filter(({ pour }) => pour === undefined || pour === parent);
++      // Une agence n'a pas de service, un retraité n'a pas de fonction : ni demandé, ni gardé.
++      if (parent !== undefined && ((champ.pour && !champ.pour.includes(String(parent))) || (toutes.length > 0 && options.length === 0))) {
++        sansObjet.push(nom);
++        continue;
++      }
+       const lu = type === 'liste'
+@@ -111,3 +121,5 @@ export class ComplementsService {
+       if (!lu) {
+-        if (!facultatif) erreurs[nom] = MANQUE[type];
++        const propose = saisi ? undefined : await champ.propose?.();
++        if (propose !== undefined) Object.assign(complement, { valeurs: { ...complement.valeurs, [nom]: propose }, libelles: { ...complement.libelles, [nom]: propose } });
++        else if (!facultatif) erreurs[nom] = MANQUE[type];
+       } else if ('attente' in lu) {
+@@ -115,3 +127,4 @@ export class ComplementsService {
+       } else if ('erreur' in lu) {
+-        erreurs[nom] = lu.erreur;
++        const ailleurs = type === 'choix' && parent !== undefined && nom in valeurs ? choisir(toutes, String(valeurs[nom])) : undefined;
++        erreurs[nom] = ailleurs ? `« ${ailleurs.libelle} » ne va pas avec « ${complement.libelles[champ.depend!]} ».` : lu.erreur;
+         if (lu.recherche) complement.recherches[nom] = lu.recherche;
+@@ -124,2 +137,4 @@ export class ComplementsService {
+         complement.libelles[nom] = lu.libelle;
++        // « Au service Paie » dit aussi la direction. À l'écran, l'utilisateur l'a déjà choisie.
++        if (!saisi) deduits.push(...remonter(complement, erreurs, nom));
+       }
+@@ -135,2 +150,6 @@ export class ComplementsService {
+       complement.actuels = await outil.actuels(complement.valeurs);
++      for (const nom of deduits.filter((deduit) => complement.libelles[deduit] === complement.actuels![deduit])) {
++        delete complement.valeurs[nom];
++        delete complement.libelles[nom];
++      }
+       if (Object.keys(erreurs).length === 0) {
+@@ -145,3 +164,3 @@ export class ComplementsService {
+     }
+-    return { complement, erreurs, reste, redemandes };
++    return { complement, erreurs, reste, redemandes, sansObjet };
+   }
+@@ -164,3 +183,3 @@ export class ComplementsService {
+   private async lireChamp(
+-    { type, nom, depend, longueur = TEXTE_MAX, bornes, etats = ETATS }: Champ,
++    { type, nom, depend, longueur = TEXTE_MAX, bornes, etats = ETATS, parmi }: Champ,
+     options: readonly OptionChamp[],
+@@ -193,4 +212,7 @@ export class ComplementsService {
+         return this.identifier(nom, valeur, 'Personne introuvable : choisissez-en une autre.', async () => {
+-          const trouvees = await this.chercher<{ idp: string; nom: string; prenom: string; matricule: number }>('rechercher_personnes', { recherche: valeur }, utilisateur);
+-          const personne = trouvees.find(({ idp }) => idp === valeur) ?? seul(trouvees, valeur, (p) => `${p.nom} ${p.prenom}`);
++          const toutes = await this.chercher<PersonneTrouvee>('rechercher_personnes', { recherche: valeur }, utilisateur);
++          const trouvees = toutes.filter(({ type: lien }) => !parmi || lien === parmi);
++          // Un conjoint porte le matricule de son agent : il désigne quelqu'un s'il est le seul.
++          const memeMatricule = parmi ? trouvees.filter(({ matricule }) => String(matricule) === valeur.replace(/^0+/, '')) : [];
++          const personne = trouvees.find(({ idp }) => idp === valeur) ?? (memeMatricule.length === 1 ? memeMatricule[0] : undefined) ?? seul(trouvees, valeur, (p) => `${p.nom} ${p.prenom}`);
+           return personne && { valeur: personne.idp, libelle: `${personne.nom} ${personne.prenom}, matricule ${personne.matricule}` };
+@@ -246,2 +268,10 @@ export class ComplementsService {
+ 
++interface PersonneTrouvee {
++  idp: string;
++  nom: string;
++  prenom: string;
++  matricule: number;
++  type: CodeFamille;
++}
++
+ interface AttestationTrouvee {
+@@ -255,2 +285,15 @@ interface AttestationTrouvee {
+ 
++/** Remplit les champs dont dépend l'option choisie, s'ils n'ont pas été donnés. Renvoie leurs noms. */
++function remonter({ champs, valeurs, libelles }: Complement, erreurs: Record<string, string>, nom: string): string[] {
++  const { depend, options } = champs.find((champ) => champ.nom === nom)!;
++  const pour = options?.find(({ valeur }) => valeur === valeurs[nom])?.pour;
++  const parent = champs.find((champ) => champ.nom === depend);
++  const option = parent?.options?.find(({ valeur }) => valeur === pour);
++  if (!parent || !option || parent.nom in valeurs || (parent.nom in erreurs && erreurs[parent.nom] !== MANQUE[parent.type])) return [];
++  valeurs[parent.nom] = option.valeur;
++  libelles[parent.nom] = option.libelle;
++  delete erreurs[parent.nom];
++  return [parent.nom, ...remonter({ champs, valeurs, libelles } as Complement, erreurs, parent.nom)];
++}
++
+ /** Mêmes mots dans n'importe quel ordre : « Marie Rabe » vaut « RABE Marie ». */
+@@ -305,3 +348,3 @@ async function lireListe(
+ async function afficher(
+-  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
++  { type, nom, libelle, question, facultatif, options: liste, depend, pour, parmi, aide, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
+   options: readonly OptionChamp[], connues: Valeurs, { permissions }: UtilisateurAuthentifie,
+@@ -311,4 +354,7 @@ async function afficher(
+     type, nom, libelle, question, obligatoire: !facultatif,
+-    ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle })) }),
++    ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle, ...(option.pour && { pour: option.pour }) })) }),
+     ...(depend && { depend }),
++    ...(pour && { pour }),
++    ...(parmi && { parmi }),
++    ...(aide && { aide }),
+     ...bornes?.(),
+@@ -344,3 +390,6 @@ function choisir(options: readonly OptionChamp[], saisie: string): OptionChamp |
+   const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? ''].some((texte) => cleTexte(texte) === cle)) : [];
+-  return proches.length === 1 ? proches[0] : undefined;
++  if (proches.length > 0 || cle.length < 3) return proches.length === 1 ? proches[0] : undefined;
++  // « Toamasina » pour « Agence Toamasina » : la fin du nom, en mots entiers, si elle n'en désigne qu'un.
++  const finales = options.filter(({ nom }) => nom && cleTexte(nom).endsWith(` ${cle}`));
++  return finales.length === 1 ? finales[0] : undefined;
+ }
+```
+
+#### Modifié : `src/modules/assistant/services/actions.service.ts`
+
+```diff
+@@ -8,2 +8,3 @@ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+ import type { Complement } from '../domain/complement.js';
++import { FAUX_FICHIER, lireType, MANQUE_FICHIER, type TypeFichier } from '../domain/fichier.js';
+ import type { FichierRecu, OutilAction, Proposition } from '../domain/outil.js';
+@@ -12,6 +13,11 @@ import { ExecuteurOutilsService } from './executeur-outils.service.js';
+ 
+-/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». `fichier` : PDF à joindre, jamais gardé ici. */
+-type PropositionGardee = Proposition & { complement: Complement; fichier?: { libelle: string; tailleMax: number } };
++/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». `fichier` : ce qu'il faut joindre, jamais gardé ici. */
++type PropositionGardee = Proposition & {
++  complement: Complement;
++  /** `type` manque sur les cartes d'avant les images. */
++  fichier?: { libelle: string; tailleMax: number; type?: TypeFichier };
++};
+ 
+ const REMPLACEE = 'Remplacée par une nouvelle proposition.';
++const TAILLES: Record<TypeFichier, number> = { pdf: STORAGE_SETTINGS.maxPdfSize, image: STORAGE_SETTINGS.maxImageSize };
+ const VALIDITE_MS = 10 * 60 * 1000;
+@@ -41,3 +47,3 @@ export class ActionsService {
+       complement,
+-      ...(outil.fichier && { fichier: { ...outil.fichier, tailleMax: STORAGE_SETTINGS.maxPdfSize } }),
++      ...(outil.fichier && { fichier: { ...outil.fichier, tailleMax: TAILLES[outil.fichier.type] } }),
+     };
+@@ -75,3 +81,3 @@ export class ActionsService {
+    *
+-   * @throws BadRequestException si le PDF attendu manque ou n'en est pas un : la carte reste à confirmer.
++   * @throws BadRequestException si le fichier attendu manque, est trop lourd ou n'est pas du bon type : la carte reste à confirmer.
+    */
+@@ -114,7 +120,10 @@ export class ActionsService {
+     if (!attendu) return undefined;
+-    if (!recu) throw new BadRequestException('Choisissez le PDF pour confirmer.');
+-    if (recu.buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+-      throw new BadRequestException('Ce fichier n’est pas un PDF. Choisissez un autre fichier.');
++    const { type = 'pdf', tailleMax } = attendu;
++    if (!recu) throw new BadRequestException(MANQUE_FICHIER[type]);
++    if (recu.buffer.length > tailleMax) {
++      throw new BadRequestException(`Ce fichier dépasse ${Math.floor(tailleMax / 1024 / 1024)} Mo. Choisissez un fichier plus petit.`);
+     }
+-    return recu;
++    const mimetype = lireType(recu.buffer, type);
++    if (!mimetype) throw new BadRequestException(FAUX_FICHIER[type]);
++    return { buffer: recu.buffer, mimetype };
+   }
+@@ -163,4 +172,4 @@ export class ActionsService {
+ /** Texte comparable : PostgreSQL range les clés d'un JSON dans un autre ordre. */
+-const empreinte = ({ titre, lignes, version }: Proposition): string =>
+-  JSON.stringify([titre, version ?? null, lignes.map((l) => [l.champ, l.avant ?? null, l.apres])]);
++const empreinte = ({ titre, lignes, version, etat }: Proposition): string =>
++  JSON.stringify([titre, version ?? null, etat ?? null, lignes.map((l) => [l.champ, l.avant ?? null, l.apres])]);
+ 
+@@ -168,5 +177,7 @@ const empreinte = ({ titre, lignes, version }: Proposition): string =>
+ export function versDto(action: ActionAssistant): ActionAssistantDto {
+-  const { titre, lignes, complement, fichier } = action.proposition as unknown as PropositionGardee;
++  const { titre, lignes, complement, fichier, carteActuelle } = action.proposition as unknown as PropositionGardee;
+   const { id, statut, resultat, expireLe, creeeLe } = action;
+-  return { id, titre, lignes, complement, ...(fichier && { fichier }), statut, resultat, expireLe, creeLe: creeeLe };
++  return {
++    id, titre, lignes, complement, ...(fichier && { fichier: { type: 'pdf', ...fichier } }), ...(carteActuelle && { carteActuelle }), statut, resultat, expireLe, creeLe: creeeLe,
++  };
+ }
+```
+
+#### Modifié : `src/modules/assistant/assistant.controller.ts`
+
+```diff
+@@ -201,3 +201,3 @@ export class AssistantController {
+ 
+-  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. Le PDF éventuel va au stockage, jamais au modèle. */
++  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. Le fichier éventuel va au stockage, jamais au modèle. */
+   @Post('actions/:id/confirmation')
+```
+
+#### Modifié : `src/modules/assistant/assistant.module.ts`
+
+```diff
+@@ -5,2 +5,4 @@ import { StorageModule } from '../../infrastructure/storage/storage.module.js';
+ import { AgentCategoryModule } from '../agent-category/agent-category.module.js';
++import { AgentFamilyModule } from '../agent-family/agent-family.module.js';
++import { AgentModule } from '../agent/agent.module.js';
+ import { AttestationModule } from '../attestation/attestation.module.js';
+@@ -19,2 +21,3 @@ import { GeminiAdapter } from './modele/gemini.adapter.js';
+ import { ModeleLangage } from './modele/modele.port.js';
++import { OutilsAgents } from './outils/agents.outils.js';
+ import { OutilsAttestations } from './outils/attestations.outils.js';
+@@ -32,3 +35,3 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
+   imports: [
+-    AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AttestationModule, BeneficiaryModule, JournalModule,
++    AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AgentFamilyModule, AgentModule, AttestationModule, BeneficiaryModule, JournalModule,
+     LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule, StorageModule,
+@@ -42,5 +45,6 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
+     OutilsPrestataires,
++    OutilsAgents,
+     {
+       provide: OUTILS,
+-      inject: [OutilsConsultation, OutilsAttestations, OutilsPrestataires, OutilsReferentiels],
++      inject: [OutilsConsultation, OutilsAttestations, OutilsPrestataires, OutilsAgents, OutilsReferentiels],
+       useFactory: (...sources: { outils: readonly Outil[] }[]) => sources.flatMap(({ outils }) => outils),
 ```
 
 #### Modifié : `src/modules/agent/agent.module.ts`
 
 ```diff
-@@ -31,3 +31,3 @@
+@@ -31,3 +31,3 @@ import { OrganizationalStructureModule } from '../organizational-structure/organ
    ],
 -  exports: [AgentRepository],
-+  exports: [AgentRepository, ReadAgentUseCase, UpdateAgentUseCase],
++  exports: [AgentRepository, SaveAgentUseCase, UpdateAgentUseCase, RetireAgentUseCase],
  })
 ```
 
-#### Modifié : `src/modules/attestation/attestation.module.ts`
+#### Modifié : `src/modules/agent/repositories/agent.repository.ts`
 
 ```diff
-@@ -43,3 +43,3 @@
+@@ -210,3 +210,3 @@ export class AgentRepository {
+ 
+-  /** Met à jour les champs fournis (les valeurs null ou undefined sont ignorées). */
++  /** Met à jour les champs fournis (les valeurs null ou undefined sont ignorées, sauf `retirerService`). */
+   async updatePartial(
+@@ -232,3 +232,3 @@ export class AgentRepository {
+       where: { id },
+-      data,
++      data: { ...data, ...(agent.retirerService && { serviceID: null }) },
+     });
+```
+
+#### Modifié : `src/modules/agent/types/agent.types.ts`
+
+```diff
+@@ -67,2 +67,4 @@ export type UpdatePartialAgent = {
+   codeService?: string | null;
++  /** Efface le service : l'agent quitte sa direction sans en recevoir un autre. */
++  retirerService?: boolean;
+   categorieID?: string | null;
+```
+
+#### Modifié : `src/modules/agent/use-cases/agent.update.ts`
+
+```diff
+@@ -78,2 +78,5 @@ export class UpdateAgentUseCase {
+ 
++      // E41 : un service dépend de sa direction. L'agent qui en part ne le garde pas.
++      const retirerService = agent.structureID != null && agent.structureID !== existingAgent.structureID && agent.codeService == null;
++
+       // La version est celle de la ligne agent : on la fait avancer même quand seuls
+@@ -82,3 +85,3 @@ export class UpdateAgentUseCase {
+         existingAgent.id,
+-        { ...agent, updatedAt: new Date() },
++        { ...agent, retirerService, updatedAt: new Date() },
+         tx,
+```
+
+#### Modifié : `src/modules/agent-family/agent-family.module.ts`
+
+```diff
+@@ -30,3 +30,6 @@ import { ReadFamilleUseCase } from './use-cases/famille.read.js';
    ],
--  exports: [AttestationRepository],
-+  exports: [AttestationRepository, SaveAttestationUseCase, ReviewAttestationUseCase],
+-  exports: [ConjointRepository, EnfantRepository, FamilleAgentRepository],
++  exports: [
++    ConjointRepository, EnfantRepository, FamilleAgentRepository,
++    SaveConjointUseCase, UpdateConjointUseCase, SaveEnfantUseCase, UpdateEnfantUseCase,
++  ],
  })
 ```
 
-#### Modifié : `src/modules/location/location.module.ts`
+#### Modifié : `scripts/faux-gemini.mjs`
 
 ```diff
-@@ -18,3 +18,3 @@
-   ],
--  exports: [LocationRepository],
-+  exports: [LocationRepository, SaveLieuUseCase],
- })
-```
-
-#### Modifié : `src/modules/prestation/prestation.module.ts`
-
-```diff
-@@ -17,3 +17,3 @@
-   ],
--  exports: [PrestationRepository],
-+  exports: [PrestationRepository, SavePrestationUseCase],
- })
+@@ -71,2 +71,6 @@ function conclure({ name, result, is_error: erreur }) {
+   if (name === 'lister_motifs_refus') return dire(`Motifs utilisés :\n${lu.motifs.map(({ libelle, utilisations }) => `- ${libelle} : ${utilisations}`).join('\n')}`);
++  if (name === 'lister_agents') {
++    const noms = lu.elements.slice(0, 10).map(({ nom, prenom, matricule, structure, service }) => `- ${nom} ${prenom} (${matricule}), ${[structure, service].filter(Boolean).join(', ')}`);
++    return dire(`${lu.total} agent(s) :\n${noms.join('\n')}`);
++  }
+   if (name === 'rechercher_prestataires') {
+@@ -192,2 +196,63 @@ function agirSurPrestataire(question, outils) {
+ 
++/** « crée l'agent X, …, à l'agence Y », « X passe à l'agence Y », « ajoute un conjoint à X : … », « change la carte de X ». */
++function agirSurAgent(question, outils) {
++  const phrase = question.trim().replace(/’/g, "'").replace(/[.?!]+$/, '');
++  const dit = (motif) => phrase.match(motif)?.[1]?.trim();
++  const jour = (motif) => dit(motif)?.split('/').reverse().join('-');
++  const preparer = (action, valeurs) =>
++    outils.has('preparer_action')
++      ? appeler('preparer_action', { action, valeurs: Object.entries(valeurs).filter(([, valeur]) => valeur !== undefined).map(([parametre, valeur]) => ({ parametre, valeur })) })
++      : appeler('signaler_limite', { outil: action, demande: 'modifier un agent ou sa famille' });
++  /** Un vrai modèle sépare le nom du prénom. */
++  const identite = (complet) => {
++    const [nom, ...prenom] = (complet ?? '').split(/\s+/).filter(Boolean);
++    return { nom, prenom: prenom.join(' ') || undefined };
++  };
++  const personne = {
++    sexe: /f[ée]minin|femme/i.test(phrase) ? 'FEMININ' : /masculin|homme/i.test(phrase) ? 'MASCULIN' : undefined,
++    dateNaissance: jour(/n[ée]e? le (\d\d\/\d\d\/\d{4})/i),
++  };
++  const structure = dit(/(?:agence|direction)\s+([^,]+?)(?=,|$)/i);
++  const situation = {
++    structureID: structure, codeService: dit(/service\s+([^,]+)/i), fonction: dit(/fonction\s+([^,]+)/i),
++    statutPEC: dit(/statut\s+([^,]+)/i), categorieID: dit(/cat[ée]gorie\s+([^,]+)/i), observationMatricule: dit(/observation\s+([^,]+)/i),
++  };
++  if (/^(cr[ée]e|ajoute)\w*\s+(l'|un )agent/i.test(phrase)) {
++    return preparer('creer_agent', {
++      ...identite(dit(/agent\s+([^,]+)/i)), ...personne, ...situation, matricule: dit(/matricule\s+([^,]+)/i), dateEntree: jour(/entr[ée]e? le (\d\d\/\d\d\/\d{4})/i),
++      backOfficeFrontOffice: /retrait[ée]/i.test(phrase) ? 'RETRAITE' : undefined,
++    });
++  }
++  const membre = /conjoint/i.test(phrase) ? 'conjoint' : /enfant/i.test(phrase) ? 'enfant' : null;
++  if (membre && /^ajoute/i.test(phrase)) {
++    return preparer(`ajouter_${membre}`, { agent: dit(/\s(?:à|de)\s+(?:l'agent\s+)?([^:,]+)/i), ...identite(dit(/:\s*([^,]+)/)), ...personne });
++  }
++  if (/^(change|remplace)\w*.*carte (professionnelle|sociale)/i.test(phrase)) {
++    const qui = dit(/carte \w+ (?:de l'agent |du conjoint |de l'enfant |du |de |d')(.+)$/i);
++    if (/professionnelle/i.test(phrase)) return preparer('changer_carte_professionnelle', { agent: qui });
++    return preparer(`changer_carte_${membre ?? 'enfant'}`, { personne: qui });
++  }
++  const retraite = dit(/^(?:mets |met )?(?:l'agent )?(.*?)\s*(?:à la retraite|passe en retraite|prend sa retraite)/i);
++  if (retraite !== undefined) return preparer('mettre_a_la_retraite', { agent: retraite || undefined });
++  const mute = dit(/^(?:l'agent )?(.+?) passe (?:à|au)\s/i);
++  if (mute) return preparer('modifier_agent', { agent: mute, ...situation });
++  const modifie = phrase.match(/^(?:modifie|corrige)\w*\s+(?:l'|le )?(agent|conjoint|enfant)\s*([^,:]*)/i);
++  if (modifie) {
++    const [, quoi, nom] = modifie;
++    const donnees = { ...identite(dit(/nouveau nom\s+([^,]+)/i)), ...personne };
++    return /agent/i.test(quoi)
++      ? preparer('modifier_agent', { agent: nom || undefined, ...donnees, ...situation })
++      : preparer(`modifier_${quoi.toLowerCase()}`, { personne: nom || undefined, ...donnees });
++  }
++  if (/^(montre|affiche|ouvre)\w*.*(agent|famille|fiche de|carte de)/i.test(phrase)) {
++    const qui = dit(/(?:l'agent|famille de|fiche de|carte de)\s+(.+?)(?: et sa famille)?$/i);
++    return completer(outils, 'afficher_agent', qui ? { agent: qui } : {}, 'afficher un agent');
++  }
++  if (/^(liste|quels|qui sont).*(agents|retrait[ée]s)/i.test(phrase) && !/cat[ée]gorie/i.test(phrase)) {
++    const situationAgent = /retrait[ée]s/i.test(phrase) ? 'RETRAITE' : null;
++    return siPermis(outils, 'lister_agents', { structure: structure ?? null, service: situation.codeService ?? null, situation: situationAgent }, 'lister les agents');
++  }
++  return null;
++}
++
+ /** Données jointes par l'application après un choix fait à l'écran. */
+@@ -203,3 +268,3 @@ function choisir({ input, tools = [] }) {
+   const derniereQuestion = questions.at(-1) ?? '';
+-  const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
++  const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurAgent(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
+   if (demandee) return demandee;
 ```
 
 ### Tests du backend
@@ -10956,8 +12509,13 @@ export interface CompletionField {
 	question: string;
 	required: boolean;
 	options: Option[];
-	/** Provider field that decides the options. */
+	/** Field that decides the options, or whether this one makes sense. */
 	dependsOn?: string;
+	/** Values of `dependsOn` with which this field makes sense; none: all. */
+	onlyFor?: readonly string[];
+	/** Family link of the people to choose from; none: all. */
+	people?: "AGENT" | "CONJOINT" | "ENFANT";
+	hint?: string;
 	/** First and last day of a `date`, `YYYY-MM-DD`. */
 	min?: string;
 	max?: string;
@@ -10981,12 +12539,14 @@ export interface CompletionField {
 export interface Option {
 	value: string;
 	label: string;
+	/** Value of `dependsOn` this option goes with. */
+	parent?: string;
 }
 
 export type AttestationState = "pending" | "approved" | "refused" | "used" | "expired";
 
 /** A document shown with its buttons; only its reference is kept in the conversation. */
-export type AssistantDocument = { type: "attestation"; id: number } | { type: "provider"; id: number } | { type: "journal"; from: string; to: string };
+export type AssistantDocument = { type: "attestation"; id: number } | { type: "provider"; id: number } | { type: "agent"; id: number } | { type: "journal"; from: string; to: string };
 
 export interface AttestationSummary {
 	id: number;
@@ -11030,6 +12590,29 @@ export interface ProviderFile {
 	note: string | null;
 }
 
+/** Current file of an agent, `id` being the registration number, with the family. */
+export interface AgentFile {
+	id: number;
+	name: string;
+	retired: boolean;
+	sex: "MASCULIN" | "FEMININ";
+	birth: string;
+	hired: string;
+	structure: string | null;
+	service: string | null;
+	position: string | null;
+	status: string;
+	category: string | null;
+	note: string | null;
+	family: { id: number; link: "CONJOINT" | "ENFANT"; name: string; sex: "MASCULIN" | "FEMININ"; birth: string }[];
+}
+
+/** Holder of a card image: an agent by registration number, or a family member. */
+export interface CardHolder {
+	type: "agent" | "family";
+	id: number;
+}
+
 /** A request to complete, described by the server from the function it needs. */
 export interface Completion {
 	tool: string;
@@ -11053,6 +12636,12 @@ export interface Completion {
 
 export type ActionStatus = "pending" | "running" | "done" | "cancelled" | "failed";
 
+export interface JoinedFile {
+	kind: "pdf" | "image";
+	label: string;
+	maxSize: number;
+}
+
 /** A change prepared by the server: nothing is done before the user confirms it. */
 export interface AssistantAction {
 	id: string;
@@ -11063,8 +12652,10 @@ export interface AssistantAction {
 	/** What was done, or why it was not. */
 	result: string | null;
 	expiresAt: string;
-	/** PDF to join to the confirmation; it never goes to the model. `maxSize` in bytes. */
-	file?: { label: string; maxSize: number };
+	/** File to join to the confirmation; it never goes to the model. `maxSize` in bytes. */
+	file?: JoinedFile;
+	/** Holder of the card image this action replaces. */
+	replacedCard?: CardHolder;
 	/** Choices to open again to change it. */
 	completion: Completion;
 }
@@ -11190,6 +12781,9 @@ export interface AssistantRepository {
 	attestationPdf(id: number): Promise<Blob>;
 	readProvider(id: number): Promise<ProviderFile>;
 	providerConvention(id: number): Promise<Blob>;
+	readAgent(id: number): Promise<AgentFile>;
+	/** Address of a card image, for the browser. */
+	cardUrl(holder: CardHolder): string;
 	/** Number of actions of the period. */
 	countJournal(from: string, to: string): Promise<number>;
 	journalPdf(from: string, to: string): Promise<Blob>;
@@ -11228,8 +12822,8 @@ export function createAssistantUseCases(repository: AssistantRepository): Assist
 
 ```ts
 import type { components } from "../../../shared/infrastructure/api/schema";
-import { ApiError, imageFormData, multipartBody, openApiClient, postEventStream, unwrapOpenApiResponse } from "../../../shared/infrastructure/http/api";
-import { InvalidFieldsError, type ActionStatus, type AssistantAction, type AssistantDocument, type AssistantEvent, type AssistantRepository, type AttestationFile, type AttestationState, type AttestationSummary, type ChatItem, type Completion, type CompletionField, type FieldErrors, type Match, type ProviderFile } from "../domain";
+import { ApiError, imageFormData, multipartBody, openApiClient, postEventStream, resolveAgentCardUrl, resolveFamilyCardUrl, unwrapOpenApiResponse } from "../../../shared/infrastructure/http/api";
+import { InvalidFieldsError, type ActionStatus, type AgentFile, type AssistantAction, type AssistantDocument, type AssistantEvent, type AssistantRepository, type AttestationFile, type AttestationState, type AttestationSummary, type ChatItem, type Completion, type CompletionField, type FieldErrors, type Match, type ProviderFile } from "../domain";
 
 type ResumeDto = components["schemas"]["ConversationResumeDto"];
 type ConversationDto = components["schemas"]["ConversationDto"];
@@ -11282,14 +12876,17 @@ const toCompletion = ({ outil, titre, genre, champs, demandes, valeurs, libelles
 	tool: outil,
 	kind: genre === "action" ? "action" : "read",
 	title: titre,
-	fields: champs.map(({ type, nom, libelle, question, obligatoire, options = [], depend, min, max, longueur, long, vidable, suggestions, etats, groupe, ajout, coches }) => ({
+	fields: champs.map(({ type, nom, libelle, question, obligatoire, options = [], depend, pour, parmi, aide, min, max, longueur, long, vidable, suggestions, etats, groupe, ajout, coches }) => ({
 		kind: KINDS[type],
 		name: nom,
 		label: libelle,
 		question,
 		required: obligatoire,
-		options: options.map(({ valeur, libelle: label }) => ({ value: valeur, label })),
+		options: options.map(({ valeur, libelle: label, pour: parent }) => ({ value: valeur, label, parent })),
 		dependsOn: depend,
+		onlyFor: pour,
+		people: parmi,
+		hint: aide,
 		min,
 		max,
 		maxLength: longueur,
@@ -11309,12 +12906,13 @@ const toCompletion = ({ outil, titre, genre, champs, demandes, valeurs, libelles
 	current: actuels,
 });
 
-const toDocument = ({ type, attestation = 0, prestataire = 0, du = "", au = "" }: DocumentDto): AssistantDocument => {
+const toDocument = ({ type, attestation = 0, prestataire = 0, agent = 0, du = "", au = "" }: DocumentDto): AssistantDocument => {
 	if (type === "journal") return { type, from: du, to: au };
+	if (type === "agent") return { type, id: agent };
 	return type === "prestataire" ? { type: "provider", id: prestataire } : { type, id: attestation };
 };
 
-const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement, fichier }: ActionDto): AssistantAction => ({
+const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement, fichier, carteActuelle }: ActionDto): AssistantAction => ({
 	id,
 	title: titre,
 	lines: lignes.map(({ champ, avant, apres }) => ({ field: champ, before: avant ?? null, after: apres ?? "—" })),
@@ -11322,7 +12920,8 @@ const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement, f
 	result: resultat,
 	expiresAt: expireLe,
 	completion: toCompletion(complement),
-	...(fichier && { file: { label: fichier.libelle, maxSize: fichier.tailleMax } }),
+	...(fichier && { file: { kind: fichier.type, label: fichier.libelle, maxSize: fichier.tailleMax } }),
+	...(carteActuelle && { replacedCard: { type: carteActuelle.type === "agent" ? "agent" : "family", id: carteActuelle.id } }),
 });
 
 /** `null` for an event this version of the page does not know: it is ignored. */
@@ -11475,6 +13074,38 @@ const toProviderFile = (dto: FicheDto): ProviderFile => ({
 	note: dto.observation,
 });
 
+interface AgentDto {
+	matricule: number;
+	nom: string;
+	prenom: string;
+	situation: "EN_ACTIVITE" | "RETRAITE";
+	sexe: AgentFile["sex"];
+	dateNaissance: string;
+	dateEntree: string;
+	affectation: string | null;
+	service: string | null;
+	fonction: string | null;
+	statutPEC: string;
+	categorie: string | null;
+	observation: string | null;
+	famille: { id: number; lien: "CONJOINT" | "ENFANT"; nom: string; prenom: string; sexe: AgentFile["sex"]; dateNaissance: string }[];
+}
+const toAgentFile = (dto: AgentDto): AgentFile => ({
+	id: dto.matricule,
+	name: `${dto.nom} ${dto.prenom}`,
+	retired: dto.situation === "RETRAITE",
+	sex: dto.sexe,
+	birth: dto.dateNaissance,
+	hired: dto.dateEntree,
+	structure: dto.affectation,
+	service: dto.service,
+	position: dto.fonction,
+	status: dto.statutPEC,
+	category: dto.categorie,
+	note: dto.observation,
+	family: dto.famille.map(({ id, lien, nom, prenom, sexe, dateNaissance }) => ({ id, link: lien, name: `${nom} ${prenom}`, sex: sexe, birth: dateNaissance })),
+});
+
 /** Refused choices, when the body of a 400 names them. */
 function toFieldsError(error: unknown): unknown {
 	const fields = error instanceof ApiError && error.status === 400 ? (error.data as { champs?: Record<string, string> } | null)?.champs : undefined;
@@ -11520,6 +13151,8 @@ export function createAssistantRepository(): AssistantRepository {
 		attestationPdf: (id) => file("/attestations/{id}/pdf", id),
 		readProvider: async (id) => toProviderFile(await read<FicheDto>("lire_prestataire", { prestataireID: id })),
 		providerConvention: (id) => file("/providers/{id}/convention", id),
+		readAgent: async (id) => toAgentFile(await read<AgentDto>("lire_agent", { agent: String(id) })),
+		cardUrl: ({ type, id }) => (type === "agent" ? resolveAgentCardUrl(id) : resolveFamilyCardUrl(id)),
 		countJournal: async (du, au) => (await read<{ total: number }>("lire_journal", { du, au, page: 1 })).total,
 		journalPdf: (du, au) => {
 			const path = "/journal/pdf";
@@ -11819,7 +13452,7 @@ const RELEASE_DELAY_MS = 400;
 const RELEASE_ATTEMPTS = 6;
 
 /** Read by screen readers. */
-const SHOWN = { attestation: " Attestation affichée.", provider: " Fiche du prestataire affichée.", journal: " Journal des actions affiché." };
+const SHOWN = { attestation: " Attestation affichée.", provider: " Fiche du prestataire affichée.", agent: " Fiche de l’agent affichée.", journal: " Journal des actions affiché." };
 
 /** Statuses of an address that leads to no conversation of this user. */
 const isUnknown = (error: unknown) => error instanceof AppError && (error.status === 404 || error.status === 400);
@@ -12806,7 +14439,7 @@ Les fichiers de l’étape 5 modifiés ici sont déjà dans leur version finale 
 
 ```ts
 import { periodError } from "../../../../shared/domain/monthPeriod";
-import type { Completion, CompletionField, FieldErrors, FieldValues } from "../../domain";
+import type { Completion, CompletionField, FieldErrors, FieldValues, Option } from "../../domain";
 
 /** Change of one field: `label` is what the recap shows, `null` when the field is emptied. */
 export interface FieldChange {
@@ -12837,14 +14470,66 @@ export const isChanged = ({ current = {}, values }: Completion) => Object.keys(c
 const isFilled = (completion: Completion, field: CompletionField) =>
 	argumentsOf(field).some((name) => completion.values[name] !== undefined && (field.clearable || String(completion.values[name]) !== ""));
 
+const fieldNamed = ({ fields }: Completion, name?: string) => fields.find((field) => field.name === name);
+
+/** The field this one depends on, when its options are known by the page: the benefits of a provider are read apart. */
+function parentOf(completion: Completion, { dependsOn }: CompletionField): CompletionField | undefined {
+	const parent = fieldNamed(completion, dependsOn);
+	return parent?.kind === "choice" ? parent : undefined;
+}
+
+/** Value of today of a choice, from the text the file shows. */
+const valueOfToday = ({ current = {} }: Completion, { name, options }: CompletionField) => options.find(({ label }) => label === current[name])?.value;
+
+/** Chosen value of a choice, or the one it keeps; `undefined` while unknown. */
+function valueOf(completion: Completion, field: CompletionField): string | undefined {
+	const chosen = completion.values[field.name];
+	if (chosen !== undefined) return String(chosen);
+	return currentLabel(completion, field) ? valueOfToday(completion, field) : undefined;
+}
+
+/** The file moves elsewhere, such as from a department to an agency: what depended on it has to be given again. */
+function isMoved(completion: Completion, field: CompletionField): boolean {
+	const parent = parentOf(completion, field);
+	return completion.current !== undefined && parent !== undefined && valueOf(completion, parent) !== valueOfToday(completion, parent);
+}
+
+/** Value of today a field keeps if it is not changed: a department does not keep the service of another one. */
+export function currentLabel(completion: Completion, field: CompletionField): string | undefined {
+	const label = completion.current?.[field.name];
+	return label && field.options.some(({ parent }) => parent !== undefined) && isMoved(completion, field) ? "" : label;
+}
+
+/** Options that go with what is already chosen. */
+export function optionsOf(completion: Completion, field: CompletionField): Option[] {
+	const parent = parentOf(completion, field);
+	// The name given is unknown: it may belong to the other places.
+	const unknown = field.name in completion.errors && parent && !(parent.name in completion.values);
+	const value = parent && !unknown ? valueOf(completion, parent) : undefined;
+	return value === undefined ? field.options : field.options.filter((option) => option.parent === undefined || option.parent === value);
+}
+
+/** An agency has no services, a retired agent no position: such fields are neither shown nor asked. */
+export function isRelevant(completion: Completion, field: CompletionField): boolean {
+	const parent = parentOf(completion, field);
+	if (!parent || (field.name in completion.errors && !(parent.name in completion.values))) return true;
+	const value = valueOf(completion, parent);
+	return value !== undefined && (!field.onlyFor || field.onlyFor.includes(value)) && (field.kind !== "choice" || optionsOf(completion, field).length > 0);
+}
+
+/** Must be given: always, or because the file moves and nothing can be kept. */
+export const isNeeded = (completion: Completion, field: CompletionField): boolean =>
+	field.required || (field.onlyFor !== undefined && isMoved(completion, field) && !currentLabel(completion, field));
+
 const isEmptied = ({ values }: Completion, { kind, name }: CompletionField) => kind === "list" && Array.isArray(values[name]) && values[name].length === 0;
 
 /** Same rules as the server, checked first to answer at once. */
 export function completionErrors(completion: Completion): FieldErrors {
 	const errors: FieldErrors = {};
 	for (const field of completion.fields) {
+		if (!isRelevant(completion, field)) continue;
 		if (!isFilled(completion, field)) {
-			if (field.required || isEmptied(completion, field)) errors[field.name] = MISSING[field.kind];
+			if (isNeeded(completion, field) || isEmptied(completion, field)) errors[field.name] = MISSING[field.kind];
 			else if (completion.current && field.name in completion.current && !changesSeveral(completion)) errors[field.name] = "Indiquez ce qui change.";
 			continue;
 		}
@@ -12863,7 +14548,7 @@ export function changeField(completion: Completion, field: CompletionField, chan
 	const { current } = completion;
 	const otherFile = current !== undefined && !(field.name in current);
 	const same = change.values[field.name] !== undefined && change.values[field.name] === completion.values[field.name];
-	const dropped = same ? [] : completion.fields.filter(({ name, dependsOn }) => dependsOn === field.name || (otherFile && name in current));
+	const dropped = same ? [] : completion.fields.filter(({ name, dependsOn }) => (field.kind === "provider" && dependsOn === field.name) || (otherFile && name in current));
 	const names = new Set([field, ...dropped].flatMap(argumentsOf));
 	const without = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([name]) => !names.has(name) && name !== field.name));
 	const next = { ...completion, values: { ...without(completion.values), ...change.values }, labels: without(completion.labels) };
@@ -12876,6 +14561,28 @@ export function changeField(completion: Completion, field: CompletionField, chan
 			next.values[name] = said;
 			next.labels[name] = said;
 		}
+	}
+	// An agency says that the agent leaves the departments.
+	const parent = parentOf(next, field);
+	const goesWith = field.options.find(({ value }) => value === change.values[field.name])?.parent;
+	const place = parent?.options.find(({ value }) => value === goesWith);
+	if (!parent || !place || valueOf(next, parent) === place.value) return withoutMisfits(next, [field.name]);
+	next.values[parent.name] = place.value;
+	next.labels[parent.name] = place.label;
+	return withoutMisfits(next, [field.name, parent.name]);
+}
+
+/** Drops what no longer goes with the fields just changed, then what depended on it. */
+function withoutMisfits(completion: Completion, changed: string[]): Completion {
+	const next = { ...completion, values: { ...completion.values }, labels: { ...completion.labels } };
+	const touched = [...changed];
+	for (const field of next.fields) {
+		if (!parentOf(next, field) || !touched.includes(field.dependsOn ?? "")) continue;
+		touched.push(field.name);
+		const fits = field.kind !== "choice" || optionsOf(next, field).some(({ value }) => value === next.values[field.name]);
+		if (isRelevant(next, field) && fits) continue;
+		delete next.values[field.name];
+		delete next.labels[field.name];
 	}
 	return next;
 }
@@ -12902,7 +14609,7 @@ export const sameCompletion = (left: Completion, right: Completion): boolean => 
 ```ts
 import { describe, expect, it } from "vitest";
 import type { Completion, CompletionField } from "../../domain";
-import { changeField, changesSeveral, completionErrors, isChanged, periodLabel, sameCompletion } from "./completion";
+import { changeField, changesSeveral, completionErrors, currentLabel, isChanged, isNeeded, isRelevant, optionsOf, periodLabel, sameCompletion } from "./completion";
 
 const field = (kind: CompletionField["kind"], name: string, required = true): CompletionField => ({ kind, name, label: name, question: "?", required, options: [] });
 const period = field("period", "periode");
@@ -12987,6 +14694,72 @@ describe("changing a file", () => {
 		expect([other.values, other.current]).toEqual([{ attestation: 7 }, undefined]);
 	});
 });
+
+describe("fields that depend on another choice", () => {
+	const place = { ...field("choice", "affectation"), options: ["AGENCE", "DIRECTION", "RETRAITE"].map((value) => ({ value, label: value.toLowerCase() })) };
+	const structure = { ...field("choice", "structure"), dependsOn: "affectation", onlyFor: ["AGENCE", "DIRECTION"], options: [
+		{ value: "AG1", label: "Nord", parent: "AGENCE" }, { value: "DRH", label: "RH", parent: "DIRECTION" }, { value: "DSI", label: "Info", parent: "DIRECTION" },
+	] };
+	const service = { ...field("choice", "service", false), dependsOn: "structure", options: [{ value: "PAIE", label: "Paie", parent: "DRH" }, { value: "RESEAU", label: "Réseau", parent: "DSI" }] };
+	const position = { ...field("text", "fonction"), dependsOn: "affectation", onlyFor: ["AGENCE", "DIRECTION"] };
+	const names = (known: Completion) => known.fields.filter((one) => isRelevant(known, one)).map(({ name }) => name);
+	const pick = (known: Completion, name: string, value: string) => {
+		const picked = known.fields.find((one) => one.name === name)!;
+		return changeField(known, picked, { values: { [name]: value }, label: picked.options.find((option) => option.value === value)?.label ?? value });
+	};
+	const creation = completion({ kind: "action", fields: [place, structure, service, position] });
+
+	it("appear once they make sense, with the options that go together", () => {
+		expect(names(creation)).toEqual(["affectation"]);
+		const agency = pick(creation, "affectation", "AGENCE");
+		expect([names(agency), optionsOf(agency, structure).map(({ value }) => value)]).toEqual([["affectation", "structure", "fonction"], ["AG1"]]);
+		expect(names(pick(agency, "structure", "AG1"))).not.toContain("service");
+		const department = pick(pick(creation, "affectation", "DIRECTION"), "structure", "DRH");
+		expect(optionsOf(department, service).map(({ value }) => value)).toEqual(["PAIE"]);
+		const retired = pick(creation, "affectation", "RETRAITE");
+		expect([names(retired), completionErrors(retired)]).toEqual([["affectation"], {}]);
+	});
+
+	it("are emptied when they no longer go with the new choice, one after the other", () => {
+		const full = pick(pick(pick(pick(creation, "affectation", "DIRECTION"), "structure", "DRH"), "service", "PAIE"), "fonction", "Comptable");
+		expect(pick(full, "structure", "DSI").values).toEqual({ affectation: "DIRECTION", structure: "DSI", fonction: "Comptable" });
+		expect(pick(full, "affectation", "AGENCE").values).toEqual({ affectation: "AGENCE", fonction: "Comptable" });
+		expect(pick(full, "affectation", "RETRAITE").values).toEqual({ affectation: "RETRAITE" });
+		expect(pick(full, "affectation", "DIRECTION").values).toEqual(full.values);
+	});
+
+	const optional = [place, structure, service, position].map((one) => ({ ...one, required: false }));
+	const today = { affectation: "direction", structure: "RH", service: "Paie", fonction: "Comptable" };
+
+	it("of a file keep their value of today, unless the file moves", () => {
+		const file = completion({ kind: "action", fields: optional, current: today });
+		expect([names(file), completionErrors(file)]).toEqual([["affectation", "structure", "service", "fonction"], {}]);
+		const moved = pick(file, "affectation", "AGENCE");
+		expect(currentLabel(moved, optional[1])).toBe("");
+		expect(currentLabel(moved, optional[3])).toBe("Comptable");
+		expect(completionErrors(moved)).toEqual({ structure: "Choisissez une valeur." });
+		const other = pick(file, "structure", "DSI");
+		expect([currentLabel(other, optional[2]), isNeeded(other, optional[2]), completionErrors(other)]).toEqual(["", false, {}]);
+	});
+
+	it("show every place when the one given is unknown, then follow the choice", () => {
+		const file = completion({ kind: "action", fields: optional, current: today, errors: { structure: "« X » n’est pas dans la liste." } });
+		expect(optionsOf(file, optional[1])).toHaveLength(3);
+		const moved = pick(file, "structure", "AG1");
+		expect([moved.values, moved.labels.affectation]).toEqual([{ structure: "AG1", affectation: "AGENCE" }, "agence"]);
+		expect([optionsOf(moved, optional[1]).length, names(moved)]).toEqual([1, ["affectation", "structure", "fonction"]]);
+		const retired = { ...file, current: { affectation: "retraite", structure: "", service: "", fonction: "" } };
+		expect(names(retired)).toContain("structure");
+		expect(completionErrors(pick(retired, "structure", "AG1"))).toEqual({ fonction: "Écrivez une réponse." });
+	});
+
+	it("of a retired agent are all needed to work again", () => {
+		const fields = [{ ...optional[0], options: place.options.slice(0, 2) }, ...optional.slice(1)];
+		const file = completion({ kind: "action", fields, current: { affectation: "Retraité", structure: "", service: "", fonction: "" } });
+		expect(names(file)).toEqual(["affectation"]);
+		expect(completionErrors(pick(file, "affectation", "AGENCE"))).toEqual({ structure: "Choisissez une valeur.", fonction: "Écrivez une réponse." });
+	});
+});
 ```
 
 #### Nouveau : `src/features/assistant/infrastructure/createAssistantRepository.test.ts`
@@ -13027,8 +14800,8 @@ it("reads an action to confirm, and the page of a reserved request", () => {
 });
 
 it("reads a file to join, a provider to show, and a list asked with its group", () => {
-	const withFile = { ...action("1", ""), fichier: { libelle: "Convention signée (PDF)", tailleMax: 10 } };
-	expect(toEvent({ type: "action", action: withFile })).toMatchObject({ action: { file: { label: "Convention signée (PDF)", maxSize: 10 } } });
+	const withFile = { ...action("1", ""), fichier: { type: "pdf" as const, libelle: "Convention signée (PDF)", tailleMax: 10 } };
+	expect(toEvent({ type: "action", action: withFile })).toMatchObject({ action: { file: { kind: "pdf", label: "Convention signée (PDF)", maxSize: 10 } } });
 	expect(toEvent({ type: "action", action: action("1", "") })).not.toHaveProperty("action.file");
 	expect(toEvent({ type: "document", document: { type: "prestataire", prestataire: 7 } })).toEqual({ type: "document", document: { type: "provider", id: 7 } });
 	const list = { type: "liste" as const, nom: "prestations", libelle: "Prestations", question: "?", obligatoire: true, groupe: "Prestations", ajout: true, coches: ["A"] };
@@ -13086,6 +14859,19 @@ it("reads the limits of a field and the values of today", () => {
 		completion: { current: { observationIDP: "" }, fields: [{ kind: "attestation", states: ["pending", "expired"] }, { maxLength: 500, multiline: true, clearable: true, suggestions: ["Oui"] }] },
 	});
 });
+
+it("reads a card to replace, an agent to show, and choices that depend on another", () => {
+	const image = { ...action("1", ""), fichier: { type: "image" as const, libelle: "Nouvelle carte sociale", tailleMax: 10 }, carteActuelle: { type: "famille" as const, id: 12 } };
+	expect(toEvent({ type: "action", action: image })).toMatchObject({ action: { file: { kind: "image" }, replacedCard: { type: "family", id: 12 } } });
+	expect(toEvent({ type: "document", document: { type: "agent", agent: 102 } })).toEqual({ type: "document", document: { type: "agent", id: 102 } });
+	const champs = [
+		{ type: "personne" as const, nom: "agent", libelle: "Agent", question: "?", obligatoire: true, parmi: "AGENT" as const },
+		{ type: "choix" as const, nom: "codeService", libelle: "Service", question: "?", obligatoire: false, depend: "structureID", pour: ["DRH"], aide: "Facultatif.", options: [{ valeur: "PAIE", libelle: "Paie", pour: "DRH" }] },
+	];
+	expect(toEvent({ type: "complement", complement: { ...complement, champs } })).toMatchObject({
+		completion: { fields: [{ people: "AGENT" }, { dependsOn: "structureID", onlyFor: ["DRH"], hint: "Facultatif.", options: [{ value: "PAIE", parent: "DRH" }] }] },
+	});
+});
 ```
 
 #### Nouveau : `src/features/assistant/presentation/components/CompletionCard.tsx`
@@ -13094,7 +14880,7 @@ it("reads the limits of a field and the values of today", () => {
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import type { Completion, CompletionField, FieldErrors } from "../../domain";
-import { changeField, changesSeveral, completionErrors, isChanged, type FieldChange } from "../utils/completion";
+import { changeField, changesSeveral, completionErrors, currentLabel, isChanged, isRelevant, type FieldChange } from "../utils/completion";
 import { stepsOf } from "../utils/steps";
 import { CompletionControl, MANY_OPTIONS } from "./CompletionControl";
 import { StepsCard } from "./StepsCard";
@@ -13132,7 +14918,8 @@ function SingleCard({ completion, waiting, busy, onSubmit, onClose }: Completion
 	const several = changesSeveral(completion);
 	const isOpen = ({ name }: CompletionField) =>
 		opened.includes(name) || (waiting && completion.asked.includes(name) && !(several && (name in completion.values || (completion.current && name in completion.current))));
-	const open = draft.fields.filter(isOpen);
+	const fields = draft.fields.filter((field) => isRelevant(draft, field));
+	const open = fields.filter(isOpen);
 	const single = open.length === 1 && !several ? open[0] : null;
 	const needsButton = !single || manual || !single.required || single.kind === "text" || single.kind === "list" || single.kind === "date" || single.options.length > MANY_OPTIONS;
 
@@ -13179,8 +14966,12 @@ function SingleCard({ completion, waiting, busy, onSubmit, onClose }: Completion
 	const change = (field: CompletionField, value: FieldChange, final: boolean) => {
 		const next = changeField(draft, field, value);
 		setDraft(next);
-		// Emptied by this change, such as the benefit of another provider: it is asked at once.
-		const emptied = draft.fields.filter(({ name }) => name !== field.name && draft.labels[name] && !next.labels[name] && !next.current?.[name]).map(({ name }) => name);
+		// Emptied by this change, such as the benefit of another provider, or needed by it: it is asked at once.
+		const known = completionErrors(draft);
+		const emptied = next.fields
+			.filter((other) => other.name !== field.name && isRelevant(next, other))
+			.filter((other) => (draft.labels[other.name] && !next.labels[other.name] && !currentLabel(next, other)) || (several && !(other.name in known) && other.name in completionErrors(next)))
+			.map(({ name }) => name);
 		if (emptied.length > 0) setOpened((names) => [...names.filter((name) => !emptied.includes(name)), ...emptied]);
 		setManual(field.kind === "period" && !final);
 		setErrors((all) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== field.name)));
@@ -13196,8 +14987,8 @@ function SingleCard({ completion, waiting, busy, onSubmit, onClose }: Completion
 		setManual(false);
 	};
 
-	const shown = (name: string) => draft.labels[name] || draft.current?.[name];
-	const closed = draft.fields.filter((field) => !isOpen(field) && (shown(field.name) || completion.asked.includes(field.name)));
+	const shown = (field: CompletionField) => draft.labels[field.name] || currentLabel(draft, field);
+	const closed = fields.filter((field) => !isOpen(field) && (shown(field) || completion.asked.includes(field.name)));
 	/** Nothing is open, but something is ready to send. */
 	const ready = several && waiting && (!draft.current || isChanged(draft));
 	return (
@@ -13207,8 +14998,8 @@ function SingleCard({ completion, waiting, busy, onSubmit, onClose }: Completion
 			{closed.map((field) => (
 				<div key={field.name} className="mt-2.5 flex min-h-11 items-center gap-2 rounded-lg bg-cem-surface py-1 pl-3 pr-1">
 					<p className="min-w-0 flex-1 break-words">
-						{field.label} : {shown(field.name) ? <strong className="font-semibold">{shown(field.name)}</strong> : several ? "aucun" : "à préciser"}
-						{several && draft.labels[field.name] && field.name in (draft.current ?? {}) && <span className="block text-xs text-cem-muted">Avant : {draft.current?.[field.name] || "aucun"}</span>}
+						{field.label} : {shown(field) ? <strong className="font-semibold">{shown(field)}</strong> : several ? "aucun" : "à préciser"}
+						{several && field.name in (draft.current ?? {}) && (shown(field) ?? "") !== draft.current?.[field.name] && <span className="block text-xs text-cem-muted">Avant : {draft.current?.[field.name] || "aucun"}</span>}
 					</p>
 					<button
 						type="button"
@@ -13216,7 +15007,7 @@ function SingleCard({ completion, waiting, busy, onSubmit, onClose }: Completion
 						onClick={() => setOpened((names) => [...names, field.name])}
 						className="min-h-9 shrink-0 rounded px-2.5 text-[13px] underline hover:text-cem-red-dark disabled:text-cem-muted"
 					>
-						{shown(field.name) ? "Modifier" : "Compléter"}
+						{shown(field) ? "Modifier" : "Compléter"}
 						<span className="sr-only"> : {field.label}</span>
 					</button>
 				</div>
@@ -13259,7 +15050,7 @@ import { formatDate } from "../../../../shared/presentation/utils/format";
 import { PrestationsField } from "../../../providers/presentation/components/PrestationsField";
 import type { Completion, CompletionField } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
-import { periodLabel, type FieldChange } from "../utils/completion";
+import { currentLabel, isNeeded, optionsOf, periodLabel, type FieldChange } from "../utils/completion";
 import { SearchPicker } from "./SearchPicker";
 
 /** Above this, a list replaces the buttons. */
@@ -13283,18 +15074,20 @@ const EMPTY: FieldChange = { values: {}, label: null };
 
 /** The way to give one missing value, chosen from its kind. */
 export function CompletionControl(props: ControlProps) {
-	const { field, error, labelled } = props;
+	const { field, completion, error, labelled } = props;
 	const id = useId();
-	const heading = labelled ? <>{field.label}{field.required && <span className="text-cem-red"> *</span>}</> : field.question;
+	const needed = isNeeded(completion, field);
+	const heading = labelled ? <>{field.label}{needed && <span className="text-cem-red"> *</span>}</> : field.question;
 	return (
 		<fieldset data-field={field.name} disabled={props.disabled} aria-describedby={error ? id : undefined} className="mt-3.5 min-w-0">
 			{field.kind !== "list" && (
 				<legend className={labelled ? "label" : "mb-2 font-semibold"}>
 					{heading}
-					{!field.required && <span className="font-normal text-cem-muted"> (facultatif)</span>}
+					{!needed && <span className="font-normal text-cem-muted"> (facultatif)</span>}
 				</legend>
 			)}
 			<Control {...props} />
+			{field.hint && <p className="mt-1.5 text-xs text-cem-muted">{field.hint}</p>}
 			{error && <p id={id} role="alert" className="mt-1.5 text-xs font-semibold text-red-600">{error}</p>}
 		</fieldset>
 	);
@@ -13324,7 +15117,8 @@ function Control(props: ControlProps) {
 			</>
 		);
 	}
-	return field.dependsOn ? <DependentChoice {...props} provider={completion.values[field.dependsOn]} /> : <OptionPicker {...props} />;
+	const onProvider = completion.fields.some(({ name, kind }) => name === field.dependsOn && kind === "provider");
+	return field.dependsOn && onProvider ? <DependentChoice {...props} provider={completion.values[field.dependsOn]} /> : <OptionPicker {...props} field={{ ...field, options: optionsOf(completion, field) }} />;
 }
 
 /** Several names, with the tick boxes of the Prestataires page. Only the user can add a new one. */
@@ -13407,7 +15201,8 @@ function OptionPicker({ field, completion, error, onChange }: ControlProps) {
 	/** The user may have said its name before the list was known. */
 	const value = field.options.find((option) => option.value === saved || sameText(option.label, saved))?.value ?? "";
 	/** What is not changed keeps its current value. */
-	const none = completion.current?.[field.name] ? "Ne pas changer" : "Peu importe";
+	const none = currentLabel(completion, field) ? "Ne pas changer" : completion.kind === "action" ? "Ne pas indiquer" : "Peu importe";
+	const needed = isNeeded(completion, field);
 	const pick = (next: string, final: boolean) => {
 		const option = field.options.find((known) => known.value === next);
 		onChange(option ? { values: { [field.name]: option.value }, label: option.label } : EMPTY, final);
@@ -13415,14 +15210,14 @@ function OptionPicker({ field, completion, error, onChange }: ControlProps) {
 	if (field.options.length > MANY_OPTIONS) {
 		return (
 			<select className="field" aria-label={field.label} aria-invalid={error ? true : undefined} value={value} onChange={({ target }) => pick(target.value, false)}>
-				<option value="">{field.required ? "Choisir dans la liste" : none}</option>
+				<option value="">{needed ? "Choisir dans la liste" : none}</option>
 				{field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
 			</select>
 		);
 	}
 	return (
 		<Choices>
-			{!field.required && <Choice pressed={!value} onClick={() => pick("", true)}>{none}</Choice>}
+			{!needed && <Choice pressed={!value} onClick={() => pick("", true)}>{none}</Choice>}
 			{field.options.map((option) => <Choice key={option.value} pressed={value === option.value} onClick={() => pick(option.value, true)}>{option.label}</Choice>)}
 		</Choices>
 	);
@@ -13482,7 +15277,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import { errorMessage } from "../../../../shared/presentation/utils/errors";
 import { labelCodeFamille } from "../../../../shared/presentation/utils/format";
-import type { AttestationState } from "../../domain";
+import type { CompletionField } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
 import { countLabel, findAttestations } from "../utils/attestations";
 import type { ControlProps } from "./CompletionControl";
@@ -13495,13 +15290,21 @@ const WORDS = {
 	provider: { placeholder: "Chercher par nom", found: (count: number) => (count > 1 ? `${count} prestataires trouvés` : `${count} prestataire trouvé`), none: "Aucun prestataire trouvé" },
 };
 
+const PEOPLE = { AGENT: "agent", CONJOINT: "conjoint", ENFANT: "enfant" };
+function wordsOf(kind: keyof typeof WORDS, people: CompletionField["people"]) {
+	if (!people) return WORDS[kind];
+	const noun = PEOPLE[people];
+	return { ...WORDS.person, found: (count: number) => (count > 1 ? `${count} ${noun}s trouvés` : `${count} ${noun} trouvé`), none: `Aucun ${noun} trouvé` };
+}
+
 /** People and providers are searched by the server; attestations are read once, then filtered here. */
-function useMatches(kind: "person" | "provider" | "attestation", search: string, states?: AttestationState[]) {
+function useMatches(kind: "person" | "provider" | "attestation", search: string, { states, people }: CompletionField) {
 	const useCases = useUseCases(AssistantUseCasesContext, "SearchPicker");
 	const listed = kind === "attestation";
 	const found = useQuery({
 		queryKey: ["assistant", "search", kind, search],
 		queryFn: () => (kind === "person" ? useCases.searchPeople(search) : useCases.searchProviders(search)),
+		select: (all) => (people ? all.filter(({ family }) => family === people) : all),
 		enabled: !listed && search !== "",
 		retry: false,
 	});
@@ -13527,8 +15330,8 @@ export function SearchPicker({ field, completion, kind, error, onChange }: Contr
 	}, [text]);
 	/** Attestations are listed before any search: the latest are the most likely. */
 	const listed = kind === "attestation";
-	const { data, error: failure, isFetching } = useMatches(kind, search, field.states);
-	const { placeholder, found, none } = WORDS[kind];
+	const { data, error: failure, isFetching } = useMatches(kind, search, field);
+	const { placeholder, found, none } = wordsOf(kind, field.people);
 	const chosen = String(completion.values[field.name] ?? "");
 
 	let status = "";
@@ -13585,14 +15388,31 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import { ImageDropField } from "../../../../shared/presentation/ui/form";
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
+import { IMAGE_ACCEPT } from "../../../../shared/presentation/utils/image";
 import type { ActionStatus, AssistantAction, Completion, FieldErrors } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
-import { pdfError, sizeLimit } from "../utils/pdfFile";
+import { fileError, sizeLimit } from "../utils/joinedFile";
 import { AttestationPreview } from "./AttestationPreview";
+import { CardPreview } from "./CardPreview";
 import { CompletionCard } from "./CompletionCard";
 import { PdfPreview } from "./PdfPreview";
 
 const LINK = "mt-1 min-h-9 text-[13px] underline enabled:hover:text-cem-red-dark disabled:text-cem-muted";
+
+const ACCEPTED = {
+	pdf: {
+		types: "application/pdf,.pdf",
+		hint: (limit: string) => `${limit}. Déposez le PDF ici ou choisissez-le.`,
+		note: "Le fichier part avec « Confirmer ». Il n’est pas envoyé à Gemini.",
+		missing: "Choisissez le PDF pour confirmer.",
+	},
+	image: {
+		types: IMAGE_ACCEPT,
+		hint: (limit: string) => `PNG, JPEG ou WebP, ${limit}. Déposez l’image ici ou choisissez-la.`,
+		note: "L’image part avec « Confirmer ». Elle n’est pas envoyée à Gemini.",
+		missing: "Choisissez l’image pour confirmer.",
+	},
+};
 
 const STATUS: Record<ActionStatus | "expired", { label: string; style: string }> = {
 	pending: { label: "À confirmer", style: "text-cem-muted" },
@@ -13623,8 +15443,8 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 	onChange: (completion: Completion, replacedId: string) => Promise<FieldErrors | null>;
 }) {
 	const useCases = useUseCases(AssistantUseCasesContext, "ActionCard");
-	const [pdf, setPdf] = useState<File | null>(null);
-	const [pdfRefusal, setPdfRefusal] = useState<string | null>(null);
+	const [file, setFile] = useState<File | null>(null);
+	const [refusal, setRefusal] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -13635,24 +15455,25 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 	const attestation = status === "pending" ? Number(action.completion.values.attestation ?? 0) : 0;
 	/** The convention about to be replaced. */
 	const replaced = status === "pending" && action.completion.tool === "remplacer_convention" ? Number(action.completion.values.prestataireID) : 0;
-	const fileMissing = action.file !== undefined && pdf === null;
+	const kind = action.file?.kind ?? "pdf";
+	const fileMissing = action.file !== undefined && file === null;
 	const changeable = status === "pending" || status === "expired" || status === "failed";
 
 	const decide = async (confirmed: boolean) => {
 		setSending(true);
 		setError(null);
-		const failure = await onDecide(action.id, confirmed, confirmed && pdf ? pdf : undefined);
+		const failure = await onDecide(action.id, confirmed, confirmed && file ? file : undefined);
 		setError(failure);
 		setSending(false);
 		// The buttons have disappeared: the focus goes to what replaces them.
 		if (!failure) window.requestAnimationFrame(() => outcome.current?.focus());
 	};
 
-	const choose = async (file: File | null) => {
-		if (!file || !action.file) return;
-		const refusal = await pdfError(file, action.file.maxSize);
-		setPdfRefusal(refusal);
-		setPdf(refusal ? null : file);
+	const choose = async (chosen: File | null) => {
+		if (!chosen || !action.file) return;
+		const refused = await fileError(chosen, action.file);
+		setRefusal(refused);
+		setFile(refused ? null : chosen);
 		setError(null);
 	};
 
@@ -13699,11 +15520,17 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 				<AttestationPreview id={attestation} title={`Attestation ${action.completion.labels.attestation ?? ""}`} className={LINK}>Voir l’attestation</AttestationPreview>
 			)}
 			{replaced > 0 && <PdfPreview title="Convention actuelle" load={() => useCases.providerConvention(replaced)} className={LINK}>Voir la convention actuelle</PdfPreview>}
+			{action.replacedCard && status === "pending" && (
+				<div className="mt-1">
+					<p className="label">Carte actuelle</p>
+					<CardPreview title="Carte actuelle" owner={action.lines[0].after} holder={action.replacedCard} />
+				</div>
+			)}
 			{action.file && status === "pending" && (
 				<div className="mt-3">
-					<ImageDropField label={action.file.label} required kind="pdf" accept="application/pdf,.pdf" file={pdf} error={pdfRefusal} disabled={sending} hint={`${sizeLimit(action.file.maxSize)}. Déposez le PDF ici ou choisissez-le.`} onFile={(file) => void choose(file)} />
-					{pdf && <PdfPreview title={pdf.name} load={async () => pdf} className={LINK}>Voir le fichier choisi</PdfPreview>}
-					<p className="mt-1 text-xs text-cem-muted">Le fichier part avec « Confirmer ». Il n’est pas envoyé à Gemini.</p>
+					<ImageDropField label={action.file.label} required kind={kind} accept={ACCEPTED[kind].types} file={file} error={refusal} disabled={sending} hint={ACCEPTED[kind].hint(sizeLimit(action.file.maxSize))} onFile={(chosen) => void choose(chosen)} />
+					{file && kind === "pdf" && <PdfPreview title={file.name} load={async () => file} className={LINK}>Voir le fichier choisi</PdfPreview>}
+					<p className="mt-1 text-xs text-cem-muted">{ACCEPTED[kind].note}</p>
 				</div>
 			)}
 			{action.result && <p ref={outcome} tabIndex={-1} role="status" className="mt-2 border-t border-cem-line pt-3 focus:outline-none">{action.result}</p>}
@@ -13714,7 +15541,7 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 					{status === "pending" && <Button variant="primary" disabled={sending || fileMissing} onClick={() => void decide(true)}>{sending ? "En cours…" : "Confirmer"}</Button>}
 					<Button disabled={sending || busy} onClick={() => setEditing(true)}>{status === "pending" ? "Modifier" : "Refaire la demande"}</Button>
 					{status === "pending" && <Button disabled={sending} onClick={() => void decide(false)}>Annuler</Button>}
-					{status === "pending" && <p className="text-xs text-cem-muted">{fileMissing ? "Choisissez le PDF pour confirmer." : "Rien n’est fait avant votre confirmation."}</p>}
+					{status === "pending" && <p className="text-xs text-cem-muted">{fileMissing ? ACCEPTED[kind].missing : "Rien n’est fait avant votre confirmation."}</p>}
 				</div>
 			)}
 		</section>
@@ -13788,10 +15615,12 @@ import { printPdf, saveFile } from "../../../../shared/presentation/utils/files"
 import { conventionState } from "../../../providers/presentation/utils/convention";
 import type { AssistantDocument } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+import { agentLines, familyCount, memberDetail } from "../utils/agents";
 import { ATTESTATION_STATES, fileLines } from "../utils/attestations";
 import { periodLabel } from "../utils/completion";
 import { conventionFileName, providerLines } from "../utils/providers";
 import { AttestationPreview } from "./AttestationPreview";
+import { CardPreview } from "./CardPreview";
 import { PdfPreview } from "./PdfPreview";
 
 const CONVENTION_STATES = {
@@ -13805,6 +15634,7 @@ const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg bord
 /** A document shown with its buttons. It is read again each time: the conversation only keeps its reference. */
 export function DocumentCard({ document, latest }: { document: AssistantDocument; latest: boolean }) {
 	if (document.type === "journal") return <JournalCard {...document} />;
+	if (document.type === "agent") return <AgentCard id={document.id} latest={latest} />;
 	return document.type === "provider" ? <ProviderCard id={document.id} latest={latest} /> : <AttestationCard id={document.id} latest={latest} />;
 }
 
@@ -13884,6 +15714,36 @@ function ProviderCard({ id, latest }: { id: number; latest: boolean }) {
 				<Button disabled={files.busy} onClick={() => void files.run(async () => saveFile(await load(), conventionFileName(data.name)))}>Télécharger la convention</Button>
 			</div>
 			<FilesNote />
+			<div ref={end} />
+		</Card>
+	);
+}
+
+/** The images are read by the browser alone, when asked. */
+function AgentCard({ id, latest }: { id: number; latest: boolean }) {
+	const useCases = useUseCases(AssistantUseCasesContext, "DocumentCard");
+	const { data, error, refetch } = useQuery({ queryKey: ["assistant", "agent", id], queryFn: () => useCases.readAgent(id), staleTime: 0, retry: false });
+	const end = useEndInView(latest, data !== undefined);
+	if (!data) return <Unread title="Agent" error={error} onRetry={() => void refetch()} />;
+	const { name, retired, family } = data;
+	return (
+		<Card title={`${name} (${id})`} status={<span className={`shrink-0 text-xs font-semibold ${retired ? "text-cem-muted" : "text-emerald-700"}`}>{retired ? "Retraité" : "En activité"}</span>} error={null}>
+			<Lines lines={agentLines(data)} />
+			<div className="mt-3">
+				<CardPreview title="Carte professionnelle" owner={name} holder={{ type: "agent", id }} className={BUTTON}>Voir la carte professionnelle</CardPreview>
+			</div>
+			<h4 className="mt-5 font-semibold">Famille <span className="text-xs font-normal text-cem-muted">· {familyCount(family)}</span></h4>
+			<ul className="mt-2">
+				{family.map((member) => (
+					<li key={member.id} className="flex items-center justify-between gap-3 border-t border-cem-line py-1.5">
+						<p className="min-w-0 break-words">
+							<span className="block font-semibold">{member.name}</span>
+							<span className="block text-xs text-cem-muted">{memberDetail(member)}</span>
+						</p>
+						<CardPreview title="Carte sociale" owner={member.name} holder={{ type: "family", id: member.id }} className="min-h-11 shrink-0 px-1.5 text-[13px] underline hover:text-cem-red-dark">Voir la carte</CardPreview>
+					</li>
+				))}
+			</ul>
 			<div ref={end} />
 		</Card>
 	);
@@ -14151,7 +16011,7 @@ import { useUseCases } from "../../../../shared/presentation/useCases/useUseCase
 import { errorMessage } from "../../../../shared/presentation/utils/errors";
 import type { CompletionField, FieldErrors } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
-import { changeField, completionErrors, type FieldChange } from "../utils/completion";
+import { changeField, completionErrors, isRelevant, type FieldChange } from "../utils/completion";
 import { incompleteSteps, stepsLeft, stepsOf, stepSummary, stepWithError } from "../utils/steps";
 import type { CompletionCardProps } from "./CompletionCard";
 import { CompletionControl } from "./CompletionControl";
@@ -14262,7 +16122,7 @@ export function StepsCard({ completion, waiting, busy, onSubmit, onClose }: Comp
 						<>
 							<h4 className="mt-4 font-semibold">{step.name} <span className="font-normal text-cem-muted">· étape {steps.indexOf(step) + 1} sur {steps.length}</span></h4>
 							<div className="grid gap-x-4 sm:grid-cols-2">
-								{step.fields.map((field) => (
+								{step.fields.filter((field) => isRelevant(draft, field)).map((field) => (
 									<div key={field.name} className={`min-w-0 ${isShort(field) ? "" : "sm:col-span-2"}`}>
 										<CompletionControl field={field} completion={draft} error={errors[field.name]} disabled={locked} labelled onChange={(value) => change(field, value)} />
 									</div>
@@ -14367,14 +16227,15 @@ export const stepWithError = (steps: Step[], errors: FieldErrors): string | unde
 /** What is known of a group, on one line: « NIF 400…, Lot 12 », « du 01/01/2027 au 31/12/2027 ». */
 export function stepSummary({ fields }: Step, { values, labels }: Completion): string[] {
 	const known = fields.filter(({ name }) => labels[name]);
-	const dates = known.filter(({ kind }) => kind === "date");
+	/** A period, not a birth and a hiring. */
+	const dates = known.filter(({ kind, label }) => kind === "date" && /^(début|fin)/i.test(label));
 	return known.flatMap((field) => {
 		const { name, label, kind } = field;
 		if (kind === "date" && dates.length === 2) {
 			return field === dates[0] ? [`du ${formatDate(String(values[name]))} au ${formatDate(String(values[dates[1].name]))}`] : [];
 		}
-		// An acronym such as NIF says what the number is.
-		return [kind === "date" || label === label.toUpperCase() ? `${label} ${labels[name]}` : labels[name]];
+		// A number alone does not say what it is.
+		return [kind === "date" || label === label.toUpperCase() || /^\d+$/.test(labels[name]) ? `${label} ${labels[name]}` : labels[name]];
 	});
 }
 ```
@@ -14420,41 +16281,15 @@ describe("steps of a long request", () => {
 		const half = completion({ values: { fin: "2027-12-31" }, labels: { fin: "31/12/2027" } });
 		expect(stepSummary(stepsOf(half)[2], half)).toEqual(["Fin 31/12/2027"]);
 	});
-});
-```
 
-#### Nouveau : `src/features/assistant/presentation/utils/pdfFile.ts`
-
-```ts
-const megabytes = (size: number) => `${Math.floor(size / 1024 / 1024)} Mo`;
-
-export const sizeLimit = (maxSize: number) => `${megabytes(maxSize)} au plus`;
-
-/** Same rules as the server, read from the content: the name alone proves nothing. `null` when the file can be sent. */
-export async function pdfError(file: File, maxSize: number): Promise<string | null> {
-	if (file.size > maxSize) return `« ${file.name} » dépasse ${megabytes(maxSize)}. Choisissez un fichier plus petit.`;
-	const start = await file.slice(0, 5).text().catch(() => "");
-	return start === "%PDF-" ? null : `« ${file.name} » n’est pas un PDF. Choisissez un autre fichier.`;
-}
-```
-
-#### Nouveau : `src/features/assistant/presentation/utils/pdfFile.test.ts`
-
-```ts
-import { expect, it } from "vitest";
-import { pdfError, sizeLimit } from "./pdfFile";
-
-const MAX = 10 * 1024 * 1024;
-
-it("reads the content, not the name", async () => {
-	expect(await pdfError(new File(["%PDF-1.7 …"], "convention.pdf"), MAX)).toBeNull();
-	expect(await pdfError(new File(["PK…"], "scan.pdf"), MAX)).toBe("« scan.pdf » n’est pas un PDF. Choisissez un autre fichier.");
-	expect(await pdfError(new File([], "vide.pdf"), MAX)).toMatch(/n’est pas un PDF/);
-});
-
-it("refuses a file the server would refuse", async () => {
-	expect(await pdfError(new File(["%PDF-", new Uint8Array(MAX)], "lourd.pdf"), MAX)).toBe("« lourd.pdf » dépasse 10 Mo. Choisissez un fichier plus petit.");
-	expect(sizeLimit(MAX)).toBe("10 Mo au plus");
+	it("say what a number or a date is, when the dates are not a period", () => {
+		const person = completion({
+			fields: [field("text", "matricule", "Matricule", "Identité"), field("date", "ne", "Date de naissance", "Identité"), field("date", "entree", "Date d’entrée", "Identité")],
+			values: { matricule: "102", ne: "1994-03-12", entree: "2026-12-01" },
+			labels: { matricule: "102", ne: "12/03/1994", entree: "01/12/2026" },
+		});
+		expect(stepSummary(stepsOf(person)[0], person)).toEqual(["Matricule 102", "Date de naissance 12/03/1994", "Date d’entrée 01/12/2026"]);
+	});
 });
 ```
 
@@ -14537,6 +16372,160 @@ it("names the downloaded convention like the Prestataires page", () => {
  						placeholder={canAdd ? "Rechercher ou ajouter une prestation" : "Rechercher une prestation"}
 +						aria-invalid={invalid || undefined}
  						maxLength={PRESTATION_MAX_LENGTH}
+```
+
+### Étape 6d : agents et familles
+
+Les autres fichiers modifiés de l’assistant sont déjà dans leur version finale ci-dessus. `joinedFile.ts` remplace le `pdfFile.ts` de la 6c.
+
+#### Nouveau : `src/features/assistant/presentation/components/CardPreview.tsx`
+
+```tsx
+import { useState } from "react";
+import { ImageViewer } from "../../../../shared/presentation/ui/ImageViewer";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
+import type { CardHolder } from "../../domain";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+
+/** Button that shows a card image in the page; without text, the button is the image itself, smaller. */
+export function CardPreview({ title, owner, holder, className, children }: { title: string; owner: string; holder: CardHolder; className?: string; children?: string }) {
+	const useCases = useUseCases(AssistantUseCasesContext, "CardPreview");
+	/** A replaced image keeps its address: the browser must read it again. */
+	const read = () => `${useCases.cardUrl(holder)}?v=${Date.now()}`;
+	const [small] = useState(read);
+	const [src, setSrc] = useState<string | null>(null);
+	const [failed, setFailed] = useState(false);
+	const open = () => {
+		setFailed(false);
+		setSrc(read());
+	};
+	return (
+		<>
+			{children ? (
+				<button type="button" className={className} onClick={open}>
+					{children}
+					<span className="sr-only"> de {owner}</span>
+				</button>
+			) : (
+				<button type="button" aria-label={`Agrandir : ${title}`} onClick={open} className="flex h-25 w-40 items-center justify-center overflow-hidden rounded border border-cem-line bg-cem-surface text-xs text-cem-muted hover:border-cem-anthracite">
+					<img src={small} alt="Image illisible" className="max-h-full max-w-full object-contain" />
+				</button>
+			)}
+			{src && <ImageViewer title={title} subtitle={owner} src={src} alt={`${title} de ${owner}`} error={failed} errorMessage="Impossible de charger la carte." onError={() => setFailed(true)} onClose={() => setSrc(null)} />}
+		</>
+	);
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/joinedFile.ts`
+
+```ts
+import type { JoinedFile } from "../../domain";
+
+const megabytes = (size: number) => `${Math.floor(size / 1024 / 1024)} Mo`;
+
+export const sizeLimit = (maxSize: number) => `${megabytes(maxSize)} au plus`;
+
+/** First bytes of each accepted type, one character per byte. */
+const STARTS: Record<JoinedFile["kind"], (start: string) => boolean> = {
+	pdf: (start) => start.startsWith("%PDF-"),
+	image: (start) => start.startsWith("\x89PNG\r\n\x1a\n") || start.startsWith("\xff\xd8\xff") || (start.startsWith("RIFF") && start.endsWith("WEBP")),
+};
+const REFUSED = { pdf: "n’est pas un PDF", image: "n’est pas une image PNG, JPEG ou WebP" };
+
+/** Same rules as the server, read from the content: the name alone proves nothing. `null` when the file can be sent. */
+export async function fileError(file: File, { kind, maxSize }: Pick<JoinedFile, "kind" | "maxSize">): Promise<string | null> {
+	if (file.size > maxSize) return `« ${file.name} » dépasse ${megabytes(maxSize)}. Choisissez un fichier plus petit.`;
+	const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer().catch(() => new ArrayBuffer(0)));
+	return STARTS[kind](String.fromCharCode(...bytes)) ? null : `« ${file.name} » ${REFUSED[kind]}. Choisissez un autre fichier.`;
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/joinedFile.test.ts`
+
+```ts
+import { expect, it } from "vitest";
+import { fileError, sizeLimit } from "./joinedFile";
+
+const MAX = 10 * 1024 * 1024;
+const pdfError = (file: File, maxSize: number) => fileError(file, { kind: "pdf", maxSize });
+
+it("reads the content, not the name", async () => {
+	expect(await pdfError(new File(["%PDF-1.7 …"], "convention.pdf"), MAX)).toBeNull();
+	expect(await pdfError(new File(["PK…"], "scan.pdf"), MAX)).toBe("« scan.pdf » n’est pas un PDF. Choisissez un autre fichier.");
+	expect(await pdfError(new File([], "vide.pdf"), MAX)).toMatch(/n’est pas un PDF/);
+});
+
+it("refuses a file the server would refuse", async () => {
+	expect(await pdfError(new File(["%PDF-", new Uint8Array(MAX)], "lourd.pdf"), MAX)).toBe("« lourd.pdf » dépasse 10 Mo. Choisissez un fichier plus petit.");
+	expect(sizeLimit(MAX)).toBe("10 Mo au plus");
+});
+
+it("knows an image by its content", async () => {
+	const image = (...parts: (string | number[])[]) => fileError(new File(parts.map((part) => (typeof part === "string" ? part : new Uint8Array(part))), "carte.png"), { kind: "image", maxSize: MAX });
+	expect(await image([0x89], "PNG\r\n", [0x1a], "\n…")).toBeNull();
+	expect(await image([0xff, 0xd8, 0xff, 0xe0])).toBeNull();
+	expect(await image("RIFF", [1, 2, 3, 4], "WEBP")).toBeNull();
+	expect(await image("RIFF", [1, 2, 3, 4], "WAVE")).toBe("« carte.png » n’est pas une image PNG, JPEG ou WebP. Choisissez un autre fichier.");
+	expect(await image("%PDF-1.7")).toMatch(/n’est pas une image/);
+});
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/agents.ts`
+
+```ts
+import { formatDate, labelCodeFamille } from "../../../../shared/presentation/utils/format";
+import type { AgentFile } from "../../domain";
+
+/** Lines of the agent's file, in the order of the creation form. */
+export function agentLines(file: AgentFile): { field: string; value: string }[] {
+	return [
+		{ field: "Sexe", value: file.sex === "FEMININ" ? "Féminin" : "Masculin" },
+		{ field: "Date de naissance", value: formatDate(file.birth) },
+		{ field: "Date d’entrée", value: formatDate(file.hired) },
+		{ field: "Affectation", value: file.structure ?? "Aucune" },
+		{ field: "Service", value: file.service ?? "Aucun" },
+		{ field: "Fonction", value: file.position ?? "Aucune" },
+		{ field: "Statut PEC", value: file.status },
+		{ field: "Catégorie", value: file.category ?? "Aucune" },
+		{ field: "Observation", value: file.note ?? "Aucune" },
+	];
+}
+
+/** « 1 conjoint, 2 enfants » */
+export function familyCount(family: AgentFile["family"]): string {
+	const count = (link: "CONJOINT" | "ENFANT", noun: string) => {
+		const total = family.filter((member) => member.link === link).length;
+		return total === 0 ? [] : [`${total} ${noun}${total > 1 ? "s" : ""}`];
+	};
+	return [...count("CONJOINT", "conjoint"), ...count("ENFANT", "enfant")].join(", ") || "aucun membre";
+}
+
+/** « Conjoint, née le 10/02/1990 » */
+export const memberDetail = ({ link, sex, birth }: AgentFile["family"][number]) => `${labelCodeFamille(link)}, ${sex === "FEMININ" ? "née" : "né"} le ${formatDate(birth)}`;
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/agents.test.ts`
+
+```ts
+import { expect, it } from "vitest";
+import type { AgentFile } from "../../domain";
+import { agentLines, familyCount, memberDetail } from "./agents";
+
+const member = (link: "CONJOINT" | "ENFANT", sex: AgentFile["sex"] = "FEMININ") => ({ id: 1, link, name: "A B", sex, birth: "1990-02-10" });
+
+it("counts the family, with one spouse or several", () => {
+	expect(familyCount([member("CONJOINT"), member("ENFANT"), member("ENFANT")])).toBe("1 conjoint, 2 enfants");
+	expect(familyCount([member("CONJOINT"), member("CONJOINT")])).toBe("2 conjoints");
+	expect(familyCount([])).toBe("aucun membre");
+	expect(memberDetail(member("CONJOINT"))).toBe("Conjoint, née le 10/02/1990");
+	expect(memberDetail(member("ENFANT", "MASCULIN"))).toBe("Enfant, né le 10/02/1990");
+});
+
+it("says what a retired agent no longer has", () => {
+	const file: AgentFile = { id: 102, name: "Rabe Jean", retired: true, sex: "MASCULIN", birth: "1960-03-12", hired: "1990-01-01", structure: null, service: null, position: null, status: "Agent", category: null, note: null, family: [] };
+	expect(agentLines(file).map(({ value }) => value)).toEqual(["Masculin", "12/03/1960", "01/01/1990", "Aucune", "Aucun", "Aucune", "Agent", "Aucune", "Aucune"]);
+});
 ```
 
 ### Étape 7 : éléments interactifs

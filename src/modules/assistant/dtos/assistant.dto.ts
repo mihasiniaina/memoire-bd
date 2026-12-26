@@ -4,7 +4,10 @@ import {
   IsBoolean, IsInt, IsNotEmpty, IsObject, IsString, IsUUID, IsOptional, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 import { StatutActionAssistant } from '../../../generated/prisma/enums.js';
+import { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import { TYPES_CHAMP, type TypeChamp, type Valeurs } from '../domain/complement.js';
+import { TYPES_FICHIER, type TypeFichier } from '../domain/fichier.js';
+import type { CarteActuelle } from '../domain/outil.js';
 import { TYPES_DOCUMENT, type DocumentAffiche } from '../domain/document.js';
 import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
 
@@ -50,6 +53,9 @@ export class OptionChampDto {
 
   @ApiProperty()
   libelle!: string;
+
+  @ApiPropertyOptional({ description: 'Valeur du champ `depend` avec laquelle cette option est possible.' })
+  pour?: string;
 }
 
 export class ChampAfficheDto {
@@ -71,8 +77,17 @@ export class ChampAfficheDto {
   @ApiPropertyOptional({ type: [OptionChampDto] })
   options?: OptionChampDto[];
 
-  @ApiPropertyOptional({ description: 'Champ prestataire dont dépendent les options.' })
+  @ApiPropertyOptional({ description: 'Champ dont dépendent les options.' })
   depend?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Valeurs de `depend` avec lesquelles ce champ a un sens ; absent : toutes.' })
+  pour?: readonly string[];
+
+  @ApiPropertyOptional({ enum: Object.values(CodeFamille), description: 'Lien de famille accepté pour une personne ; absent : tous.' })
+  parmi?: CodeFamille;
+
+  @ApiPropertyOptional({ description: 'Précision affichée sous le champ.' })
+  aide?: string;
 
   @ApiPropertyOptional({ description: 'Premier jour permis, AAAA-MM-JJ.' })
   min?: string;
@@ -141,7 +156,7 @@ export class ComplementDto {
   actuels?: Record<string, string>;
 }
 
-/** Ce que l’écran affiche avec ses boutons : une attestation, un prestataire, ou le journal d’une période. */
+/** Ce que l’écran affiche avec ses boutons : une attestation, un prestataire, un agent, ou le journal d’une période. */
 export class DocumentAfficheDto {
   @ApiProperty({ enum: TYPES_DOCUMENT })
   type!: DocumentAffiche['type'];
@@ -152,6 +167,9 @@ export class DocumentAfficheDto {
   @ApiPropertyOptional()
   prestataire?: number;
 
+  @ApiPropertyOptional({ description: 'Matricule de l’agent.' })
+  agent?: number;
+
   @ApiPropertyOptional()
   du?: string;
 
@@ -159,8 +177,20 @@ export class DocumentAfficheDto {
   au?: string;
 }
 
-/** PDF à joindre à la confirmation. */
+/** Image déjà enregistrée, que l'action remplacera. */
+export class CarteActuelleDto {
+  @ApiProperty({ enum: ['agent', 'famille'] })
+  type!: CarteActuelle['type'];
+
+  @ApiProperty({ description: 'Matricule de l’agent, ou identifiant du membre de la famille.' })
+  id!: number;
+}
+
+/** Fichier à joindre à la confirmation. */
 export class FichierAttenduDto {
+  @ApiProperty({ enum: TYPES_FICHIER })
+  type!: TypeFichier;
+
   @ApiProperty()
   libelle!: string;
 
@@ -183,6 +213,9 @@ export class ActionAssistantDto {
 
   @ApiPropertyOptional({ type: FichierAttenduDto })
   fichier?: FichierAttenduDto;
+
+  @ApiPropertyOptional({ type: CarteActuelleDto })
+  carteActuelle?: CarteActuelleDto;
 
   @ApiProperty({ enum: StatutActionAssistant, enumName: 'StatutActionAssistant' })
   statut!: StatutActionAssistant;

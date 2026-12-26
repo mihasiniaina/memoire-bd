@@ -65,5 +65,7 @@ export type UpdatePartialAgent = {
   agentType?: AgentType | null;
   structureID?: string | null;
   codeService?: string | null;
+  /** Efface le service : l'agent quitte sa direction sans en recevoir un autre. */
+  retirerService?: boolean;
   categorieID?: string | null;
 };

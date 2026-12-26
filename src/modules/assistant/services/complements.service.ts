@@ -3,6 +3,7 @@ import { messageClient } from '../../../common/errors/message-client.js';
 import { cleTexte } from '../../../common/utils/cle-texte.js';
 import { periodeMois } from '../../../common/utils/periode-mois.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import type { CodeFamille } from '../../beneficiary/types/idp.types.js';
 import {
   parametresDe, ValeurRefusee, type Bornes, type Champ, type ChampAffiche, type Complement, type OptionChamp, type TypeChamp, type Valeurs,
 } from '../domain/complement.js';
@@ -51,11 +52,11 @@ export class ComplementsService {
     demander: readonly string[],
     utilisateur: UtilisateurAuthentifie,
   ): Promise<Complement> {
-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur, false);
+    const { complement, erreurs, reste, sansObjet } = await this.lire(outil, valeurs, utilisateur, false);
     // Une question suffit : ce qu'une action accepte en plus est proposé en même temps, sauf si cela dépend de la fiche choisie.
     const avecFacultatifs = outil.genre === 'action' && !outil.actuels && Object.keys(erreurs).length > 0;
     const propose = (champ: ChampAffiche) =>
-      reste.includes(champ.nom) || avecFacultatifs || parametresDe(champ).some((nom) => demander.includes(nom));
+      reste.includes(champ.nom) || (avecFacultatifs && !sansObjet.includes(champ.nom)) || parametresDe(champ).some((nom) => demander.includes(nom));
     complement.demandes = complement.champs
       .filter((champ) => champ.nom in erreurs || (!(champ.nom in complement.libelles) && propose(champ)))
       .map(({ nom }) => nom);
@@ -101,19 +102,31 @@ export class ComplementsService {
     };
     const erreurs: Record<string, string> = {};
     const redemandes: string[] = [];
+    const sansObjet: string[] = [];
+    const deduits: string[] = [];
     for (const champ of outil.champs) {
       const { nom, facultatif, type } = champ;
-      const options = (await champ.options?.(complement.valeurs)) ?? [];
-      complement.champs.push(await afficher(champ, options, complement.valeurs, utilisateur));
+      const toutes = (await champ.options?.(complement.valeurs)) ?? [];
+      complement.champs.push(await afficher(champ, toutes, complement.valeurs, utilisateur));
+      const parent = champ.depend === undefined ? undefined : complement.valeurs[champ.depend];
+      const options = parent === undefined ? toutes : toutes.filter(({ pour }) => pour === undefined || pour === parent);
+      // Une agence n'a pas de service, un retraité n'a pas de fonction : ni demandé, ni gardé.
+      if (parent !== undefined && ((champ.pour && !champ.pour.includes(String(parent))) || (toutes.length > 0 && options.length === 0))) {
+        sansObjet.push(nom);
+        continue;
+      }
       const lu = type === 'liste'
         ? await lireListe(champ, options, valeurs, complement.valeurs, saisi, utilisateur)
         : await this.lireChamp(champ, options, valeurs, utilisateur);
       if (!lu) {
-        if (!facultatif) erreurs[nom] = MANQUE[type];
+        const propose = saisi ? undefined : await champ.propose?.();
+        if (propose !== undefined) Object.assign(complement, { valeurs: { ...complement.valeurs, [nom]: propose }, libelles: { ...complement.libelles, [nom]: propose } });
+        else if (!facultatif) erreurs[nom] = MANQUE[type];
       } else if ('attente' in lu) {
         Object.assign(complement.valeurs, lu.attente);
       } else if ('erreur' in lu) {
-        erreurs[nom] = lu.erreur;
+        const ailleurs = type === 'choix' && parent !== undefined && nom in valeurs ? choisir(toutes, String(valeurs[nom])) : undefined;
+        erreurs[nom] = ailleurs ? `« ${ailleurs.libelle} » ne va pas avec « ${complement.libelles[champ.depend!]} ».` : lu.erreur;
         if (lu.recherche) complement.recherches[nom] = lu.recherche;
         if (lu.saisie) complement.valeurs[nom] = lu.saisie;
         // Ce qui est retenu d'une liste reste lisible quand elle est refermée.
@@ -122,6 +135,8 @@ export class ComplementsService {
       } else {
         Object.assign(complement.valeurs, lu.valeurs);
         complement.libelles[nom] = lu.libelle;
+        // « Au service Paie » dit aussi la direction. À l'écran, l'utilisateur l'a déjà choisie.
+        if (!saisi) deduits.push(...remonter(complement, erreurs, nom));
       }
     }
     if (outil.genre === 'action' && outil.controler) {
@@ -133,6 +148,10 @@ export class ComplementsService {
     let reste: string[] = [];
     if (outil.genre === 'action' && outil.actuels && outil.champs.every(({ nom, facultatif }) => facultatif || !(nom in erreurs))) {
       complement.actuels = await outil.actuels(complement.valeurs);
+      for (const nom of deduits.filter((deduit) => complement.libelles[deduit] === complement.actuels![deduit])) {
+        delete complement.valeurs[nom];
+        delete complement.libelles[nom];
+      }
       if (Object.keys(erreurs).length === 0) {
         const modifiables = Object.keys(complement.actuels);
         if (!modifiables.some((nom) => nom in complement.valeurs)) reste = modifiables;
@@ -143,7 +162,7 @@ export class ComplementsService {
       // La valeur refusée reste dans le champ, sans passer pour acceptée.
       for (const nom of Object.keys(erreurs)) delete complement.libelles[nom];
     }
-    return { complement, erreurs, reste, redemandes };
+    return { complement, erreurs, reste, redemandes, sansObjet };
   }
 
   /** Règles de l'API puis préparation, sans rien enregistrer : un refus se voit avant la carte. */
@@ -162,7 +181,7 @@ export class ComplementsService {
   }
 
   private async lireChamp(
-    { type, nom, depend, longueur = TEXTE_MAX, bornes, etats = ETATS }: Champ,
+    { type, nom, depend, longueur = TEXTE_MAX, bornes, etats = ETATS, parmi }: Champ,
     options: readonly OptionChamp[],
     valeurs: Valeurs,
     utilisateur: UtilisateurAuthentifie,
@@ -191,8 +210,11 @@ export class ComplementsService {
         return null; // Lue par `lireListe`.
       case 'personne':
         return this.identifier(nom, valeur, 'Personne introuvable : choisissez-en une autre.', async () => {
-          const trouvees = await this.chercher<{ idp: string; nom: string; prenom: string; matricule: number }>('rechercher_personnes', { recherche: valeur }, utilisateur);
-          const personne = trouvees.find(({ idp }) => idp === valeur) ?? seul(trouvees, valeur, (p) => `${p.nom} ${p.prenom}`);
+          const toutes = await this.chercher<PersonneTrouvee>('rechercher_personnes', { recherche: valeur }, utilisateur);
+          const trouvees = toutes.filter(({ type: lien }) => !parmi || lien === parmi);
+          // Un conjoint porte le matricule de son agent : il désigne quelqu'un s'il est le seul.
+          const memeMatricule = parmi ? trouvees.filter(({ matricule }) => String(matricule) === valeur.replace(/^0+/, '')) : [];
+          const personne = trouvees.find(({ idp }) => idp === valeur) ?? (memeMatricule.length === 1 ? memeMatricule[0] : undefined) ?? seul(trouvees, valeur, (p) => `${p.nom} ${p.prenom}`);
           return personne && { valeur: personne.idp, libelle: `${personne.nom} ${personne.prenom}, matricule ${personne.matricule}` };
         });
       case 'prestataire':
@@ -244,6 +266,14 @@ export class ComplementsService {
   }
 }
 
+interface PersonneTrouvee {
+  idp: string;
+  nom: string;
+  prenom: string;
+  matricule: number;
+  type: CodeFamille;
+}
+
 interface AttestationTrouvee {
   id: number;
   reference: string;
@@ -251,6 +281,19 @@ interface AttestationTrouvee {
   beneficiaire: string;
   prestation: string;
   datePEC: string;
+}
+
+/** Remplit les champs dont dépend l'option choisie, s'ils n'ont pas été donnés. Renvoie leurs noms. */
+function remonter({ champs, valeurs, libelles }: Complement, erreurs: Record<string, string>, nom: string): string[] {
+  const { depend, options } = champs.find((champ) => champ.nom === nom)!;
+  const pour = options?.find(({ valeur }) => valeur === valeurs[nom])?.pour;
+  const parent = champs.find((champ) => champ.nom === depend);
+  const option = parent?.options?.find(({ valeur }) => valeur === pour);
+  if (!parent || !option || parent.nom in valeurs || (parent.nom in erreurs && erreurs[parent.nom] !== MANQUE[parent.type])) return [];
+  valeurs[parent.nom] = option.valeur;
+  libelles[parent.nom] = option.libelle;
+  delete erreurs[parent.nom];
+  return [parent.nom, ...remonter({ champs, valeurs, libelles } as Complement, erreurs, parent.nom)];
 }
 
 /** Mêmes mots dans n'importe quel ordre : « Marie Rabe » vaut « RABE Marie ». */
@@ -303,14 +346,17 @@ async function lireListe(
 }
 
 async function afficher(
-  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
+  { type, nom, libelle, question, facultatif, options: liste, depend, pour, parmi, aide, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
   options: readonly OptionChamp[], connues: Valeurs, { permissions }: UtilisateurAuthentifie,
 ): Promise<ChampAffiche> {
   const coches = await ecarts?.depart(connues);
   return {
     type, nom, libelle, question, obligatoire: !facultatif,
-    ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle })) }),
+    ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle, ...(option.pour && { pour: option.pour }) })) }),
     ...(depend && { depend }),
+    ...(pour && { pour }),
+    ...(parmi && { parmi }),
+    ...(aide && { aide }),
     ...bornes?.(),
     ...(type === 'texte' && { longueur: longueur ?? TEXTE_MAX }),
     ...(long && { long }),
@@ -342,7 +388,10 @@ function choisir(options: readonly OptionChamp[], saisie: string): OptionChamp |
   if (exacte) return exacte;
   const cle = cleTexte(saisie);
   const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? ''].some((texte) => cleTexte(texte) === cle)) : [];
-  return proches.length === 1 ? proches[0] : undefined;
+  if (proches.length > 0 || cle.length < 3) return proches.length === 1 ? proches[0] : undefined;
+  // « Toamasina » pour « Agence Toamasina » : la fin du nom, en mots entiers, si elle n'en désigne qu'un.
+  const finales = options.filter(({ nom }) => nom && cleTexte(nom).endsWith(` ${cle}`));
+  return finales.length === 1 ? finales[0] : undefined;
 }
 
 function lirePeriode(valeurs: Valeurs): Lecture {

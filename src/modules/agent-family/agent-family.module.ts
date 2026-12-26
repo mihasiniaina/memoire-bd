@@ -28,6 +28,9 @@ import { ReadFamilleUseCase } from './use-cases/famille.read.js';
     ReadFamilleUseCase,
     GetFamilleCardUseCase,
   ],
-  exports: [ConjointRepository, EnfantRepository, FamilleAgentRepository],
+  exports: [
+    ConjointRepository, EnfantRepository, FamilleAgentRepository,
+    SaveConjointUseCase, UpdateConjointUseCase, SaveEnfantUseCase, UpdateEnfantUseCase,
+  ],
 })
 export class AgentFamilyModule {}

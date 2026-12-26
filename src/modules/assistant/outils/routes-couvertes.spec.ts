@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ACTION_METIER_METADATA } from '../../../infrastructure/journalisation/action-metier.decorator.js';
 import { PERMISSIONS_METADATA } from '../../securite/authorization/require-permissions.decorator.js';
 import type { Outil, OutilAction } from '../domain/outil.js';
+import { OutilsAgents } from './agents.outils.js';
 import { OutilsAttestations } from './attestations.outils.js';
 import { OutilsPrestataires } from './prestataires.outils.js';
 import { OutilsReferentiels } from './referentiels.outils.js';
@@ -20,9 +21,6 @@ const EXCLUES: [RegExp, string][] = [
   [/ \/assistant\//, 'l’assistant lui-même'],
   [/ \/notifications\//, 'marquer comme lu : se fait en ouvrant le panneau'],
 ];
-const A_VENIR: [RegExp, string][] = [
-  [/ \/(agents|agent-families)(\/|$)/, '6d'],
-];
 
 interface Route {
   cle: string;
@@ -33,7 +31,7 @@ interface Route {
 const MODULES = join(process.cwd(), 'src', 'modules');
 const routes: Route[] = [];
 const absent = null as never;
-const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires].flatMap(
+const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires, OutilsAgents].flatMap(
   (Classe) => new (Classe as unknown as new (...a: never[]) => { outils: readonly Outil[] })(...Array<never>(21).fill(absent)).outils,
 );
 const actions = outils.filter((outil): outil is OutilAction<never> => outil.genre === 'action');
@@ -61,15 +59,15 @@ beforeAll(async () => {
   }
 }, 60_000);
 
-it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
+it('classe chaque route d’écriture : faite ou exclue', () => {
   expect(routes.length).toBeGreaterThan(50);
   const faites = new Set(actions.map(({ route }) => route));
-  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...[...EXCLUES, ...A_VENIR].map(([motif]) => motif.test(cle))].filter(Boolean).length]);
+  const classement = routes.map(({ cle }) => [cle, [faites.has(cle), ...EXCLUES.map(([motif]) => motif.test(cle))].filter(Boolean).length]);
   expect(classement.filter(([, fois]) => fois !== 1)).toEqual([]);
 });
 
 it('reprend les droits et le libellé de journal de la route', () => {
-  expect(actions).toHaveLength(24);
+  expect(actions).toHaveLength(34);
   for (const { nom, route, permissions, libelleJournal } of actions) {
     const reelle = routes.find(({ cle }) => cle === route);
     expect([nom, reelle?.droits, reelle?.journal]).toEqual([nom, permissions, libelleJournal]);

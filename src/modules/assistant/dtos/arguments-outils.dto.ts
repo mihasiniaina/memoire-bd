@@ -2,6 +2,8 @@ import { OmitType, PartialType } from '@nestjs/mapped-types';
 import { ArrayNotEmpty, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
 import { CreateAgentCategoryDto } from '../../agent-category/dtos/agent-category.dto.js';
+import { AgentInputDto, AgentUpdateDto } from '../../agent/dtos/agent.dto.js';
+import { ConjointInputDto, UpdatePartialFamilleAgentDto } from '../../agent-family/dtos/famille-agent.dto.js';
 import { CreateAttestationDto } from '../../attestation/dtos/create-attestation.dto.js';
 import { RejectAttestationDto } from '../../attestation/dtos/reject-attestation.dto.js';
 import { UpdatePartialAttestationDto } from '../../attestation/dtos/update-attestation.dto.js';
@@ -118,4 +120,28 @@ export class CreerPrestataireArgs extends OmitType(CreateProviderDto, ['prestati
 export class ModifierPrestataireArgs extends OmitType(UpdateProviderDto, ['prestationIDs', 'nouvellesPrestations']) {
   @IsInt() @Min(1) prestataireID!: number;
   @IsOptional() @NomsPrestation() @ArrayNotEmpty() prestations?: string[];
+}
+
+/** Une personne est désignée par son IDP ; un agent peut l'être aussi par son matricule. */
+export class AgentArgs {
+  @IsString() @IsNotEmpty() agent!: string;
+}
+export const SITUATIONS = ['EN_ACTIVITE', 'RETRAITE'] as const;
+export class ListeAgentsArgs {
+  @IsOptional() @IsString() @MaxLength(100) structure?: string;
+  @IsOptional() @IsString() @MaxLength(100) service?: string;
+  @IsOptional() @IsIn(SITUATIONS) situation?: (typeof SITUATIONS)[number];
+}
+export class CreerAgentArgs extends AgentInputDto {}
+export class ModifierAgentArgs extends AgentUpdateDto {
+  @IsString() @IsNotEmpty() agent!: string;
+}
+export class AjouterMembreArgs extends OmitType(ConjointInputDto, ['agentMatricule']) {
+  @IsString() @IsNotEmpty() agent!: string;
+}
+export class MembreArgs {
+  @IsString() @IsNotEmpty() personne!: string;
+}
+export class ModifierMembreArgs extends UpdatePartialFamilleAgentDto {
+  @IsString() @IsNotEmpty() personne!: string;
 }

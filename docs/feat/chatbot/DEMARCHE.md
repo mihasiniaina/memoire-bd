@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d à venir.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Plan de l'étape 7 à venir.
 
 ## 1. Vue d'ensemble
 
@@ -686,6 +686,88 @@ Joué à l'écran avec la vraie API et le faux Gemini : les trois actions, l'ann
 **Reste non vérifié :** un compte qui n'a pas certains droits, à l'écran (couvert par les tests) ; la notification reçue sur un autre compte ; l'enregistrement du fichier par « Télécharger la convention » ; le vrai Gemini (étape 8) ; un vrai lecteur d'écran, Firefox et Safari.
 
 **Données d'essai laissées dans la base de développement :** prestataire « ESSAI Clinique 6c » et prestation « ESSAI Radio 6c ».
+
+#### Plan d'attaque de la 6d : agents et familles (plan et esquisses validés le 26/12/2026)
+
+**But.** Faire depuis l'assistant ce que font les pages Agents et Famille, avec la carte de confirmation déjà en place. C'est la dernière livraison de l'étape 6.
+
+| Action | Ce que l'assistant demande | Ce que la carte signale avant « Confirmer » |
+|---|---|---|
+| Créer un agent | Identité, affectation, situation, puis la photo de la carte professionnelle | Homonyme né le même jour |
+| Modifier un agent | Agent, puis ce qui change | Ancienne et nouvelle valeur ; service retiré quand l'agent part en agence |
+| Mettre à la retraite | Agent | Structure, service et fonction qui seront effacés |
+| Changer la carte professionnelle | Agent, photo | L'ancienne photo est supprimée |
+| Ajouter un conjoint ou un enfant (2 actions) | Agent, nom, prénom, sexe, date de naissance, photo de la carte sociale | Même personne déjà dans la famille (nom, prénom et date de naissance). Avoir plusieurs conjoints est normal : aucune remarque (votre décision du 26/12/2026) |
+| Modifier un conjoint ou un enfant (2 actions) | Personne, puis ce qui change | Ancienne et nouvelle valeur |
+| Changer la carte sociale d'un conjoint ou d'un enfant (2 actions) | Personne, photo | L'ancienne photo est supprimée |
+
+**Consultations ajoutées :** la fiche d'un agent, avec sa famille et « Voir la carte » pour chaque personne ; la liste des agents par agence, direction, service, ou retraités.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 0 | Esquisses d'abord | Images 41 à 46 dans `memoire-fd/docs/chatbot/esquisses` : créer un agent avec la photo sur la carte ; changer d'affectation ; mettre à la retraite ; ajouter un conjoint ; remplacer une carte avec un mauvais fichier ; fiche d'un agent et sa famille | Votre accord avant de coder |
+| 1 | Créer un agent | Trois groupes à la suite : identité, affectation, situation. Les esquisses 23 à 25 restent valables. La photo se choisit sur la carte de confirmation, comme le PDF de la 6c, et non dans un quatrième groupe (esquisses 26 et 27, redessinées) | Phrase vide, partielle, complète |
+| 2 | Matricule | Le suivant est proposé, comme dans la page, et reste modifiable. Un matricule pris est refusé sous le champ. Il ne change plus après la création | Matricule pris, zéro, texte |
+| 3 | Affectation | Agence : une agence. Direction : une direction et, au choix, un de ses services. Retraité : ni structure, ni service, ni fonction. Changer de choix vide ce qui en dépend | Un test par cas ; service d'une autre direction refusé |
+| 4 | Mettre à la retraite | Une action à part. « Passe cet agent en retraité » mène à elle, jamais à une modification | Agent déjà retraité : refus clair |
+| 5 | Retour d'un retraité en activité | Possible par « modifier », comme dans la page : structure et fonction sont alors demandées | Test avec et sans fonction |
+| 6 | Bonne personne | Plusieurs homonymes : la liste s'ouvre, avec matricule et lien de famille. Jamais de choix en silence | Deux personnes du même nom |
+| 7 | Photo | PNG, JPEG ou WebP, 2 Mo par défaut, vérifiée sur son contenu avant de réserver l'action. Aperçu sur la carte. Jamais vers Gemini, ni dans la conversation | Faux PNG, photo trop lourde ; rien dans la demande au modèle |
+| 8 | Fichiers sur le disque | Photo reçue supprimée si l'enregistrement échoue ; ancienne supprimée après un remplacement réussi | Dossiers comparés avant et après |
+| 9 | Concurrence | Fiche, famille ou carte changée par quelqu'un d'autre avant le clic : rien n'est fait, la carte dit pourquoi | Deux onglets |
+| 10 | Traces et pages | Journal avec « (assistant) », notifications habituelles, listes des agents, familles et bénéficiaires relues | Lignes vues dans le Journal |
+| 11 | Fin de l'étape 6 | La liste des routes « à venir » du test d'oubli est vide : 34 actions couvertes ou exclues avec leur raison | Le test échoue sinon |
+
+**Droits.** Ceux des pages : `agents.creer` ou `agents.modifier`, `familles_agents.creer` ou `familles_agents.modifier`. S'y ajoute la consultation de ce que la carte montre (D8) : agents, familles, structures, catégories, et bénéficiaires pour chercher une personne.
+
+**Dans l'existant.** Les modules des agents et des familles exportent leurs opérations sans les changer. La carte de confirmation accepte une image en plus du PDF. Ni paquet ni migration prévus.
+
+**Une correction proposée avec la 6d (E41).** Aujourd'hui, un agent qui passe d'une direction à une agence garde son ancien service dans la base, même depuis la page. Je propose de vider le service dans ce cas : la page et l'assistant en profitent. Sans cette correction, la carte annoncerait un retrait qui n'a pas lieu.
+
+**Anticipé pour l'étape 7 :** les éléments interactifs prépareront ces mêmes actions, avec la même carte. Rien à demander de plus maintenant.
+
+**Données d'essai.** Un agent « ESSAI 6d », un conjoint, un enfant, et des images que je fabrique, sans vraie personne. Ils restent dans la base de développement, car la suppression passe par une demande.
+
+**Limites prévues**
+
+- Une observation ou une catégorie déjà remplie se remplace, mais ne se vide pas : l'application ne le permet pas.
+- Une agence, une direction, un service ou une catégorie qui n'existe pas se crée d'abord, avec les actions de la 6a.
+- Une photo remplacée ne se récupère pas, comme dans la page.
+- Après « Modifier » sur la carte ou un rechargement, la photo est à choisir de nouveau.
+
+**Risque principal :** agir sur la mauvaise personne, car les homonymes sont fréquents dans une famille. La carte montre toujours nom, prénom, matricule et lien de famille.
+
+**Défauts de l'application trouvés en lisant :** E40, E41 et E42 dans `erreurs-decouvertes.md`. Seule E41 est proposée ici.
+
+**Terminé quand** les dix actions sont faites à l'écran, tracées, annulées, et refusées sans le droit.
+
+#### Résultat de la 6d, le 26/12/2026 (validée le 26/12/2026)
+
+Les dix actions, la fiche d'un agent avec sa famille et leurs cartes, et la liste des agents. Backend : 462 tests réussis sur 462. Frontend : 143 sur 143. Types, lint et compilation sans erreur. Ni paquet ni migration. Avec cette livraison, chaque route de l'application est couverte ou exclue avec sa raison (34 actions).
+
+| Point | Résultat |
+|---|---|
+| 1. Créer un agent | Trois groupes à la suite ; l'image se choisit sur la carte. « Service Paie » remplit aussi la direction et l'affectation |
+| 2. Matricule | Le suivant est proposé et modifiable. Un numéro pris est refusé sous le champ, même s'il appartient à un agent masqué par une demande de suppression |
+| 3. Affectation | Seuls les champs utiles s'affichent. Changer de choix vide ce qui en dépend. Le service d'une autre direction est refusé (test) |
+| 4. Retraite | Structure, service et fonction effacés ; une seconde mise à la retraite est refusée avec la raison |
+| 5. Retour en activité | L'agence et la fonction sont demandées |
+| 6. Bonne personne | La liste ne montre que des agents, des conjoints ou des enfants selon la demande ; homonymes : c'est l'utilisateur qui choisit (test) |
+| 7. Image | Faux PNG et image trop lourde refusés, dans la page et sur le serveur. Elle part avec « Confirmer », jamais à Gemini |
+| 8. Fichiers sur le disque | 4 fichiers de plus pour 4 cartes créées, aucun de plus après 3 remplacements. Rien ne reste quand l'action échoue (test) |
+| 9. Concurrence | Deux cartes ouvertes pour la même image : la seconde ne fait rien et dit pourquoi. Même contrôle pour une fiche modifiée entre-temps (test) |
+| 10. Famille | Deux conjoints ajoutés sans remarque ; la même personne ajoutée deux fois est signalée |
+| 11. Traces | Les dix actions sont dans le journal, avec « (assistant) » ; le nouvel agent est dans la page Agents |
+
+Essayé à l'écran avec la vraie API et le faux Gemini : les dix actions, un refus, une annulation, un rechargement, et la fiche d'un agent en 375 px. Le refus sans le droit est vérifié par les tests, pas à l'écran.
+
+**Écarts avec les esquisses :** la zone de dépôt est celle des autres pages, en ligne et non centrée. Une image trop lourde donne la même phrase que pour un PDF : « dépasse 2 Mo. Choisissez un fichier plus petit. »
+
+**Corrigé dans l'application (E41) :** un agent qui change de structure ne garde plus son ancien service, depuis la page aussi.
+
+**Trouvé pendant l'essai (E43) :** la page Agents propose un matricule sans tenir compte des agents masqués. L'assistant est corrigé, la page ne l'est pas.
+
+**Données d'essai laissées dans la base de développement :** agent « Essai6d Jean » (100091), deux conjoints et un enfant.
 
 ### Étape 7 : éléments interactifs
 

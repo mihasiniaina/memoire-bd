@@ -6,14 +6,20 @@ import { AuditContextService } from '../../../infrastructure/audit/audit-context
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { Complement } from '../domain/complement.js';
+import { FAUX_FICHIER, lireType, MANQUE_FICHIER, type TypeFichier } from '../domain/fichier.js';
 import type { FichierRecu, OutilAction, Proposition } from '../domain/outil.js';
 import type { ActionAssistantDto } from '../dtos/assistant.dto.js';
 import { ExecuteurOutilsService } from './executeur-outils.service.js';
 
-/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». `fichier` : PDF à joindre, jamais gardé ici. */
-type PropositionGardee = Proposition & { complement: Complement; fichier?: { libelle: string; tailleMax: number } };
+/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». `fichier` : ce qu'il faut joindre, jamais gardé ici. */
+type PropositionGardee = Proposition & {
+  complement: Complement;
+  /** `type` manque sur les cartes d'avant les images. */
+  fichier?: { libelle: string; tailleMax: number; type?: TypeFichier };
+};
 
 const REMPLACEE = 'Remplacée par une nouvelle proposition.';
+const TAILLES: Record<TypeFichier, number> = { pdf: STORAGE_SETTINGS.maxPdfSize, image: STORAGE_SETTINGS.maxImageSize };
 const VALIDITE_MS = 10 * 60 * 1000;
 const { EN_ATTENTE, EN_COURS, EXECUTEE, ANNULEE, ECHOUEE } = StatutActionAssistant;
 
@@ -39,7 +45,7 @@ export class ActionsService {
     const proposition: PropositionGardee = {
       ...(await outil.preparer(arguments_, { utilisateur })),
       complement,
-      ...(outil.fichier && { fichier: { ...outil.fichier, tailleMax: STORAGE_SETTINGS.maxPdfSize } }),
+      ...(outil.fichier && { fichier: { ...outil.fichier, tailleMax: TAILLES[outil.fichier.type] } }),
     };
     const enregistrer = this.prisma.actionAssistant.create({
       data: {
@@ -73,7 +79,7 @@ export class ActionsService {
   /**
    * Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant.
    *
-   * @throws BadRequestException si le PDF attendu manque ou n'en est pas un : la carte reste à confirmer.
+   * @throws BadRequestException si le fichier attendu manque, est trop lourd ou n'est pas du bon type : la carte reste à confirmer.
    */
   async confirmer(id: string, utilisateur: UtilisateurAuthentifie, recu?: FichierRecu): Promise<ActionAssistantDto> {
     const fichier = await this.controlerFichier(id, utilisateur, recu);
@@ -112,11 +118,14 @@ export class ActionsService {
     });
     const attendu = (action?.proposition as unknown as PropositionGardee | undefined)?.fichier;
     if (!attendu) return undefined;
-    if (!recu) throw new BadRequestException('Choisissez le PDF pour confirmer.');
-    if (recu.buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
-      throw new BadRequestException('Ce fichier n’est pas un PDF. Choisissez un autre fichier.');
+    const { type = 'pdf', tailleMax } = attendu;
+    if (!recu) throw new BadRequestException(MANQUE_FICHIER[type]);
+    if (recu.buffer.length > tailleMax) {
+      throw new BadRequestException(`Ce fichier dépasse ${Math.floor(tailleMax / 1024 / 1024)} Mo. Choisissez un fichier plus petit.`);
     }
-    return recu;
+    const mimetype = lireType(recu.buffer, type);
+    if (!mimetype) throw new BadRequestException(FAUX_FICHIER[type]);
+    return { buffer: recu.buffer, mimetype };
   }
 
   /** Changement de statut atomique : un double clic ne peut pas exécuter deux fois. */
@@ -161,12 +170,14 @@ export class ActionsService {
 }
 
 /** Texte comparable : PostgreSQL range les clés d'un JSON dans un autre ordre. */
-const empreinte = ({ titre, lignes, version }: Proposition): string =>
-  JSON.stringify([titre, version ?? null, lignes.map((l) => [l.champ, l.avant ?? null, l.apres])]);
+const empreinte = ({ titre, lignes, version, etat }: Proposition): string =>
+  JSON.stringify([titre, version ?? null, etat ?? null, lignes.map((l) => [l.champ, l.avant ?? null, l.apres])]);
 
 /** Action telle que la carte de confirmation l'affiche. */
 export function versDto(action: ActionAssistant): ActionAssistantDto {
-  const { titre, lignes, complement, fichier } = action.proposition as unknown as PropositionGardee;
+  const { titre, lignes, complement, fichier, carteActuelle } = action.proposition as unknown as PropositionGardee;
   const { id, statut, resultat, expireLe, creeeLe } = action;
-  return { id, titre, lignes, complement, ...(fichier && { fichier }), statut, resultat, expireLe, creeLe: creeeLe };
+  return {
+    id, titre, lignes, complement, ...(fichier && { fichier: { type: 'pdf', ...fichier } }), ...(carteActuelle && { carteActuelle }), statut, resultat, expireLe, creeLe: creeeLe,
+  };
 }

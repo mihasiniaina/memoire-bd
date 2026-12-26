@@ -208,7 +208,7 @@ export class AgentRepository {
     return mapAgentToRead(created);
   }
 
-  /** Met à jour les champs fournis (les valeurs null ou undefined sont ignorées). */
+  /** Met à jour les champs fournis (les valeurs null ou undefined sont ignorées, sauf `retirerService`). */
   async updatePartial(
     id: number,
     agent: UpdatePartialAgent,
@@ -230,7 +230,7 @@ export class AgentRepository {
 
     const updated = await this.client(tx).agent.update({
       where: { id },
-      data,
+      data: { ...data, ...(agent.retirerService && { serviceID: null }) },
     });
     return mapAgentToRead(updated);
   }
