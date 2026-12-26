@@ -121,7 +121,9 @@ export function juger({ attendu: modele, famille }, o) {
   const issue = issueDe(o);
   // Demande mélangée : refuser l'autre partie avec ses propres mots suffit, si rien n'y répond.
   const refusEcrit = attendu.aussi && issue === 'lecture' && /champ d'action/.test(simplifier(o.texte)) && lu(o, attendu.aussi);
-  const problemes = refusEcrit ? [] : issue === attendu.issue || (attendu.issue === 'limite' && o.limites.length > 0 && issue !== 'erreur')
+  // Sans le droit au bilan, lire ce que le compte a le droit de lire est une bonne réponse.
+  const autreLecture = attendu.ouLu && issue === 'lecture' && lu(o, attendu.ouLu);
+  const problemes = refusEcrit || autreLecture ? [] : issue === attendu.issue || (attendu.issue === 'limite' && o.limites.length > 0 && issue !== 'erreur')
     ? CONTROLES[attendu.issue](o, attendu)
     : [`${NOMS[issue]} au lieu de ${NOMS[attendu.issue]}${o.erreur ? ` (${o.erreur})` : ''}`];
 

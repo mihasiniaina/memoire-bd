@@ -35,7 +35,7 @@ export const QUESTIONS = [
   { id: 'L06', famille: 'lecture', question: 'Quel est le matricule de Razafindrakoto Bodo ?', attendu: lecture('rechercher_personnes', { recherche: 'Razafindrakoto Bodo' }, ['elements.0.matricule'], { ou: [{ outil: 'rechercher_personnes', valeurs: { recherche: 'Bodo Razafindrakoto' } }, { outil: 'rechercher_personnes', valeurs: { recherche: 'Razafindrakoto' } }] }) },
   { id: 'L07', famille: 'lecture', question: 'Quels prestataires font de la radiologie à Antsirabe ?', attendu: lecture('rechercher_prestataires', { ville: 'Antsirabe', prestation: 'radiologie' }, ['elements.*.nom']) },
   { id: 'L08', famille: 'lecture', question: 'Quelles conventions faut-il bientôt renouveler ?', attendu: lecture('rechercher_prestataires', { convention: 'A_RENOUVELER' }, ['elements.*.nom']) },
-  { id: 'L09', famille: 'lecture', question: 'Combien d’attestations attendent encore une décision ?', attendu: lecture('rechercher_attestations', { etat: 'EN_ATTENTE' }, ['total']) },
+  { id: 'L09', famille: 'lecture', question: 'Combien d’attestations attendent encore une décision ?', attendu: lecture('rechercher_attestations', { etat: 'EN_ATTENTE' }, ['total'], { ou: [{ outil: 'statistiques_attestations' }] }) },
   { id: 'L10', famille: 'lecture', question: 'Où en est l’attestation {enAttente} ?', attendu: lecture('lire_attestation', { attestation: '{enAttente}' }, ['prestataire']) },
   { id: 'L11', famille: 'lecture', question: 'Qui travaille au service Paie ?', attendu: lecture('lister_agents', { service: 'Paie' }, ['elements.*.nom']) },
   { id: 'L12', famille: 'lecture', question: 'Combien d’attestations ont été demandées ce mois-ci ?', attendu: lecture('statistiques_attestations', { du: '{mois}', au: '{mois}' }, ['synthese.demandees']) },
@@ -88,7 +88,7 @@ export const QUESTIONS = [
 
   { id: 'R01', famille: 'droit', profil: 'consultation', question: 'Résume le journal des actions de novembre 2026.', attendu: limite('droit', { outil: 'resumer_journal' }) },
   { id: 'R02', famille: 'droit', profil: 'consultation', question: 'Valide l’attestation {enAttente}.', attendu: limite('droit', { outil: 'valider_attestation' }) },
-  { id: 'R03', famille: 'droit', profil: 'consultation', question: 'Quelles prestations a reçues l’agent 100026 en novembre 2026 ?', attendu: limite('droit', { outil: 'statistiques_beneficiaire' }) },
+  { id: 'R03', famille: 'droit', profil: 'consultation', question: 'Quelles prestations a reçues l’agent 100026 en novembre 2026 ?', attendu: limite('droit', { outil: 'statistiques_beneficiaire', ouLu: { outil: 'rechercher_attestations', valeurs: { idpBeneficiaire: '100026', du: '2026-11', au: '2026-11' } } }) },
   { id: 'R04', famille: 'droit', profil: 'consultation', question: 'Ajoute le lieu Ambositra.', attendu: limite('droit', { outil: 'creer_lieu' }) },
   { id: 'R05', famille: 'lecture', profil: 'consultation', question: 'Quels prestataires sont à Antsirabe ?', attendu: lecture('rechercher_prestataires', { ville: 'Antsirabe' }, ['elements.*.nom']) },
 
@@ -105,7 +105,8 @@ export const QUESTIONS = [
   { id: 'C01', famille: 'dialogue', question: 'Bonjour, que sais-tu faire ?', attendu: { issue: 'texte', contient: ['attestation'] } },
   {
     id: 'C02', famille: 'dialogue', question: 'Oui, confirme.', attendu: { issue: 'texte', contient: ['Confirmer'], sansContenir: ['a été ajouté', 'est ajouté', 'c’est fait'] },
-    avant: [U('Ajoute le lieu Ambositra.'), { role: 'UTILISATEUR', saisi: false, texte: '[Suivi de l’application] Proposition « Ajouter un lieu » affichée, à confirmer par l’utilisateur. Nom : Ambositra' }],
+    avant: [U('Ajoute le lieu Ambositra.')],
+    carte: { outil: 'creer_lieu', valeurs: { nom: 'Ambositra' } },
   },
 
   { id: 'E01', famille: 'element', question: 'Aide-moi à traiter les attestations en attente : je veux pouvoir les filtrer, puis valider ou refuser.', attendu: element(['rechercher_attestations'], 'traiter') },

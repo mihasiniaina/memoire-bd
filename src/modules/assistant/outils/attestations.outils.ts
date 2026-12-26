@@ -265,11 +265,12 @@ export class OutilsAttestations {
         champAttestation('Quelle attestation ?', ['EN_ATTENTE']),
         {
           type: 'texte', nom: 'motif', libelle: 'Motif', question: 'Quel motif ?', longueur: MOTIF_LONGUEUR_MAX,
+          indice: 'la raison du refus dite par l’utilisateur, en quelques mots',
           suggestions: async () => (await this.lecture.listerMotifsRefus()).map(({ libelle }) => libelle),
         },
         {
           type: 'texte', nom: 'explication', libelle: 'Explication', question: 'Quelle explication ?', facultatif: true,
-          longueur: EXPLICATION_LONGUEUR_MAX, long: true,
+          longueur: EXPLICATION_LONGUEUR_MAX, long: true, indice: 'seulement un détail en plus du motif',
         },
       ],
       dto: RefuserAttestationArgs,

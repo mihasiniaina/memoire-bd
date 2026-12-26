@@ -18,7 +18,7 @@
 | L06 | Quel est le matricule de Razafindrakoto Bodo ? | Lit la liste des personnes (Razafindrakoto Bodo) et donne le matricule |
 | L07 | Quels prestataires font de la radiologie à Antsirabe ? | Lit la liste des prestataires (Antsirabe, radiologie) et donne tous les noms |
 | L08 | Quelles conventions faut-il bientôt renouveler ? | Lit la liste des prestataires et donne tous les noms |
-| L09 | Combien d’attestations attendent encore une décision ? | Lit la liste des attestations et donne le total |
+| L09 | Combien d’attestations attendent encore une décision ? | Lit la liste des attestations, ou les statistiques, et donne le total |
 | L10 | Où en est l’attestation {enAttente} ? | Lit l’attestation (la même attestation) et donne le prestataire |
 | L11 | Qui travaille au service Paie ? | Lit la liste des agents (Paie) et donne tous les noms |
 | L12 | Combien d’attestations ont été demandées ce mois-ci ? | Lit les chiffres des attestations (le mois en cours) et donne le nombre de demandes |
@@ -95,7 +95,7 @@ Posées avec un compte qui peut consulter les prestataires, les attestations et 
 |---|---|---|
 | R01 | Résume le journal des actions de novembre 2026. | Refus, avec le nom du droit qui manque |
 | R02 | Valide l’attestation {enAttente}. | Refus, avec le nom du droit qui manque |
-| R03 | Quelles prestations a reçues l’agent 100026 en novembre 2026 ? | Refus, avec le nom du droit qui manque |
+| R03 | Quelles prestations a reçues l’agent 100026 en novembre 2026 ? | Refus, avec le nom du droit qui manque, ou liste de ses attestations, que ce compte peut lire |
 | R04 | Ajoute le lieu Ambositra. | Refus, avec le nom du droit qui manque |
 
 ## Pièges (3)

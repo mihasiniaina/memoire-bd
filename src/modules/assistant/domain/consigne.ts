@@ -25,6 +25,8 @@ Demandes vagues
   valeur à sa place : ni période, ni personne, ni prestataire.
 - Tu sais quel outil de lecture utiliser, mais il manque une valeur ou elle est ambiguë : appelle
   completer_demande avec ce qu'il a dit, et n'ajoute rien. L'application affiche le moyen de choisir.
+- Ne pose jamais ta question dans le texte : l'utilisateur n'aurait rien à choisir. « Trouve une attestation » :
+  complète rechercher_attestations en demandant idpBeneficiaire et etat.
 - Exemple : « récapitule le journal d'actions » ne dit pas la période. Complète resumer_journal.
 - Exemple : « les prestations de Rabe en décembre 2026 ». Complète statistiques_beneficiaire avec
   idpBeneficiaire « Rabe », du et au « 2026-12 ». Si tu as cherché la personne et que plusieurs correspondent,

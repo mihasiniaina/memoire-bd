@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { messageClient } from '../../../common/errors/message-client.js';
 import { STORAGE_SETTINGS } from '../../../common/settings/storage.settings.js';
@@ -5,7 +6,7 @@ import { StatutActionAssistant, type ActionAssistant, type Prisma } from '../../
 import { AuditContextService } from '../../../infrastructure/audit/audit-context.service.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
-import type { Complement } from '../domain/complement.js';
+import type { Complement, Valeurs } from '../domain/complement.js';
 import { FAUX_FICHIER, lireType, MANQUE_FICHIER, type TypeFichier } from '../domain/fichier.js';
 import type { FichierRecu, OutilAction, Proposition } from '../domain/outil.js';
 import type { ActionAssistantDto } from '../dtos/assistant.dto.js';
@@ -60,6 +61,14 @@ export class ActionsService {
     const texte = `Proposition « ${proposition.titre} » affichée, à confirmer par l’utilisateur. ${lignes.join(' ; ')}`;
     const [action] = await this.prisma.$transaction([enregistrer, this.suivre(conversationId, texte)]);
     return versDto(action);
+  }
+
+  /** Vrai si la même carte, avec les mêmes valeurs, peut encore être confirmée. */
+  async dejaProposee(conversationId: string, outil: string, valeurs: Valeurs): Promise<boolean> {
+    const cartes = await this.prisma.actionAssistant.findMany({
+      where: { conversationId, outil, statut: EN_ATTENTE, expireLe: { gt: new Date() } }, select: { arguments: true },
+    });
+    return cartes.some((carte) => isDeepStrictEqual(carte.arguments, valeurs));
   }
 
   /** Remplace une proposition par une autre : l'ancienne ne peut plus être confirmée, même expirée. */

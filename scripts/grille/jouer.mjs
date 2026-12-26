@@ -165,6 +165,9 @@ async function jouer(question) {
   const vu = { texte: '', limites: [], documents: [], elements: [], lus: [] };
   try {
     for (const message of question.avant ?? []) await prisma.messageAssistant.create({ data: { conversationId: id, ...message } });
+    // Une vraie carte en attente, comme dans l'application.
+    const affichee = question.carte && (await conversations.preparer(utilisateur, id, question.carte.outil, question.carte.valeurs)).action;
+    if (question.carte && !affichee) throw new Error(`${question.id} : la carte de départ n’a pas pu être préparée.`);
     const ouvert = question.ouvert && (await elements.creer(id, question.ouvert));
     await conversations.ouvrir(utilisateur, texte, id);
     const crees = [];
@@ -181,7 +184,7 @@ async function jouer(question) {
       if (!erreur.code) throw erreur;
       vu.erreur = erreur.code;
     }
-    const actions = await prisma.actionAssistant.findMany({ where: { conversationId: id } });
+    const actions = await prisma.actionAssistant.findMany({ where: { conversationId: id, id: { not: affichee?.id } } });
     vu.actions = actions.map(({ outil: nom, arguments: valeurs, proposition }) => ({ outil: nom, valeurs, libelles: proposition.complement?.libelles }));
     const resultats = (suivi.demande?.etapes ?? []).flatMap((etape) => etape.resultats);
     const lectures = resultats.filter(({ appel, erreur }) => !erreur && outil(appel.nom)?.genre === 'consultation');

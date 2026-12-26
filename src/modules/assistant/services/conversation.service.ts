@@ -5,12 +5,12 @@ import type { MessageAssistant, Prisma } from '../../../generated/prisma/client.
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
-  COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse, type Complement,
+  COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, parametresDe, preparerAction, texteDemande, texteReponse, type Complement,
   type Valeurs,
 } from '../domain/complement.js';
 import { redigerConsigne } from '../domain/consigne.js';
 import { lireDocument, texteDocument, type DocumentAffiche } from '../domain/document.js';
-import { CREER_ELEMENT } from '../domain/element.js';
+import { CREER_ELEMENT, type DonneesConnues } from '../domain/element.js';
 import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
 import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, limiteReservee, type Limite } from '../domain/limite.js';
 import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
@@ -47,6 +47,7 @@ export type Evenement =
   | { type: 'fin' };
 
 const UNE_PAR_UNE = 'Cette décision est définitive : je les prépare une par une.';
+const DEJA_AFFICHEE = 'La carte est déjà affichée plus haut : appuyez sur « Confirmer » pour lancer l’action.';
 const AFFICHE = 'Moyens de compléter affichés à l’utilisateur.';
 const AFFICHE_DOCUMENT = 'Affiché à l’utilisateur avec ses boutons.';
 const PAR_PAGE = 30;
@@ -190,6 +191,9 @@ export class ConversationService {
         messages: await this.historique(conversationId),
         etapes: [],
       };
+      /** Ce que l'utilisateur a écrit lui-même peut figurer dans un élément. */
+      const dits = demande.messages.filter(({ auteur }) => auteur === 'utilisateur').map(({ texte }) => texte).join('\n');
+      const lus: string[] = [];
       if (elementOuvert) {
         const { titre, html } = await this.elements.lire(elementOuvert, utilisateur, conversationId);
         demande.messages.at(-1)!.texte += `\n\n[Élément ouvert à l’écran : « ${titre} »]\n${html}`;
@@ -206,7 +210,8 @@ export class ConversationService {
           return;
         }
         emettre({ type: 'outil', nom: outil.nom });
-        const { contenu } = await this.lireDonnees(outil, valeurs, utilisateur);
+        const { contenu, erreur } = await this.lireDonnees(outil, valeurs, utilisateur);
+        if (!erreur) lus.push(contenu);
         demande.messages.at(-1)!.texte += `\n\n[Données lues par l’application avec ${outil.nom}]\n${contenu}`;
       }
       let montre = false;
@@ -232,7 +237,6 @@ export class ConversationService {
           return;
         }
 
-        const aLu = complete !== undefined || demande.etapes.some((e) => e.resultats.some(({ erreur }) => !erreur));
         const resultats: ResultatOutil[] = [];
         /** Appels que l'application explique elle-même : le modèle n'a plus rien à dire. */
         let expliques = 0;
@@ -242,9 +246,9 @@ export class ConversationService {
         for (const appel of reponse.appels) {
           const definitive = this.estDefinitive(appel);
           if (decision && definitive) continue;
-          const { limite, action, element, document, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur, aLu);
+          const { limite, action, element, document, precisions, complement, rappel, ...resultat } = await this.appeler(appel, conversationId, utilisateur, { lus, dits });
           resultats.push({ appel, ...resultat });
-          if (definitive && (action || complement)) {
+          if (definitive && (action || complement || rappel)) {
             decision = true;
             if (reponse.appels.filter((autre) => this.estDefinitive(autre)).length > 1) {
               emettre({ type: 'texte', texte: bilan.texte ? `\n\n${UNE_PAR_UNE}` : UNE_PAR_UNE });
@@ -254,6 +258,11 @@ export class ConversationService {
           if (action) {
             attendReponse = true;
             emettre({ type: 'action', action });
+          }
+          if (rappel) {
+            expliques++;
+            emettre({ type: 'texte', texte: bilan.texte ? `\n\n${rappel}` : rappel });
+            bilan.texte = joindre(bilan.texte, rappel);
           }
           if (element) {
             expliques++;
@@ -284,7 +293,7 @@ export class ConversationService {
             emettre({ type: 'limite', ...limite });
             bilan.texte = joindre(bilan.texte, `${limite.titre}. ${limite.message}`);
           }
-          if (limite || element || document) montre = true;
+          if (limite || element || document || rappel) montre = true;
           else if (!attendReponse) emettre({ type: 'outil', nom: appel.nom });
         }
         // La suite dépend de l'utilisateur.
@@ -292,6 +301,7 @@ export class ConversationService {
         // Tout est expliqué à l'écran : inutile de dépenser un appel de plus.
         if (expliques === reponse.appels.length) return;
         demande.etapes.push({ brut: reponse.brut, resultats });
+        lus.push(...resultats.filter(({ erreur }) => !erreur).map(({ contenu }) => contenu));
       }
       throw new ErreurAssistant('TROP_ETAPES');
     } catch (erreur) {
@@ -321,8 +331,8 @@ export class ConversationService {
     { nom, arguments: bruts }: AppelOutil,
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
-    aLu: boolean,
-  ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement; document?: DocumentAffiche }> {
+    connus: DonneesConnues,
+  ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement; document?: DocumentAffiche; rappel?: string }> {
     if (nom === SIGNALER_LIMITE.nom) return this.signaler(bruts, utilisateur);
     if (nom === DEMANDER_PRECISION.nom) {
       const precisions = lirePrecisions(bruts);
@@ -332,7 +342,7 @@ export class ConversationService {
     }
     try {
       if (nom === CREER_ELEMENT.nom) {
-        return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts, aLu) };
+        return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts, connus) };
       }
       if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
       const outil = this.executeur.trouver(nom, utilisateur);
@@ -361,19 +371,29 @@ export class ConversationService {
     const outil = this.executeur.trouver(nom, utilisateur);
     const valeurs = garderValeurs(brutes, outil);
     if (outil.genre === 'action') return this.preparerOuDemander(outil, valeurs, conversationId, utilisateur);
-    const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
+    let complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
+    // « Cherche un prestataire » : rien n'est dit et rien n'est obligatoire. On propose alors tous les choix.
+    if (complement.demandes.length + Object.keys(valeurs).length === 0) {
+      complement = await this.complements.demander(outil, valeurs, outil.champs.flatMap(parametresDe), utilisateur);
+    }
     if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
     if (outil.document) return { contenu: AFFICHE_DOCUMENT, erreur: false, document: await this.montrer(outil, complement.valeurs, utilisateur) };
     // Les identifiants trouvés remplacent les noms : sans eux, le modèle rappellerait l'outil avec un nom.
     return { contenu: `Rien ne manque : appelle ${nom} avec ${JSON.stringify(complement.valeurs)}.`, erreur: true };
   }
 
-  /** La carte à confirmer si tout est connu, sinon les moyens de donner ce qui manque. */
+  /**
+   * La carte à confirmer si tout est connu, sinon les moyens de donner ce qui manque.
+   * `rappeler` : à « oui, confirme », le modèle refait parfois la même carte ; on renvoie alors à celle qui attend.
+   */
   private async preparerOuDemander(
-    outil: OutilAction<never>, valeurs: Valeurs, conversationId: string, utilisateur: UtilisateurAuthentifie,
-  ): Promise<{ contenu: string; erreur: boolean; action?: ActionAssistantDto; complement?: Complement }> {
+    outil: OutilAction<never>, valeurs: Valeurs, conversationId: string, utilisateur: UtilisateurAuthentifie, rappeler = true,
+  ): Promise<{ contenu: string; erreur: boolean; action?: ActionAssistantDto; complement?: Complement; rappel?: string }> {
     const complement = await this.complements.demander(outil, valeurs, [], utilisateur);
     if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
+    if (rappeler && (await this.actions.dejaProposee(conversationId, outil.nom, complement.valeurs))) {
+      return { contenu: DEJA_AFFICHEE, erreur: false, rappel: DEJA_AFFICHEE };
+    }
     const action = await this.actions.proposer(outil, complement, conversationId, utilisateur);
     return { contenu: 'Proposition affichée à l’utilisateur.', erreur: false, action };
   }
@@ -502,7 +522,7 @@ export class ConversationService {
     const outil = this.executeur.trouver(nom, utilisateur);
     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
     if (this.enCours.has(id)) throw new ConflictException('L’assistant répond déjà dans cette conversation.');
-    const { action, complement } = await this.preparerOuDemander(outil, garderValeurs(bruts, outil), id, utilisateur);
+    const { action, complement } = await this.preparerOuDemander(outil, garderValeurs(bruts, outil), id, utilisateur, false);
     if (complement) {
       await this.prisma.messageAssistant.create({
         data: { conversationId: id, role: 'ASSISTANT', texte: texteDemande(complement), complement: enJson(complement) },

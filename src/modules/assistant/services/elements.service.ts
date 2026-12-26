@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
-import { HTML_MAX } from '../domain/element.js';
+import { copies, HTML_MAX, type DonneesConnues } from '../domain/element.js';
 import type { ElementDto, ElementResumeDto } from '../dtos/assistant.dto.js';
 import { ExecuteurOutilsService } from './executeur-outils.service.js';
 
@@ -17,9 +17,9 @@ export class ElementsService {
 
   /**
    * Enregistre l'élément tel quel : c'est l'isolement du navigateur qui protège, pas un filtre.
-   * `aLu` : le modèle vient de lire des données, l'élément doit les relire au lieu de les recopier.
+   * Ce que le modèle vient de lire, l'élément doit le relire au lieu de le recopier.
    */
-  async creer(conversationId: string, bruts: unknown, aLu = false): Promise<ElementResumeDto> {
+  async creer(conversationId: string, bruts: unknown, connus: DonneesConnues = { lus: [], dits: '' }): Promise<ElementResumeDto> {
     const { titre, html } = (bruts ?? {}) as { titre?: unknown; html?: unknown };
     if (typeof titre !== 'string' || !titre.trim() || typeof html !== 'string' || !html.trim()) {
       throw new BadRequestException('Le titre et le HTML sont obligatoires.');
@@ -30,8 +30,12 @@ export class ElementsService {
     if (/(?:^|[^.\w$]|\bwindow\.)(?:alert|confirm|prompt)\s*\(/.test(html)) {
       throw new BadRequestException('alert, confirm et prompt sont coupés : affiche le message dans l’élément, avec la classe « erreur ».');
     }
-    if (aLu && !html.includes('assistant.lire')) {
+    if (connus.lus.length > 0 && !html.includes('assistant.lire')) {
       throw new BadRequestException('Données recopiées : lis-les dans l’élément avec assistant.lire, sinon elles seront vite dépassées.');
+    }
+    const recopies = copies(html, connus);
+    if (recopies.length > 0) {
+      throw new BadRequestException(`Données recopiées dans le HTML (${recopies.slice(0, 5).join(', ')}) : laisse ces places vides et remplis-les avec assistant.lire.`);
     }
     return this.prisma.elementAssistant.create({
       data: { conversationId, titre: titre.trim().slice(0, 120), html },

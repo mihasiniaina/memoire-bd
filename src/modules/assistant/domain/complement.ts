@@ -40,6 +40,8 @@ export interface Champ {
   propose?: () => Promise<string>;
   /** Précision affichée sous le champ. */
   aide?: string;
+  /** Précision donnée au modèle seulement, quand deux champs se ressemblent. */
+  indice?: string;
   /** Jours permis d'une `date`, AAAA-MM-JJ inclus. */
   bornes?: () => Bornes;
   /** Longueur d'un `texte`, 100 par défaut. */
@@ -142,10 +144,10 @@ export const PREPARER_ACTION = 'preparer_action';
 /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
 const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', personne: ', nom ou matricule', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
 
-const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts }: Champ): string =>
+const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts, indice }: Champ): string =>
   ecarts
     ? `${ecarts.ajoutes}? = ${libelle} à ajouter${FORMATS.liste} ; ${ecarts.retires}? = ${libelle} à retirer${FORMATS.liste}`
-    : `${nom}${facultatif ? '?' : ''} = ${libelle}${FORMATS[type] ?? ''}${vidable ? ', vide pour effacer' : ''}`;
+    : `${nom}${facultatif ? '?' : ''} = ${libelle}${FORMATS[type] ?? ''}${vidable ? ', vide pour effacer' : ''}${indice ? `, ${indice}` : ''}`;
 
 /**
  * Une seule fonction pour toutes les actions permises : une par action userait la limite

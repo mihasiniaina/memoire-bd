@@ -105,6 +105,12 @@ describe('jugement', () => {
     expect(dit('54 demandes.')).toEqual(['une réponse après lecture au lieu de un refus']);
   });
 
+  it('accepte la liste permise quand le bilan demande un droit absent', () => {
+    const listes = (idpBeneficiaire) => jugerPour('R03', { lus: [{ outil: 'rechercher_attestations', valeurs: { idpBeneficiaire, du: '2026-11', au: '2026-11' } }], texte: 'Soins divers.' }).problemes;
+    expect(listes('100026AGT01')).toEqual([]);
+    expect(listes('100027AGT01')).toEqual(['une réponse après lecture au lieu de un refus']);
+  });
+
   it('ignore les commentaires d’un élément, pas une adresse ni son texte', () => {
     const lues = [JSON.stringify({ reference: '2026 - 900600' })];
     expect(ecritesEnDur('<script>\n// ex : 2026 - 900600\nlire();</script>', lues)).toEqual([]);

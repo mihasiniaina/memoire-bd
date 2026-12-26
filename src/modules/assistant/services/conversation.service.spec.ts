@@ -318,6 +318,14 @@ describe('Demande à compléter', () => {
     expect(modele.demandes[1].messages.at(-1)).toContain('"page":1');
   });
 
+  it('propose tous les choix quand rien n’est dit et que rien n’est obligatoire', async () => {
+    modele.scenario = [appel('completer_demande', { outil: 'rechercher_attestations', valeurs: [], demander: [] })];
+    const { evenements } = await demander(admin, 'Trouve une attestation');
+    const [{ complement }] = evenements as Extract<Evenement, { type: 'complement' }>[];
+    expect(complement.demandes).toEqual(complement.champs.map(({ nom }) => nom));
+    expect(complement.demandes.length).toBeGreaterThan(1);
+  });
+
   it('refuse un droit absent, une demande déjà complète et un second formulaire', async () => {
     modele.scenario = [appel('completer_demande', { outil: 'statistiques_attestations', valeurs: [], demander: [] })];
     expect((await demander(lecteur, 'Statistiques')).evenements).toEqual([expect.objectContaining({ type: 'limite', titre: 'Accès refusé' })]);
@@ -446,6 +454,17 @@ describe('Élément interactif', () => {
     expect(evenements.filter(({ type }) => type === 'element')).toHaveLength(1);
     const rendus = modele.demandes.at(-1)!.etapes.map(({ resultats }) => resultats[0].contenu);
     expect([rendus[0], rendus[2]]).toEqual([expect.stringContaining('alert, confirm et prompt'), expect.stringContaining('assistant.lire')]);
+  });
+
+  it('rend au modèle un élément qui relit les données mais en garde une copie', async () => {
+    const connus = { lus: [JSON.stringify({ total: 509, annee: 2026, parUtilisateur: [{ nom: 'Rabe Jean', nombre: 488 }, { nom: 'Rasoa Marie', nombre: 366 }] })], dits: 'Le journal de Rasoa Marie' };
+    const lire = '<script>await assistant.lire("resumer_journal")</script>';
+    const { conversationId } = await ouvrir();
+    const essayer = (html: string) => elements.creer(conversationId, { titre: 'T', html }, connus);
+    await expect(essayer(`<b>509</b><td>Rabe Jean</td>${lire}`)).rejects.toThrow('(509, Rabe Jean)');
+    await expect(essayer(`${lire}<script>const d = [509, 488, 366];</script>`)).rejects.toThrow('recopiées');
+    // Ce que l'utilisateur a écrit, une année, un commentaire ou un identifiant pour lire la fiche restent permis.
+    await essayer(`<h2>Rasoa Marie, 2026</h2><!-- 509 -->${lire}<script>const seuil = 488;</script>`);
   });
 
   it('prépare une carte, ou demande ce qui manque et le garde, sans jamais exécuter', async () => {
@@ -598,6 +617,23 @@ describe('Confirmation d’une action', () => {
     ]);
     await expect(actions.remplacer(nouvelle.id, autre)).rejects.toThrow('introuvable');
     await actions.annuler(nouvelle.id, admin);
+  });
+
+  it('renvoie à la carte en attente au lieu de la refaire, tant qu’elle est la même et valable', async () => {
+    const { carte, conversationId } = await proposer();
+    const { nom } = carte.complement!.valeurs as { nom: string };
+    modele.scenario = [demande(nom)];
+    const { evenements } = await demander(admin, 'Oui, confirme', conversationId);
+    expect(evenements).toEqual([{ type: 'texte', texte: expect.stringContaining('« Confirmer »') }]);
+    expect([modele.scenario.length, executions]).toEqual([0, 0]);
+    const enAttente = () => prisma.actionAssistant.count({ where: { conversationId, statut: 'EN_ATTENTE' } });
+    expect(await enAttente()).toBe(1);
+    modele.scenario = [demande('Autre nom')];
+    await demander(admin, 'Et celui-ci', conversationId);
+    expect(await enAttente()).toBe(2);
+    await prisma.actionAssistant.updateMany({ where: { conversationId }, data: { expireLe: new Date(0) } });
+    modele.scenario = [demande(nom)];
+    expect(carteDe((await demander(admin, 'Refais-la', conversationId)).evenements).statut).toBe('EN_ATTENTE');
   });
 
   it('refuse si la fiche a changé entre la carte et le clic', async () => {
