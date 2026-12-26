@@ -6,6 +6,7 @@ import type {
   FilterOptions,
 } from '../types/use-case.agent.types.js';
 import { BackOfficeFrontOffice } from '../types/agent.enum.types.js';
+import type { EtatStructure } from '../../organizational-structure/types/structure-orga.types.js';
 import { StructureOrganisationnelleRepository } from '../../organizational-structure/repositories/structure-orga.repository.js';
 
 type PersonneAgent = Awaited<
@@ -24,43 +25,43 @@ export class ReadAgentUseCase {
   private async fetch(
     query: () => Promise<PersonneAgent[]>,
   ): Promise<AgentReadResult[]> {
-    const agents = await query();
-    return Promise.all(agents.map((a) => this.toUseCaseType(a)));
+    return this.toUseCaseTypes(await query());
   }
 
-  /** Aplatit personne et agent, et calcule la catégorie à partir de la structure. */
-  private async toUseCaseType({
-    agent,
-    id: _p,
-    ...personne
-  }: PersonneAgent): Promise<AgentReadResult> {
-    const { structureID, id: _a, agentType, ...resteAgent } = agent;
-    const structure =
-      structureID && agentType !== AgentType.AGENT_RETRAITE
-        ? await this.structureRepository.findById(structureID)
-        : null;
-
-    return {
-      ...personne,
-      ...resteAgent,
-      structureID,
-      backOfficeFrontOffice: this.resolveBackOffice(agentType, structure),
-    };
+  /**
+   * Aplatit personne et agent, et calcule la catégorie à partir de la structure.
+   * Une structure en demande de suppression n'est pas montrée : l'agent reste
+   * dans la liste, sans elle.
+   */
+  private async toUseCaseTypes(
+    agents: PersonneAgent[],
+  ): Promise<AgentReadResult[]> {
+    const etats = await this.structureRepository.findEtats([
+      ...new Set(agents.flatMap(({ agent }) => agent.structureID ?? [])),
+    ]);
+    return agents.map(({ agent, id: _p, ...personne }) => {
+      const { structureID, id: _a, agentType, ...resteAgent } = agent;
+      const etat = structureID ? etats.get(structureID) : undefined;
+      return {
+        ...personne,
+        ...resteAgent,
+        structureID: etat?.active ? structureID : null,
+        backOfficeFrontOffice: this.resolveBackOffice(agentType, etat),
+      };
+    });
   }
 
   /** Catégorie de l'agent : retraite, sinon agence ou direction selon la structure (agence par défaut). */
   private resolveBackOffice(
     agentType: AgentType,
-    structure: Awaited<
-      ReturnType<StructureOrganisationnelleRepository['findById']>
-    > | null,
+    etat?: EtatStructure,
   ): BackOfficeFrontOffice {
     if (agentType === AgentType.AGENT_RETRAITE) {
       return BackOfficeFrontOffice.RETRAITE;
     }
-    if (structure?.nomAgence) return BackOfficeFrontOffice.AGENCE;
-    if (structure?.nomDirection) return BackOfficeFrontOffice.DIRECTION;
-    return BackOfficeFrontOffice.AGENCE;
+    return etat?.type === 'DIRECTION'
+      ? BackOfficeFrontOffice.DIRECTION
+      : BackOfficeFrontOffice.AGENCE;
   }
 
   /** Liste tous les agents. */
@@ -76,7 +77,8 @@ export class ReadAgentUseCase {
   async findByMatricule(matricule: number): Promise<AgentReadResult> {
     const agent =
       await this.agentRepository.findByMatriculeWithPersonne(matricule);
-    return this.toUseCaseType(agent);
+    const [resultat] = await this.toUseCaseTypes([agent]);
+    return resultat;
   }
 
   /**

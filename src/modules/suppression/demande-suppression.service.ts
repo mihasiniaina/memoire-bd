@@ -206,6 +206,7 @@ export class DemandeSuppressionService {
    * @throws LigneIntrouvableError si la racine n'existe pas ou est supprimée.
    * @throws DejaEnDemandeError si une ligne de l'arbre est déjà en demande.
    * @throws FillesActivesError si des filles existent et ne sont pas incluses.
+   * @throws EncoreUtiliseError si des lignes à déplacer d'abord y sont rattachées.
    */
   async demander(entree: NouvelleDemande) {
     const motif = entree.motif?.trim();
@@ -298,6 +299,7 @@ export class DemandeSuppressionService {
    * @param commentaire - Commentaire facultatif de la décision.
    * @throws DecisionInterditeError si l'acteur est le demandeur.
    * @throws DemandePerimeeError si de nouvelles lignes dépendantes sont apparues.
+   * @throws EncoreUtiliseError si des lignes à déplacer d'abord y sont rattachées.
    */
   async approuver(demandeId: number, acteurId: number, commentaire?: string) {
     const fichiers: string[] = [];
@@ -548,6 +550,7 @@ export class DemandeSuppressionService {
           );
         }
       }
+      await this.refuserSiUtilisee(client, modeleLigne, ligne);
       for (const lien of definition.filles ?? []) {
         const lies = await this.lies(client, lien, ligne);
         if (definition.fillesBloquantes && lies.length > 0) {
@@ -579,6 +582,31 @@ export class DemandeSuppressionService {
       throw new FillesActivesError(GRAPHE_SUPPRESSION[modele].type, bloquantes);
     }
     return [...elements.values()];
+  }
+
+  /**
+   * Refuse si des lignes bloquantes sont encore rattachées : à la demande, et à
+   * l'approbation pour les demandes faites avant ce contrôle.
+   *
+   * @throws EncoreUtiliseError avec les lignes à déplacer.
+   */
+  private async refuserSiUtilisee(
+    client: Client,
+    modele: ModeleSuppression,
+    ligne: Ligne,
+  ): Promise<void> {
+    const definition = GRAPHE_SUPPRESSION[modele];
+    for (const lien of definition.bloquants ?? []) {
+      const lies = await this.lies(client, lien, ligne);
+      if (lies.length === 0) continue;
+      const { type, libelle } = GRAPHE_SUPPRESSION[lien.modele];
+      throw new EncoreUtiliseError(
+        definition.type,
+        definition.libelle(ligne),
+        lies.map((l) => ({ modele: lien.modele, type, libelle: libelle(l) })),
+        lien.conseil,
+      );
+    }
   }
 
   /** Lignes liées non supprimées (actives ou en attente). */
@@ -683,6 +711,7 @@ export class DemandeSuppressionService {
         cleDe(modele, element.identifiant),
       );
       if (!ligne) continue;
+      await this.refuserSiUtilisee(client, modele, ligne);
       for (const lien of [
         ...(definition.regroupements ?? []),
         ...(definition.filles ?? []),

@@ -12,6 +12,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService, KeycloakAdminError } from '../auth/keycloak/keycloak-admin.service.js';
 import { SessionService } from '../auth/session/session.service.js';
 import { InvitationsService } from '../securite/invitations/invitations.service.js';
+import { preserverAdministrateur } from '../securite/authorization/dernier-administrateur.js';
 import {
   CreerUtilisateurDto,
   FiltresUtilisateursDto,
@@ -391,6 +392,7 @@ export class UtilisateurService {
    * @param codes - Codes des rôles (insensibles à la casse).
    * @throws NotFoundException si l'utilisateur n'existe pas.
    * @throws BadRequestException si un rôle est inconnu ou inactif.
+   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async definirRoles(
     id: number,
@@ -400,17 +402,19 @@ export class UtilisateurService {
     const roles = await this.chargerRoles(codes);
     if (roles.length > 0) await this.verifierPeutRecevoirDesDroits(id);
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.utilisateurRole.deleteMany({
-        where: { utilisateurId: id },
-      });
-      if (roles.length > 0) {
-        await transaction.utilisateurRole.createMany({
-          data: roles.map(({ id: roleId }) => ({
-            utilisateurId: id,
-            roleId,
-          })),
+      await preserverAdministrateur(transaction, async () => {
+        await transaction.utilisateurRole.deleteMany({
+          where: { utilisateurId: id },
         });
-      }
+        if (roles.length > 0) {
+          await transaction.utilisateurRole.createMany({
+            data: roles.map(({ id: roleId }) => ({
+              utilisateurId: id,
+              roleId,
+            })),
+          });
+        }
+      });
       await this.notifierModification(transaction, id, ['roles']);
     });
     this.notifications.publier();
@@ -426,6 +430,7 @@ export class UtilisateurService {
    * @param identifiants - Identifiants des groupes.
    * @throws NotFoundException si l'utilisateur n'existe pas.
    * @throws BadRequestException si un groupe est inconnu ou inactif.
+   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async definirGroupes(
     id: number,
@@ -436,17 +441,19 @@ export class UtilisateurService {
     if (groupes.length > 0) await this.verifierPeutRecevoirDesDroits(id);
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.groupeMembre.deleteMany({
-        where: { utilisateurId: id },
-      });
-      if (groupes.length > 0) {
-        await transaction.groupeMembre.createMany({
-          data: groupes.map(({ id: groupeId }) => ({
-            utilisateurId: id,
-            groupeId,
-          })),
+      await preserverAdministrateur(transaction, async () => {
+        await transaction.groupeMembre.deleteMany({
+          where: { utilisateurId: id },
         });
-      }
+        if (groupes.length > 0) {
+          await transaction.groupeMembre.createMany({
+            data: groupes.map(({ id: groupeId }) => ({
+              utilisateurId: id,
+              groupeId,
+            })),
+          });
+        }
+      });
       await this.notifierModification(transaction, id, ['groupes']);
     });
     this.notifications.publier();
@@ -460,13 +467,17 @@ export class UtilisateurService {
    * Keycloak est seulement journalisé. Sans effet si le compte est déjà inactif.
    *
    * @throws NotFoundException si l'utilisateur n'existe pas.
+   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async desactiver(id: number): Promise<UtilisateurResponseDto> {
     const utilisateur = await this.trouverOuEchouer(id);
     if (!utilisateur.actif) return this.versReponse(utilisateur);
 
     await this.notifications.executerEtNotifier(
-      (tx) => tx.utilisateur.update({ where: { id }, data: { actif: false } }),
+      (tx) =>
+        preserverAdministrateur(tx, () =>
+          tx.utilisateur.update({ where: { id }, data: { actif: false } }),
+        ),
       () => ({
         type: 'UTILISATEUR_MODIFIE',
         ressourceId: String(id),

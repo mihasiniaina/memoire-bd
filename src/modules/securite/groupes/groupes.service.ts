@@ -14,6 +14,7 @@ import {
   type GroupeResponseDto,
   ModifierGroupeDto,
 } from './dtos/groupe.dto.js';
+import { preserverAdministrateur } from '../authorization/dernier-administrateur.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 const GROUPE_INCLUDE = {
@@ -121,6 +122,7 @@ export class GroupesService {
    * @param donnees - Champs à modifier (au moins un).
    * @throws BadRequestException si aucun champ n'est fourni.
    * @throws NotFoundException si le groupe n'existe pas.
+   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async modifier(
     id: number,
@@ -139,16 +141,18 @@ export class GroupesService {
     try {
       await this.notifications.executerEtNotifier(
         (tx) =>
-          tx.groupe.update({
-            where: { id },
-            data: {
-              nom: donnees.nom,
-              description: donnees.description,
-              type: donnees.type,
-              actif: donnees.actif,
-            },
-            select: { nom: true },
-          }),
+          preserverAdministrateur(tx, () =>
+            tx.groupe.update({
+              where: { id },
+              data: {
+                nom: donnees.nom,
+                description: donnees.description,
+                type: donnees.type,
+                actif: donnees.actif,
+              },
+              select: { nom: true },
+            }),
+          ),
         (g) => ({
         type: 'GROUPE_MODIFIE',
         ressourceId: String(id),
@@ -173,6 +177,7 @@ export class GroupesService {
    * @param donnees - Codes des rôles à attribuer.
    * @throws NotFoundException si le groupe n'existe pas.
    * @throws BadRequestException si un rôle est inconnu ou inactif.
+   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async definirRoles(
     id: number,
@@ -201,12 +206,14 @@ export class GroupesService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.groupeRole.deleteMany({ where: { groupeId: id } });
-      if (roles.length > 0) {
-        await transaction.groupeRole.createMany({
-          data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
-        });
-      }
+      await preserverAdministrateur(transaction, async () => {
+        await transaction.groupeRole.deleteMany({ where: { groupeId: id } });
+        if (roles.length > 0) {
+          await transaction.groupeRole.createMany({
+            data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
+          });
+        }
+      });
       const { nom } = await transaction.groupe.findUniqueOrThrow({
         where: { id },
         select: { nom: true },
@@ -233,6 +240,7 @@ export class GroupesService {
    * @param donnees - Identifiants des utilisateurs membres.
    * @throws NotFoundException si le groupe n'existe pas.
    * @throws BadRequestException si un utilisateur est inconnu.
+   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async definirMembres(
     id: number,
@@ -255,15 +263,17 @@ export class GroupesService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.groupeMembre.deleteMany({ where: { groupeId: id } });
-      if (utilisateurs.length > 0) {
-        await transaction.groupeMembre.createMany({
-          data: utilisateurs.map(({ id: utilisateurId }) => ({
-            groupeId: id,
-            utilisateurId,
-          })),
-        });
-      }
+      await preserverAdministrateur(transaction, async () => {
+        await transaction.groupeMembre.deleteMany({ where: { groupeId: id } });
+        if (utilisateurs.length > 0) {
+          await transaction.groupeMembre.createMany({
+            data: utilisateurs.map(({ id: utilisateurId }) => ({
+              groupeId: id,
+              utilisateurId,
+            })),
+          });
+        }
+      });
       const { nom } = await transaction.groupe.findUniqueOrThrow({
         where: { id },
         select: { nom: true },

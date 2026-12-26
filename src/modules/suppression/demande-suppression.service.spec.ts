@@ -9,6 +9,9 @@ import { PrismaClient } from '../../generated/prisma/client.js';
 import { AuditContextService } from '../../infrastructure/audit/audit-context.service.js';
 import { installerExtensions } from '../../infrastructure/prisma/prisma.service.js';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
+import { AgentRepository } from '../agent/repositories/agent.repository.js';
+import { ReadAgentUseCase } from '../agent/use-cases/agent.read.js';
+import { StructureOrganisationnelleRepository } from '../organizational-structure/repositories/structure-orga.repository.js';
 import { DemandeSuppressionService } from './demande-suppression.service.js';
 import {
   EntityPendingDeletionError,
@@ -298,6 +301,76 @@ describe('demande', () => {
     const retrait = await demander('prestataire', prestataires[0].id);
     await service.approuver(retrait.id, APPROBATEUR);
     await expect(demander('lieu', lieu.id)).resolves.toMatchObject({ statut: 'EN_ATTENTE' });
+  });
+
+  it.each([
+    ['agence', 'AG-B', 'AGENCE'],
+    ['direction', 'DIR-B', 'DIRECTION'],
+  ] as const)('SUP-2 : refuse %s tant que des agents y sont rattachés', async (modele, code, type) => {
+    await prisma.structureOrganisationnelle.create({
+      data: { id: code, structureOrganisationnelleType: type },
+    });
+    if (modele === 'agence') await prisma.agence.create({ data: { codeAgence: code, nomAgence: code } });
+    else await prisma.direction.create({ data: { codeDirection: code, nom: code } });
+    const agent = await creerAgent({ structureID: code });
+
+    for (const essai of [demander(modele, code), service.apercu(modele, code, true)]) {
+      const erreur = await essai.catch((e: unknown) => e);
+      expect(erreur).toBeInstanceOf(EncoreUtiliseError);
+      expect((erreur as Error).message).toContain(`matricule ${agent.matricule}`);
+    }
+    expect(await statut('personnel.structure_organisationnelle', 'id', code)).toBeNull();
+
+    // L'agent supprimé garde sa référence : il ne bloque ni la demande ni l'approbation.
+    const depart = await demander('agent', agent.id);
+    await expect(demander(modele, code)).rejects.toBeInstanceOf(EncoreUtiliseError);
+    await service.approuver(depart.id, APPROBATEUR);
+    const demande = await demander(modele, code);
+
+    // Demande faite avant ce contrôle : l'approbation refuse au lieu d'échouer en base.
+    const tardif = await creerAgent();
+    await db.query(
+      `UPDATE personnel.agents SET agent_type = 'agent_actif', fonction = 'Agent', structure_orga_id = $1 WHERE id = $2`,
+      [code, tardif.id],
+    );
+    await expect(service.approuver(demande.id, APPROBATEUR)).rejects.toBeInstanceOf(EncoreUtiliseError);
+    await db.query(
+      `UPDATE personnel.agents SET agent_type = 'agent_retraite', fonction = NULL, structure_orga_id = NULL WHERE id = $1`,
+      [tardif.id],
+    );
+    await expect(service.approuver(demande.id, APPROBATEUR)).resolves.toMatchObject({
+      statut: 'APPROUVEE',
+    });
+  });
+
+  it('SUP-1 : une structure en attente est masquée, ses agents restent lisibles', async () => {
+    await prisma.structureOrganisationnelle.createMany({
+      data: [
+        { id: 'DIR-M', structureOrganisationnelleType: 'DIRECTION' },
+        { id: 'AG-M', structureOrganisationnelleType: 'AGENCE' },
+      ],
+    });
+    const masque = await creerAgent({ structureID: 'DIR-M' });
+    const visible = await creerAgent({ structureID: 'AG-M' });
+    await db.query(
+      `UPDATE personnel.structure_organisationnelle SET "suppressionStatut" = 'en_attente' WHERE id = 'DIR-M'`,
+    );
+    const lecture = new ReadAgentUseCase(
+      new AgentRepository(prisma as unknown as PrismaService),
+      new StructureOrganisationnelleRepository(prisma as unknown as PrismaService),
+    );
+
+    const parMatricule = new Map((await lecture.findAll()).map((a) => [a.matricule, a]));
+    expect(parMatricule.get(masque.matricule)).toMatchObject({
+      structureID: null,
+      backOfficeFrontOffice: 'DIRECTION',
+    });
+    expect(parMatricule.get(visible.matricule)).toMatchObject({
+      structureID: 'AG-M',
+      backOfficeFrontOffice: 'AGENCE',
+    });
+    expect((await lecture.findByMatricule(masque.matricule)).structureID).toBeNull();
+    expect(await lecture.findByFilter({ codeDirection: 'DIR-M' })).toEqual([]);
   });
 
   it('avec filles par défaut', async () => {

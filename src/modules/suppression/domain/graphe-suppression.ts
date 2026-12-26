@@ -7,6 +7,8 @@
  * - `filles` : lignes métier dépendantes, entraînées seulement si la demande
  *   est faite « avec filles ». Sans cela, une fille non supprimée bloque la
  *   demande.
+ * - `bloquants` : lignes qui ne peuvent pas exister sans celle-ci et ne sont jamais
+ *   supprimées avec elle : tant qu'il en reste, la demande est refusée.
  * - `detachements` : références facultatives remises à NULL à l'approbation
  *   (ex. les agents d'un service supprimé restent, sans service).
  *
@@ -68,6 +70,11 @@ export interface DefinitionModele {
     /** Action à faire avant de pouvoir supprimer, pour le message. */
     conseil: string;
   };
+  /** Lignes à déplacer avant toute demande (ex. les agents d'une agence). */
+  bloquants?: (Lien & {
+    /** Action à faire avant de pouvoir supprimer, pour le message. */
+    conseil: string;
+  })[];
   detachements?: Detachement[];
   /** Fichiers stockés à effacer une fois la suppression approuvée. */
   fichiers?: (ligne: Ligne) => (string | null | undefined)[];
@@ -83,6 +90,17 @@ const membre = { familleAgent: { include: { personne: true } } };
 const beneficiaireDe = (ligne: Ligne): Lien => ({
   modele: 'beneficiaire',
   ou: () => ({ id: ligne.id }),
+});
+
+/**
+ * Un agent actif a toujours une structure (`chk_agent_affectation`) : on ne peut
+ * pas le détacher. Les agents déjà supprimés gardent leur référence.
+ */
+const agentsRattaches = (cle: string) => ({
+  modele: 'agent' as const,
+  ou: (ligne: Ligne) => ({ structureID: ligne[cle] }),
+  conseil:
+    'Affectez d’abord ces agents ailleurs. Un agent lui-même en demande de suppression compte jusqu’à la décision.',
 });
 
 /** Graphe de suppression de chaque modèle soumis à la suppression logique. */
@@ -190,9 +208,7 @@ export const GRAPHE_SUPPRESSION: Readonly<
         ou: (l) => ({ id: l.codeAgence }),
       },
     ],
-    detachements: [
-      { modele: 'agent', champ: 'structureID', valeur: (l) => l.codeAgence },
-    ],
+    bloquants: [agentsRattaches('codeAgence')],
   },
   direction: {
     type: 'Direction',
@@ -208,9 +224,7 @@ export const GRAPHE_SUPPRESSION: Readonly<
     filles: [
       { modele: 'service', ou: (l) => ({ codeDirection: l.codeDirection }) },
     ],
-    detachements: [
-      { modele: 'agent', champ: 'structureID', valeur: (l) => l.codeDirection },
-    ],
+    bloquants: [agentsRattaches('codeDirection')],
   },
   service: {
     type: 'Service',

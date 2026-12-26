@@ -167,7 +167,7 @@ export class AgentRepository {
       {
         structureID: codeAgence,
         structureOrganisationnelle: {
-          is: { structureOrganisationnelleType: 'AGENCE' },
+          is: { structureOrganisationnelleType: 'AGENCE', suppressionStatut: null },
         },
       },
       tx,
@@ -184,7 +184,7 @@ export class AgentRepository {
       {
         structureID: directionID,
         structureOrganisationnelle: {
-          is: { structureOrganisationnelleType: 'DIRECTION' },
+          is: { structureOrganisationnelleType: 'DIRECTION', suppressionStatut: null },
         },
         ...(serviceID != null && { serviceID }),
       },

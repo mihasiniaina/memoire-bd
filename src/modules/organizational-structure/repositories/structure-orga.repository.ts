@@ -8,10 +8,12 @@ import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js'
 import {
   StructureOrganisationnelleType,
   type CreateStructureOrganisationnelle,
+  type EtatStructure,
   type ReadStructureOrganisationnelle,
   type UpdateStructureOrganisationnelle,
   type ReadStructureName,
 } from '../types/structure-orga.types.js';
+import { sansFiltreSuppression } from '../../../infrastructure/prisma/extension/soft-delete.extension.js';
 import { HandlePrismaErrors } from '../../../common/decorators/handle-prisma-errors.decorator.js';
 
 const STRUCTURE_WITH_NAMES_INCLUDE = {
@@ -88,6 +90,37 @@ export class StructureOrganisationnelleRepository {
     });
 
     return this.toReadStructureName(structure);
+  }
+
+  /**
+   * Type et visibilité de plusieurs structures, en une requête et sans lever
+   * d'erreur pour celles en demande de suppression : l'appelant les masque.
+   */
+  async findEtats(
+    ids: string[],
+    tx?: DbClient,
+  ): Promise<Map<string, EtatStructure>> {
+    if (ids.length === 0) return new Map();
+    const structures = await sansFiltreSuppression(
+      async () =>
+        await this.client(tx).structureOrganisationnelle.findMany({
+          where: { id: { in: ids } },
+          select: {
+            id: true,
+            structureOrganisationnelleType: true,
+            suppressionStatut: true,
+          },
+        }),
+    );
+    return new Map(
+      structures.map((s) => [
+        s.id,
+        {
+          type: StructureOrganisationnelleType[s.structureOrganisationnelleType],
+          active: s.suppressionStatut === null,
+        },
+      ]),
+    );
   }
 
   /** Crée la structure. */

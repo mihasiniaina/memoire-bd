@@ -17,6 +17,13 @@ export type ReadStructureName = {
   nomDirection: string | null;
 };
 
+/** Structure telle qu'elle est en base, avec sa visibilité. */
+export type EtatStructure = {
+  type: StructureOrganisationnelleType;
+  /** Faux si la structure est en demande de suppression ou supprimée. */
+  active: boolean;
+};
+
 export type CreateStructureOrganisationnelle = ReadStructureOrganisationnelle;
 
 export type UpdateStructureOrganisationnelle = Partial<
