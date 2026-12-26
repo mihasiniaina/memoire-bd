@@ -9,6 +9,8 @@ type Etape = Interactions.Step;
 type EtapeRecue = Record<string, unknown> & { type: string };
 
 const DELAI_MS = 60_000;
+/** Au-delà, le service est saturé : recommencer ferait attendre l'utilisateur deux fois. */
+const PANNE_RAPIDE_MS = 10_000;
 
 /** Codes de l'API Gemini (page « API errors ») vers notre catalogue. */
 const CODES: Record<string, CodeErreur> = {
@@ -69,6 +71,7 @@ export class GeminiAdapter extends ModeleLangage {
     signal: AbortSignal,
   ): Promise<ReponseModele> {
     let texteEnvoye = false;
+    const debut = Date.now();
     const suivre = (morceau: string) => {
       texteEnvoye = true;
       surTexte(morceau);
@@ -81,8 +84,8 @@ export class GeminiAdapter extends ModeleLangage {
         const { code, trace } = erreur instanceof ErreurAssistant ? { code: erreur.code, trace: 'flux' } : classer(erreur);
         // Ni la question ni la réponse dans les logs : elles peuvent contenir des données de santé.
         this.logger.warn(`API Gemini : ${code} (${trace})`);
-        // Une panne passagère est retentée une fois, sauf si du texte est déjà affiché.
-        if (code !== 'INDISPONIBLE' || essai > 1 || texteEnvoye) throw new ErreurAssistant(code);
+        // Une panne rapide est retentée une fois, sauf si du texte est déjà affiché.
+        if (code !== 'INDISPONIBLE' || essai > 1 || texteEnvoye || Date.now() - debut > PANNE_RAPIDE_MS) throw new ErreurAssistant(code);
         await attendre(1_000, undefined, { signal });
       }
     }

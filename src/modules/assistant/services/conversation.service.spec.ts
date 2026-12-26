@@ -439,6 +439,15 @@ describe('Élément interactif', () => {
     expect((await conversations.lire(admin, conversationId)).elements).toHaveLength(1);
   });
 
+  it('rend au modèle un élément qui ouvre une fenêtre, ou qui recopie ce qu’il vient de lire', async () => {
+    const lecture: Reponse = { ...texte(''), appels: [{ id: 'l', nom: 'resumer_journal', arguments: { du: '2026-11', au: '2026-11' } }] };
+    modele.scenario = [creer('<script>alert("x")</script>'), lecture, creer('<p>Total : 507</p>'), creer('<script type="module">const lu = await assistant.lire("resumer_journal", {}); this.confirm(1);</script>')];
+    const { evenements } = await demander(admin, 'Tableau du journal');
+    expect(evenements.filter(({ type }) => type === 'element')).toHaveLength(1);
+    const rendus = modele.demandes.at(-1)!.etapes.map(({ resultats }) => resultats[0].contenu);
+    expect([rendus[0], rendus[2]]).toEqual([expect.stringContaining('alert, confirm et prompt'), expect.stringContaining('assistant.lire')]);
+  });
+
   it('prépare une carte, ou demande ce qui manque et le garde, sans jamais exécuter', async () => {
     const { conversationId } = await ouvrir();
     const avant = executions;

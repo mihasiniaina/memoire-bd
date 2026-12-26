@@ -387,7 +387,7 @@ function choisir(options: readonly OptionChamp[], saisie: string): OptionChamp |
   const exacte = options.find(({ valeur }) => valeur === saisie);
   if (exacte) return exacte;
   const cle = cleTexte(saisie);
-  const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? ''].some((texte) => cleTexte(texte) === cle)) : [];
+  const proches = cle ? options.filter((o) => [o.valeur, o.libelle, o.nom ?? '', ...(o.synonymes ?? [])].some((texte) => cleTexte(texte) === cle)) : [];
   if (proches.length > 0 || cle.length < 3) return proches.length === 1 ? proches[0] : undefined;
   // « Toamasina » pour « Agence Toamasina » : la fin du nom, en mots entiers, si elle n'en désigne qu'un.
   const finales = options.filter(({ nom }) => nom && cleTexte(nom).endsWith(` ${cle}`));

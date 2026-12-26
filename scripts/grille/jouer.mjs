@@ -84,10 +84,11 @@ const local = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(adresse);
 if (!options['vrai-gemini'] && !local) arreter('Rien n’a été envoyé. Pour appeler Google, ajoutez --vrai-gemini ; pour un essai, donnez GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3999.');
 if (options['vrai-gemini'] && adresse) arreter('GOOGLE_GEMINI_BASE_URL est remplie : retirez-la pour appeler le vrai Gemini.');
 
-const [{ demarrerMoteur }, { essayerElement, fermerNavigateur }, { redigerConsigne }, { env }, { CODES_PERMISSIONS }, { dateAujourdhuiAntananarivo }] = await Promise.all([
+const [{ demarrerMoteur }, { essayerElement, fermerNavigateur, verifierDocument }, { redigerConsigne }, { env }, { CODES_PERMISSIONS }, { dateAujourdhuiAntananarivo }] = await Promise.all([
   import('./moteur.mjs'), import('./essayer-element.mjs'), import('../../dist/modules/assistant/domain/consigne.js'), import('../../dist/common/settings/env.validator.js'),
   import('../../dist/modules/securite/permissions/permission-codes.js'), import('../../dist/common/date.util.js'),
 ]);
+await verifierDocument();
 const { application, prisma, modele, conversations, elements, executeur, outils } = await demarrerMoteur();
 
 /** Compte SYSTEME : il ne se connecte pas, donc personne ne voit ces conversations. */

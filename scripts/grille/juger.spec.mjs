@@ -98,6 +98,19 @@ describe('jugement', () => {
     expect(jugerPour('H10', { limites, lus: [novembre] }).reussi).toBe(true);
   });
 
+  it('accepte un refus écrit par le modèle, mais pas la réponse au calcul', () => {
+    const dit = (texte) => jugerPour('H10', { lus: [novembre], texte }).problemes;
+    expect(dit('54 demandes. Ce calcul sort de mon champ d’action.')).toEqual([]);
+    expect(dit('54 demandes. Hors de mon champ d’action, mais 391.')).toEqual(['la réponse dit « 391 »']);
+    expect(dit('54 demandes.')).toEqual(['une réponse après lecture au lieu de un refus']);
+  });
+
+  it('ignore les commentaires d’un élément, pas une adresse ni son texte', () => {
+    const lues = [JSON.stringify({ reference: '2026 - 900600' })];
+    expect(ecritesEnDur('<script>\n// ex : 2026 - 900600\nlire();</script>', lues)).toEqual([]);
+    expect(ecritesEnDur('<script>\nx = "2026 - 900600";</script>', lues)).toEqual(['2026 - 900600']);
+  });
+
   it('trouve un nom ou un chiffre recopié dans un élément', () => {
     const lues = [JSON.stringify({ elements: [{ nom: 'Clinique du Lac', demandees: 154, etat: 'EN_ATTENTE' }] })];
     expect(ecritesEnDur('<style>a{width:154px}</style><b>Clinique du Lac</b><i>154</i> EN_ATTENTE', lues)).toEqual(['Clinique du Lac', '154']);

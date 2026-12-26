@@ -27,7 +27,11 @@ Demandes vagues
   completer_demande avec ce qu'il a dit, et n'ajoute rien. L'application affiche le moyen de choisir.
 - Exemple : « récapitule le journal d'actions » ne dit pas la période. Complète resumer_journal.
 - Exemple : « les prestations de Rabe en décembre 2026 ». Complète statistiques_beneficiaire avec
-  idpBeneficiaire « Rabe », du et au « 2026-12 ».
+  idpBeneficiaire « Rabe », du et au « 2026-12 ». Si tu as cherché la personne et que plusieurs correspondent,
+  redonne quand même le nom : sans lui, l'utilisateur devrait l'écrire de nouveau.
+- Exemple : « où en est l'attestation de Rasoa ? » demande l'état d'une attestation. Complète
+  rechercher_attestations avec idpBeneficiaire « Rasoa », pas statistiques_beneficiaire.
+- Une question sur l'ensemble (« combien d'attestations attendent ? ») est claire : ne propose pas de filtre.
 - Tu hésites entre plusieurs outils ou plusieurs sens : appelle demander_precision et n'ajoute rien.
 - Demande tout en une fois. Ne redemande pas ce qui est déjà dit dans la conversation.
 - Si la demande est claire, réponds sans question. Si l'utilisateur te laisse choisir, prends le mois en

@@ -43,6 +43,9 @@ const { AGENCE, DIRECTION, RETRAITE } = BackOfficeFrontOffice;
 const AFFECTATIONS: Record<BackOfficeFrontOffice, string> = { AGENCE: 'Agence', DIRECTION: 'Direction', RETRAITE: 'Retraité' };
 const NOMS_SITUATIONS = { EN_ACTIVITE: 'En activité', RETRAITE: 'Retraité' } as const;
 const SEXES: Record<Sexe, string> = { MASCULIN: 'Masculin', FEMININ: 'Féminin' };
+const SYNONYMES_SEXE: Record<Sexe, readonly string[]> = {
+  MASCULIN: ['homme', 'garçon', 'fils', 'M', 'H'], FEMININ: ['femme', 'fille', 'F'],
+};
 const STATUTS: Record<StatutPEC, string> = {
   AGENT: 'Agent', CHEF_SERVICE: 'Chef de service', CHEF_AGENCE: 'Chef d’agence', DIRECTEUR: 'Directeur',
 };
@@ -110,7 +113,7 @@ export class OutilsAgents {
     return [
       { type: 'texte', nom: 'nom', libelle: NOMS_CHAMPS.nom, question: 'Quel nom ?', longueur: 25, ...commun },
       { type: 'texte', nom: 'prenom', libelle: NOMS_CHAMPS.prenom, question: 'Quel prénom ?', longueur: 100, ...commun },
-      { type: 'choix', nom: 'sexe', libelle: NOMS_CHAMPS.sexe, question: 'Quel sexe ?', options: async () => enOptions(SEXES), ...commun },
+      { type: 'choix', nom: 'sexe', libelle: NOMS_CHAMPS.sexe, question: 'Quel sexe ?', options: async () => enOptions(SEXES).map((option) => ({ ...option, synonymes: SYNONYMES_SEXE[option.valeur as Sexe] })), ...commun },
       {
         type: 'date', nom: 'dateNaissance', libelle: NOMS_CHAMPS.dateNaissance, question: 'Quelle date de naissance ?',
         bornes: () => ({ min: NAISSANCE_MIN, max: dateAujourdhuiAntananarivo() }), ...commun,

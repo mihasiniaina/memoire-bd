@@ -77,6 +77,18 @@ describe('Adaptateur Gemini', () => {
     expect(await poser()).toMatchObject({ probleme: 'REPONSE_COUPEE', appels: [] });
   });
 
+  it('ne retente pas un service saturé, qui a déjà fait attendre', async () => {
+    repondre = erreur(503, 'service_unavailable');
+    let heure = 0;
+    const horloge = vi.spyOn(Date, 'now').mockImplementation(() => (heure += 60_000));
+    try {
+      await expect(poser()).rejects.toMatchObject({ code: 'INDISPONIBLE' });
+    } finally {
+      horloge.mockRestore();
+    }
+    expect(recues).toHaveLength(1);
+  });
+
   it('ne retente pas une panne survenue après le début du texte', async () => {
     repondre = (res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });

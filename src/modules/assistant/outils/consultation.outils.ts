@@ -163,7 +163,7 @@ export class OutilsConsultation {
       nom: 'rechercher_attestations',
       titre: 'Suivre les attestations',
       description:
-        'Liste les attestations (PEC), les plus récentes d’abord, et compte celles qui correspondent. Pour des totaux par prestataire ou par prestation, préférer statistiques_attestations.',
+        'Liste les attestations (PEC), les plus récentes d’abord, et compte celles qui correspondent. À utiliser pour savoir où en est l’attestation d’une personne, ou combien sont dans un état. Pour des totaux par prestataire ou par prestation, préférer statistiques_attestations.',
       parametres: schema({
         etat: facultatif(choix(ETATS, 'VALIDEE : validée, pas encore utilisée ni expirée.')),
         idpBeneficiaire: facultatif(texte('IDP donné par rechercher_personnes.')),
@@ -223,7 +223,7 @@ export class OutilsConsultation {
       nom: 'statistiques_beneficiaire',
       titre: 'Voir les prestations d’une personne',
       description:
-        'Prestations demandées par un bénéficiaire sur une période, et chez quels prestataires (données de santé).',
+        'Prestations demandées par un bénéficiaire sur une période, et chez quels prestataires (données de santé). Ne donne pas l’état d’une attestation.',
       parametres: schema({ idpBeneficiaire: texte('IDP donné par rechercher_personnes.'), ...PERIODE }),
       champs: [CHAMP_PERSONNE, CHAMP_PERIODE],
       dto: StatistiquesBeneficiaireArgs,

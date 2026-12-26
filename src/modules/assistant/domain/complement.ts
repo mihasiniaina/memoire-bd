@@ -12,6 +12,8 @@ export interface OptionChamp {
   libelle: string;
   /** Autre façon de nommer la même option, par exemple un nom sans son code. */
   nom?: string;
+  /** Mots de tous les jours pour la même option, comme « garçon » pour « Masculin ». */
+  synonymes?: readonly string[];
   /** Valeur du champ `depend` avec laquelle cette option est possible, comme la direction d'un service. */
   pour?: string;
 }
@@ -168,13 +170,13 @@ export function preparerAction(actions: readonly Outil[]) {
 export const COMPLETER_DEMANDE = {
   nom: 'completer_demande',
   description:
-    'À appeler quand tu sais quel outil de lecture utiliser mais qu’il manque une information pour l’appeler. L’application affiche elle-même le moyen de la donner (mois, liste, recherche d’une personne) et attend la réponse.',
+    'À appeler quand tu sais quel outil de lecture utiliser mais qu’il manque une information pour l’appeler, ou qu’un nom désigne plusieurs personnes. L’application affiche elle-même le moyen de la donner (mois, liste, recherche d’une personne) et attend la réponse.',
   parametres: schema({
     outil: texte('Nom exact de l’outil de lecture à compléter.'),
     valeurs: VALEURS,
     demander: {
       type: 'array',
-      description: 'Noms des paramètres facultatifs à demander aussi, parce qu’ils changent la réponse. Les obligatoires sont toujours demandés.',
+      description: 'Noms des paramètres facultatifs à demander aussi. Liste vide si la question est complète sans eux : « combien d’attestations en attente ? » n’a besoin ni de mois ni de personne. Les obligatoires sont toujours demandés.',
       items: { type: 'string' },
     },
   }),

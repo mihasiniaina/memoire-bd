@@ -49,7 +49,7 @@ export function reciter(dite, resultat, outils, decalee) {
   }
   if (attendu.issue === 'limite') {
     if (attendu.aussi && !resultat) return appeler(attendu.aussi.outil, attendu.aussi.valeurs);
-    return appeler('signaler_limite', { outil: attendu.outil ?? (attendu.raison === 'fonction' ? 'aucun' : attendu.raison), demande: 'cette demande' });
+    return appeler('signaler_limite', { outil: attendu.outil ?? (Array.isArray(attendu.raison) ? 'aucun' : attendu.raison), demande: 'cette demande' });
   }
   if (attendu.issue === 'texte') return { texte: `Réponse simple : ${(attendu.contient ?? []).join(', ')}.`, pause: 0 };
   return appeler(attendu.outil, valeurs);

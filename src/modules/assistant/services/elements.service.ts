@@ -15,8 +15,11 @@ export class ElementsService {
     private readonly executeur: ExecuteurOutilsService,
   ) {}
 
-  /** Enregistre l'élément tel quel : c'est l'isolement du navigateur qui protège, pas un filtre. */
-  async creer(conversationId: string, bruts: unknown): Promise<ElementResumeDto> {
+  /**
+   * Enregistre l'élément tel quel : c'est l'isolement du navigateur qui protège, pas un filtre.
+   * `aLu` : le modèle vient de lire des données, l'élément doit les relire au lieu de les recopier.
+   */
+  async creer(conversationId: string, bruts: unknown, aLu = false): Promise<ElementResumeDto> {
     const { titre, html } = (bruts ?? {}) as { titre?: unknown; html?: unknown };
     if (typeof titre !== 'string' || !titre.trim() || typeof html !== 'string' || !html.trim()) {
       throw new BadRequestException('Le titre et le HTML sont obligatoires.');
@@ -24,6 +27,12 @@ export class ElementsService {
     if (html.length > HTML_MAX) throw new BadRequestException(`HTML trop long : ${HTML_MAX} caractères au plus.`);
     // Le cadre refuse ce code : le dire au modèle tout de suite évite d'ouvrir un élément sans effet.
     if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(html)) throw new BadRequestException('Attribut onclick, oninput ou semblable interdit : utilise addEventListener.');
+    if (/(?:^|[^.\w$]|\bwindow\.)(?:alert|confirm|prompt)\s*\(/.test(html)) {
+      throw new BadRequestException('alert, confirm et prompt sont coupés : affiche le message dans l’élément, avec la classe « erreur ».');
+    }
+    if (aLu && !html.includes('assistant.lire')) {
+      throw new BadRequestException('Données recopiées : lis-les dans l’élément avec assistant.lire, sinon elles seront vite dépassées.');
+    }
     return this.prisma.elementAssistant.create({
       data: { conversationId, titre: titre.trim().slice(0, 120), html },
       select: RESUME,

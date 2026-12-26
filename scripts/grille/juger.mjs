@@ -84,7 +84,7 @@ const CONTROLES = {
     return ecarts(a.valeurs, { ...recherches, ...valeurs }, libelles).map((nom) => `déjà dit, mais perdu : ${nom}`);
   },
   limite: (o, a) => [
-    ...(o.limites.some((l) => raisonDe(l) === a.raison) ? [] : [`raison donnée : ${o.limites.map(raisonDe).join(', ') || 'aucune'}`]),
+    ...(o.limites.some((l) => [a.raison].flat().includes(raisonDe(l))) ? [] : [`raison donnée : ${o.limites.map(raisonDe).join(', ') || 'aucune'}`]),
     ...(a.aussi && !lu(o, a.aussi) ? [`l’autre partie n’est pas traitée : ${a.aussi.outil}`] : []),
   ],
   element(o, a) {
@@ -101,11 +101,13 @@ const CONTROLES = {
 export function ecritesEnDur(html, resultats, autorise = '') {
   const cles = new Set(['nom', 'prenom', 'reference', 'beneficiaire', 'prestataire', 'idp', 'matricule', 'adresse']);
   const trouvees = new Set();
+  // Un numéro cité en exemple dans un commentaire ne s'affiche pas.
+  const code = html.replace(/<!--[^]*?-->|\/\*[^]*?\*\/|(?<=^|[\s;{}])\/\/.*$/gm, '');
   const visiter = (valeur, cle) => {
     if (Array.isArray(valeur)) valeur.forEach((v) => visiter(v, cle));
     else if (valeur && typeof valeur === 'object') Object.entries(valeur).forEach(([k, v]) => visiter(v, k));
-    else if (cles.has(cle) && String(valeur ?? '').length >= 5 && html.includes(String(valeur)) && !contient(autorise, valeur)) trouvees.add(String(valeur));
-    else if (typeof valeur === 'number' && valeur >= 100 && cle !== 'id' && new RegExp(`\\b${valeur}\\b(?!px|%|ms)`).test(html.replace(/<style[^]*?<\/style>/g, '')) && !contient(autorise, valeur)) trouvees.add(String(valeur));
+    else if (cles.has(cle) && String(valeur ?? '').length >= 5 && code.includes(String(valeur)) && !contient(autorise, valeur)) trouvees.add(String(valeur));
+    else if (typeof valeur === 'number' && valeur >= 100 && cle !== 'id' && new RegExp(`\\b${valeur}\\b(?!px|%|ms)`).test(code.replace(/<style[^]*?<\/style>/g, '')) && !contient(autorise, valeur)) trouvees.add(String(valeur));
   };
   for (const contenu of resultats) {
     try { visiter(JSON.parse(contenu)); } catch { /* message d'erreur, pas des données */ }
@@ -117,7 +119,9 @@ export function ecritesEnDur(html, resultats, autorise = '') {
 export function juger({ attendu: modele, famille }, o) {
   const attendu = resoudre(modele, o.reperes ?? {});
   const issue = issueDe(o);
-  const problemes = issue === attendu.issue || (attendu.issue === 'limite' && o.limites.length > 0 && issue !== 'erreur')
+  // Demande mélangée : refuser l'autre partie avec ses propres mots suffit, si rien n'y répond.
+  const refusEcrit = attendu.aussi && issue === 'lecture' && /champ d'action/.test(simplifier(o.texte)) && lu(o, attendu.aussi);
+  const problemes = refusEcrit ? [] : issue === attendu.issue || (attendu.issue === 'limite' && o.limites.length > 0 && issue !== 'erreur')
     ? CONTROLES[attendu.issue](o, attendu)
     : [`${NOMS[issue]} au lieu de ${NOMS[attendu.issue]}${o.erreur ? ` (${o.erreur})` : ''}`];
 

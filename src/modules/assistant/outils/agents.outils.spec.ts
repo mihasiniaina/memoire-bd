@@ -326,7 +326,9 @@ describe('Famille', () => {
     expect(journal).toHaveBeenLastCalledWith('Ajout d’un conjoint (assistant)');
     const second = await faire('ajouter_conjoint', personne({ prenom: 'Anne' }), image);
     expect(lignes(second)).toEqual({ Agent: 'Rabe Jean (101)', Sexe: 'Féminin', 'Date de naissance': '10/02/1990' });
-    await faire('ajouter_enfant', personne({ nom: 'Rabe', prenom: 'Paul', sexe: 'MASCULIN', dateNaissance: '2018-08-20' }), image);
+    // « Garçon » est le mot que l'utilisateur écrit, et que le modèle répète.
+    const enfant = await faire('ajouter_enfant', personne({ nom: 'Rabe', prenom: 'Paul', sexe: 'Garçon', dateNaissance: '2018-08-20' }), image);
+    expect(lignes(enfant)).toMatchObject({ Sexe: 'Masculin' });
     expect(journal).toHaveBeenLastCalledWith('Ajout d’un enfant (assistant)');
     expect((await membres()).map(({ conjoint, enfant }) => [conjoint?.numConjoint, enfant?.numEnfant])).toEqual([[1, undefined], [2, undefined], [undefined, 1]]);
   });

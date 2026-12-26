@@ -232,6 +232,7 @@ export class ConversationService {
           return;
         }
 
+        const aLu = complete !== undefined || demande.etapes.some((e) => e.resultats.some(({ erreur }) => !erreur));
         const resultats: ResultatOutil[] = [];
         /** Appels que l'application explique elle-même : le modèle n'a plus rien à dire. */
         let expliques = 0;
@@ -241,7 +242,7 @@ export class ConversationService {
         for (const appel of reponse.appels) {
           const definitive = this.estDefinitive(appel);
           if (decision && definitive) continue;
-          const { limite, action, element, document, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur);
+          const { limite, action, element, document, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur, aLu);
           resultats.push({ appel, ...resultat });
           if (definitive && (action || complement)) {
             decision = true;
@@ -320,6 +321,7 @@ export class ConversationService {
     { nom, arguments: bruts }: AppelOutil,
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
+    aLu: boolean,
   ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement; document?: DocumentAffiche }> {
     if (nom === SIGNALER_LIMITE.nom) return this.signaler(bruts, utilisateur);
     if (nom === DEMANDER_PRECISION.nom) {
@@ -330,7 +332,7 @@ export class ConversationService {
     }
     try {
       if (nom === CREER_ELEMENT.nom) {
-        return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts) };
+        return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts, aLu) };
       }
       if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
       const outil = this.executeur.trouver(nom, utilisateur);
