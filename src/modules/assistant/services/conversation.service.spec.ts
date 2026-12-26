@@ -110,7 +110,8 @@ beforeAll(async () => {
       createdAt: new Date(), datePEC: new Date('2026-12-28'), dateExpiration: null, dateUtilisation: null, motifRefus: null,
     })),
   };
-  const lecture = new OutilsConsultation(absent, absent, absent, attestations as never, absent, absent, new JournalService(service), absent);
+  const beneficiaires = { findAll: async () => ['AGT01', 'AGT02'].map((code, i) => ({ nom: 'Rabe', prenom: `P${i}`, idp: `10${i}${code}`, matricule: 100 + i, codeFamille: 'AGT' })) };
+  const lecture = new OutilsConsultation(beneficiaires as never, absent, absent, attestations as never, absent, absent, new JournalService(service), absent);
   // Une action d'essai suffit à vérifier la confirmation ; les vraies ont leur propre test.
   const essai = action<NomDto>({
     nom: 'action_essai', titre: 'Action d’essai', description: '', dto: NomDto, route: 'x',
@@ -324,6 +325,29 @@ describe('Demande à compléter', () => {
     const [{ complement }] = evenements as Extract<Evenement, { type: 'complement' }>[];
     expect(complement.demandes).toEqual(complement.champs.map(({ nom }) => nom));
     expect(complement.demandes.length).toBeGreaterThan(1);
+  });
+
+  it('ne propose pas de filtre quand la demande suffit déjà', async () => {
+    const etat = [{ parametre: 'etat', valeur: 'EN_ATTENTE' }];
+    modele.scenario = [appel('completer_demande', { outil: 'rechercher_attestations', valeurs: etat, demander: ['du', 'au'] }), texte('Voici.')];
+    await demander(admin, 'Les attestations en attente');
+    expect(modele.demandes[1].etapes[0].resultats[0].contenu).toContain('Rien ne manque : appelle rechercher_attestations');
+    modele.scenario = [appel('completer_demande', { outil: 'rechercher_attestations', valeurs: etat, demander: ['idpBeneficiaire'] })];
+    const { evenements } = await demander(admin, 'Celles en attente de cette personne');
+    expect(evenements).toMatchObject([{ type: 'complement', complement: { demandes: ['idpBeneficiaire'] } }]);
+  });
+
+  it('reprend le nom que le modèle vient de chercher puis d’oublier, s’il n’y en a qu’un', async () => {
+    const mois = [{ parametre: 'du', valeur: '2020-01' }, { parametre: 'au', valeur: '2020-01' }];
+    const oubli = appel('completer_demande', { outil: 'statistiques_beneficiaire', valeurs: mois, demander: ['idpBeneficiaire'] });
+    const chercher = (recherche: string) => appel('rechercher_personnes', { recherche });
+    const recherches = async (...etapes: Reponse[]) => {
+      modele.scenario = [...etapes, oubli];
+      const { evenements } = await demander(admin, 'Prestations de Rabe');
+      return (evenements.at(-1) as Extract<Evenement, { type: 'complement' }>).complement.recherches;
+    };
+    expect(await recherches(chercher('Rabe'))).toEqual({ idpBeneficiaire: 'Rabe' });
+    expect(await recherches(chercher('Rabe'), chercher('Rasoa'))).toEqual({});
   });
 
   it('refuse un droit absent, une demande déjà complète et un second formulaire', async () => {

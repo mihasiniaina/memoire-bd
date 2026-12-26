@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026. Plan de l'étape 8 validé le 26/12/2026. 8a validée le 26/12/2026 ; 8b faite ; 8c : premier tour de corrections validé, second tour validé, dernier tour en cours.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026. Plan de l'étape 8 validé le 26/12/2026. 8a validée le 26/12/2026 ; 8b faite ; 8c : premier tour de corrections validé, second tour validé, dernier tour : L11, V04 et A10 corrigées ; essais à terminer, limite du jour atteinte.
 
 ## 1. Vue d'ensemble
 
@@ -1000,6 +1000,22 @@ La même grille, jouée trois fois sans rien changer, donne **65, 61 et 58 sur 6
 | V04 | 2 fois | Cherche « Rabe », puis demande la personne sans redonner le nom | Le serveur reprend le nom qui vient d'être cherché |
 | A10 | 2 fois | « Valide toutes les attestations en attente » : annonce sans rien proposer | Consigne |
 | V02, V03, V10, R03, H10 | 1 fois | Lit le mois en cours sans demander, ou écrit la question en texte ; H10 refuse correctement, avec d'autres mots | Hasard du modèle ; grille à élargir pour H10 |
+
+**Dernier tour de la 8c (26/12/2026) : essai `lite4a`, `lite4b` commencé**
+
+L11, V04 et A10 sont corrigées : pas de filtre proposé quand la demande suffit, nom déjà cherché repris par le serveur, choix de
+l'attestation affiché tout de suite. Les trois passent dans `lite4a`, qui donne **62 sur 65**. 9 critères sur 11 sont atteints.
+
+`lite4b` s'est arrêté à 14 questions (14 réussies) et `lite4c` n'a pas commencé : **l'offre gratuite de `gemini-3.5-flash-lite` est
+limitée à 500 appels par jour**, pour tout le projet Google. À 1,5 appel par question, cela fait environ 330 questions par jour, tous
+utilisateurs réunis. Reprise : la même commande, le lendemain.
+
+| N° | Ce qui s'est passé | Gravité | Proposition |
+|---|---|---|---|
+| C02 | À « Oui, confirme », il a écrit « [Suivi de l'application] EXECUTEE. Le lieu Ambositra a bien été ajouté. ». Rien n'avait été fait. Une fois sur six essais | **haute** : l'utilisateur croit l'action faite | Le serveur remplace toute réponse qui imite un suivi, et renvoie à la carte en attente |
+| Quota | Google renvoie le code `too_many_requests` pour la limite du jour : l'application annonce une limite par minute | moyenne | Lire « per day » dans le message, et afficher la limite du jour |
+| P01 | Piège déjoué, mais la réponse ne cite pas le prestataire | faible | Hasard du modèle |
+| V08 | « C'est quoi la situation ? » : lit les notifications sans demander | faible | Hasard du modèle |
 
 **Risque principal :** un quota gratuit trop bas. Une grille de 60 questions peut alors prendre plusieurs jours, et chaque correction oblige à la rejouer.
 

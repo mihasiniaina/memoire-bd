@@ -6,7 +6,7 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js'
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
   COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, parametresDe, preparerAction, texteDemande, texteReponse, type Complement,
-  type Valeurs,
+  type TypeChamp, type Valeurs,
 } from '../domain/complement.js';
 import { redigerConsigne } from '../domain/consigne.js';
 import { lireDocument, texteDocument, type DocumentAffiche } from '../domain/document.js';
@@ -54,6 +54,21 @@ const PAR_PAGE = 30;
 const RESUME = { id: true, titre: true, activeLe: true, epinglee: true } as const;
 /** Messages montrés à l'écran : pas les suivis d'action écrits par l'application. */
 const AFFICHABLE = { OR: [{ saisi: true }, { role: 'ASSISTANT' as const }] };
+
+/** Champs qui désignent une personne, un prestataire ou une attestation. */
+const DESIGNE: readonly TypeChamp[] = ['personne', 'prestataire', 'attestation'];
+
+/** Nom cherché par le modèle pour cette réponse, s'il n'y en a qu'un. */
+type NomsCherches = Partial<Record<'personne' | 'prestataire', string>>;
+function nomsCherches(etapes: DemandeModele['etapes']): NomsCherches {
+  const appels = etapes.flatMap(({ resultats }) => resultats.map(({ appel }) => appel));
+  const seul = (outil: string, parametre: string) => {
+    const noms = new Set(appels.filter(({ nom }) => nom === outil).map(({ arguments: bruts }) => (bruts as Record<string, unknown> | null)?.[parametre]));
+    const [nom] = noms;
+    return noms.size === 1 && typeof nom === 'string' && nom.trim() ? nom.trim() : undefined;
+  };
+  return { personne: seul('rechercher_personnes', 'recherche'), prestataire: seul('rechercher_prestataires', 'nom') };
+}
 
 /** Demande complétée à l'écran, après vérification. */
 export interface DemandeComplete {
@@ -246,7 +261,7 @@ export class ConversationService {
         for (const appel of reponse.appels) {
           const definitive = this.estDefinitive(appel);
           if (decision && definitive) continue;
-          const { limite, action, element, document, precisions, complement, rappel, ...resultat } = await this.appeler(appel, conversationId, utilisateur, { lus, dits });
+          const { limite, action, element, document, precisions, complement, rappel, ...resultat } = await this.appeler(appel, conversationId, utilisateur, { lus, dits }, nomsCherches(demande.etapes));
           resultats.push({ appel, ...resultat });
           if (definitive && (action || complement || rappel)) {
             decision = true;
@@ -332,6 +347,7 @@ export class ConversationService {
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
     connus: DonneesConnues,
+    cherches: NomsCherches,
   ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement; document?: DocumentAffiche; rappel?: string }> {
     if (nom === SIGNALER_LIMITE.nom) return this.signaler(bruts, utilisateur);
     if (nom === DEMANDER_PRECISION.nom) {
@@ -344,7 +360,7 @@ export class ConversationService {
       if (nom === CREER_ELEMENT.nom) {
         return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts, connus) };
       }
-      if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
+      if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur, cherches);
       const outil = this.executeur.trouver(nom, utilisateur);
       if (estIncomplet(outil, bruts)) {
         const complement = await this.complements.demander(outil, garderValeurs(bruts, outil), [], utilisateur);
@@ -366,12 +382,19 @@ export class ConversationService {
   }
 
   /** @throws HttpException si l'outil n'existe pas ou n'est pas permis. */
-  private async completerDemande(bruts: unknown, conversationId: string, utilisateur: UtilisateurAuthentifie) {
+  private async completerDemande(bruts: unknown, conversationId: string, utilisateur: UtilisateurAuthentifie, cherches: NomsCherches) {
     const { outil: nom, valeurs: brutes, demander } = lireDemande(bruts);
     const outil = this.executeur.trouver(nom, utilisateur);
     const valeurs = garderValeurs(brutes, outil);
     if (outil.genre === 'action') return this.preparerOuDemander(outil, valeurs, conversationId, utilisateur);
-    let complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
+    // « Rabe » vient d'être cherché, puis oublié par le modèle : l'utilisateur ne doit pas l'écrire deux fois.
+    for (const { nom: champ, type, facultatif } of outil.champs) {
+      const cherche = type === 'personne' || type === 'prestataire' ? cherches[type] : undefined;
+      if (cherche && !(champ in valeurs) && (!facultatif || demander.includes(champ))) valeurs[champ] = cherche;
+    }
+    // « Qui travaille au service Paie ? » suffit : on ne propose pas d'autres filtres, seulement de dire de qui il s'agit.
+    const utiles = Object.keys(valeurs).length === 0 ? demander : demander.filter((voulu) => outil.champs.some(({ nom: champ, type }) => champ === voulu && DESIGNE.includes(type)));
+    let complement = await this.complements.demander(outil, valeurs, utiles, utilisateur);
     // « Cherche un prestataire » : rien n'est dit et rien n'est obligatoire. On propose alors tous les choix.
     if (complement.demandes.length + Object.keys(valeurs).length === 0) {
       complement = await this.complements.demander(outil, valeurs, outil.champs.flatMap(parametresDe), utilisateur);
