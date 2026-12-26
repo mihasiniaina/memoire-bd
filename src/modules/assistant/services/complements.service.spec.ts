@@ -46,6 +46,14 @@ describe('Ce qui manque', () => {
     expect((await demander('rechercher_attestations', {})).demandes).toEqual([]); // tout est facultatif
   });
 
+  it('reconnaît un nom complet s’il est seul à le porter', async () => {
+    expect(await demander('statistiques_beneficiaire', { idpBeneficiaire: 'marie rabe', du: '2026-12' })).toMatchObject({
+      demandes: [], valeurs: { idpBeneficiaire: '47-A' }, libelles: { idpBeneficiaire: 'RABE Marie, matricule 47' },
+    });
+    expect((await demander('rechercher_attestations', { prestataireID: 'clinique du lac' })).valeurs).toEqual({ prestataireID: 1 });
+    expect((await demander('rechercher_attestations', { prestataireID: 'clinique' })).recherches).toEqual({ prestataireID: 'clinique' });
+  });
+
   it('redemande une valeur inventée ou fausse au lieu de l’ignorer', async () => {
     expect(await demander('resumer_journal', { du: '2026-13', au: '2026-12' })).toMatchObject({ demandes: ['periode'], valeurs: {} });
     expect(await demander('rechercher_attestations', { etat: 'PERDUE', prestataireID: '99' })).toMatchObject({
@@ -66,8 +74,8 @@ describe('Ce qui manque', () => {
   });
 
   it('lit la demande du modèle sans lui faire confiance', () => {
-    expect(lireDemande({ outil: 'x', valeurs: [{ parametre: 'du', valeur: ' ' }, { parametre: 'au', valeur: {} }, null, { parametre: 'nom', valeur: 'A' }], demander: [1, 'nom'] }))
-      .toEqual({ outil: 'x', valeurs: { nom: 'A' }, demander: ['nom'] });
+    const { outil: nom, valeurs, demander: noms } = lireDemande({ outil: 'x', valeurs: [{ parametre: 'du', valeur: ' ' }, { parametre: 'au', valeur: {} }, null, { parametre: 'nom', valeur: 'A' }], demander: [1, 'nom'] });
+    expect([nom, garderValeurs(valeurs), noms]).toEqual(['x', { nom: 'A' }, ['nom']]);
     expect(lireDemande({ action: 'creer_lieu' }).outil).toBe('creer_lieu');
     expect(preparerAction([])).toBeNull();
     expect(lireDemande(null)).toEqual({ outil: '', valeurs: {}, demander: [] });

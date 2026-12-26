@@ -4,6 +4,8 @@ import {
   IsBoolean, IsInt, IsNotEmpty, IsObject, IsString, IsUUID, IsOptional, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 import { StatutActionAssistant } from '../../../generated/prisma/enums.js';
+import { TYPES_CHAMP, type TypeChamp } from '../domain/complement.js';
+import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
 
 export class QuestionDto {
   @ApiPropertyOptional({ format: 'uuid', description: 'Absent : nouvelle conversation.' })
@@ -44,8 +46,8 @@ export class OptionChampDto {
 }
 
 export class ChampAfficheDto {
-  @ApiProperty({ enum: ['periode', 'texte', 'choix', 'personne', 'prestataire'] })
-  type!: 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
+  @ApiProperty({ enum: TYPES_CHAMP })
+  type!: TypeChamp;
 
   @ApiProperty({ description: 'Nom du paramètre ; une période remplit « du » et « au ».' })
   nom!: string;
@@ -61,6 +63,30 @@ export class ChampAfficheDto {
 
   @ApiPropertyOptional({ type: [OptionChampDto] })
   options?: OptionChampDto[];
+
+  @ApiPropertyOptional({ description: 'Champ prestataire dont dépendent les options.' })
+  depend?: string;
+
+  @ApiPropertyOptional({ description: 'Premier jour permis, AAAA-MM-JJ.' })
+  min?: string;
+
+  @ApiPropertyOptional({ description: 'Dernier jour permis, AAAA-MM-JJ.' })
+  max?: string;
+
+  @ApiPropertyOptional({ description: 'Longueur maximale d’un texte.' })
+  longueur?: number;
+
+  @ApiPropertyOptional({ description: 'Texte sur plusieurs lignes.' })
+  long?: boolean;
+
+  @ApiPropertyOptional({ description: 'Une réponse vide efface la valeur.' })
+  vidable?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: 'Réponses déjà données, à reprendre.' })
+  suggestions?: string[];
+
+  @ApiPropertyOptional({ enum: ETATS, isArray: true, description: 'États acceptés d’une attestation ; absent : tous.' })
+  etats?: readonly EtatAffiche[];
 }
 
 /** Demande à compléter, ou complétée quand `demandes` est vide. */
@@ -91,6 +117,27 @@ export class ComplementDto {
 
   @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'string' }, description: 'Raison du refus par champ.' })
   erreurs?: Record<string, string>;
+
+  @ApiPropertyOptional({
+    type: 'object', additionalProperties: { type: 'string' },
+    description: 'Valeur d’aujourd’hui des champs qu’on peut changer, vide si aucune. Un champ non choisi garde la sienne.',
+  })
+  actuels?: Record<string, string>;
+}
+
+/** Ce que l’écran affiche avec ses boutons : une attestation, ou le journal d’une période. */
+export class DocumentAfficheDto {
+  @ApiProperty({ enum: ['attestation', 'journal'] })
+  type!: 'attestation' | 'journal';
+
+  @ApiPropertyOptional()
+  attestation?: number;
+
+  @ApiPropertyOptional()
+  du?: string;
+
+  @ApiPropertyOptional()
+  au?: string;
 }
 
 export class ActionAssistantDto {
@@ -238,6 +285,9 @@ export class MessageAssistantDto {
 
   @ApiProperty({ type: ComplementDto, nullable: true })
   complement!: ComplementDto | null;
+
+  @ApiProperty({ type: DocumentAfficheDto, nullable: true })
+  document!: DocumentAfficheDto | null;
 }
 
 export class ConversationDto extends ConversationResumeDto {

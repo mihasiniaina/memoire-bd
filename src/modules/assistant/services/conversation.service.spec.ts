@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
-import { IsString } from 'class-validator';
+import { NotFoundException } from '@nestjs/common';
+import { IsOptional, IsString } from 'class-validator';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaPGlite } from 'pglite-prisma-adapter';
@@ -10,7 +11,7 @@ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import { JournalService } from '../../journal/journal.service.js';
 import { CODES_PERMISSIONS } from '../../securite/permissions/permission-codes.js';
 import { ValeurRefusee } from '../domain/complement.js';
-import { action } from '../domain/outil.js';
+import { action, consultation, type OutilAction } from '../domain/outil.js';
 import { ErreurAssistant } from '../domain/erreurs.js';
 import { ModeleLangage, type DemandeModele, type ReponseModele } from '../modele/modele.port.js';
 import { OutilsConsultation } from '../outils/consultation.outils.js';
@@ -87,6 +88,9 @@ const questionsDe = (conversationId: string) =>
 class NomDto {
   @IsString()
   nom!: string;
+
+  @IsOptional() @IsString()
+  note?: string;
 }
 
 beforeAll(async () => {
@@ -117,8 +121,24 @@ beforeAll(async () => {
     },
     executer: async () => `Fait ${++executions} fois.`,
   });
+  const fiche = consultation<NomDto>({
+    nom: 'fiche_essai', titre: 'Fiche d’essai', description: '', dto: NomDto, parametres: { type: 'object' }, permissions: ['lieux.creer'],
+    champs: [{ type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?' }],
+    executer: async ({ nom }) => {
+      if (nom === 'Absent') throw new NotFoundException('Fiche introuvable.');
+    },
+    document: ({ nom }) => ({ type: 'attestation', attestation: Number(nom) }),
+  });
+  const decision = action<NomDto>({
+    ...(essai as never as OutilAction<NomDto>), nom: 'decision_essai', titre: 'Décision d’essai', definitive: true,
+    champs: [
+      { type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?' },
+      { type: 'texte', nom: 'note', libelle: 'Note', question: 'Quelle note ?', facultatif: true, vidable: true },
+    ],
+    actuels: async () => ({ note: 'Ancienne' }),
+  });
   modele = new FauxModele();
-  const executeur = new ExecuteurOutilsService([...lecture.outils, essai]);
+  const executeur = new ExecuteurOutilsService([...lecture.outils, fiche, essai, decision]);
   actions = new ActionsService(service, executeur, { setAction: () => undefined } as never);
   conversations = new ConversationService(service, modele, executeur, actions, new ElementsService(service, executeur), new ComplementsService(executeur));
 }, 60_000);
@@ -328,6 +348,58 @@ describe('Demande à compléter', () => {
     await expect(completer(admin, conversationId, 'resumer_journal', choix)).rejects.toMatchObject({ code: 'INDISPONIBLE' });
     await completer(admin, conversationId, 'resumer_journal', choix);
     expect(await questionsDe(conversationId)).toBe(2);
+  });
+});
+
+describe('Document affiché', () => {
+  it('montre la fiche, la garde dans la conversation et n’en donne rien au modèle', async () => {
+    modele.scenario = [{ ...appel('fiche_essai', { nom: '412' }), texte: 'La voici.' }];
+    const { evenements, conversationId } = await demander(admin, 'Montre la 412');
+    const document = { type: 'attestation', attestation: 412 };
+    expect(evenements).toEqual([{ type: 'texte', texte: 'La voici.' }, { type: 'document', document }]);
+    expect(await completer(admin, conversationId, 'fiche_essai', { nom: '7' })).toEqual([{ type: 'document', document: { ...document, attestation: 7 } }]);
+    const lus = (await conversations.lire(admin, conversationId)).messages;
+    expect(lus.map(({ texte: t, complement, document: d }) => [t, complement?.outil, d?.attestation])).toEqual([
+      ['Montre la 412', undefined, undefined], ['La voici.', undefined, undefined], ['', undefined, 412],
+      ['Fiche d’essai\nNom : 7', 'fiche_essai', undefined], ['', undefined, 7],
+    ]);
+    modele.scenario = [texte('Oui.')];
+    await demander(admin, 'Merci', conversationId);
+    expect(modele.demandes.at(-1)!.messages).toContain('Fiche de l’attestation 412 affichée, avec ses boutons.');
+  });
+
+  it('laisse le modèle expliquer un document qui n’existe pas', async () => {
+    modele.scenario = [appel('fiche_essai', { nom: 'Absent' }), texte('Elle n’existe pas.')];
+    expect((await demander(admin, 'Montre')).evenements.at(-1)).toEqual({ type: 'texte', texte: 'Elle n’existe pas.' });
+    expect(modele.demandes[1].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: 'Fiche introuvable.' });
+  });
+});
+
+describe('Décision définitive', () => {
+  const deux = (...noms: string[]): Reponse => ({
+    ...texte(''),
+    appels: noms.map((nom, i) => ({
+      id: `a${i}`, nom: 'preparer_action', arguments: { action: 'decision_essai', valeurs: [{ parametre: 'nom', valeur: nom }, { parametre: 'note', valeur: 'n' }] },
+    })),
+  });
+
+  it('prépare une seule carte, en le disant avant', async () => {
+    modele.scenario = [deux('A', 'B', 'C')];
+    const { evenements, conversationId } = await demander(admin, 'Valide-les toutes');
+    expect(evenements).toEqual([
+      { type: 'texte', texte: expect.stringContaining('une par une') }, { type: 'action', action: expect.objectContaining({ lignes: [{ champ: 'Nom', apres: 'A' }] }) },
+    ]);
+    expect(await prisma.actionAssistant.count({ where: { conversationId } })).toBe(1);
+  });
+
+  it('montre la valeur actuelle avant de demander ce qui change, et accepte de l’effacer', async () => {
+    modele.scenario = [texte('Oui.')];
+    const { conversationId } = await demander(admin, 'Bonjour');
+    const [carte] = await completer(admin, conversationId, 'decision_essai', { nom: 'A' });
+    expect(carte).toMatchObject({ type: 'complement', complement: { demandes: ['note'], actuels: { note: 'Ancienne' } } });
+    expect((await conversations.lire(admin, conversationId)).messages.at(-1)).toMatchObject({ texte: '', complement: { demandes: ['note'] } });
+    await expect(conversations.preparer(admin, conversationId, 'decision_essai', { nom: 'A' })).rejects.toMatchObject({ response: { champs: { note: 'Indiquez ce qui change.' } } });
+    expect(await completer(admin, conversationId, 'decision_essai', { nom: 'A', note: '' })).toMatchObject([{ type: 'action' }]);
   });
 });
 

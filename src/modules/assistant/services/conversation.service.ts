@@ -6,9 +6,10 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js'
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
   COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse, type Complement,
-  type Valeurs,
+  ValeurRefusee, type Valeurs,
 } from '../domain/complement.js';
 import { redigerConsigne } from '../domain/consigne.js';
+import { lireDocument, texteDocument, type DocumentAffiche } from '../domain/document.js';
 import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
 import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, limiteReservee, type Limite } from '../domain/limite.js';
 import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
@@ -39,11 +40,14 @@ export type Evenement =
   | { type: 'element'; element: ElementResumeDto }
   | { type: 'precision'; questions: Precision[] }
   | { type: 'complement'; complement: Complement }
+  | { type: 'document'; document: DocumentAffiche }
   | ({ type: 'limite' } & Limite)
   | ({ type: 'erreur'; code: CodeErreur } & ErreurLisible)
   | { type: 'fin' };
 
+const UNE_PAR_UNE = 'Cette décision est définitive : je les prépare une par une.';
 const AFFICHE = 'Moyens de compléter affichés à l’utilisateur.';
+const AFFICHE_DOCUMENT = 'Affiché à l’utilisateur avec ses boutons.';
 const PAR_PAGE = 30;
 const RESUME = { id: true, titre: true, activeLe: true, epinglee: true } as const;
 /** Messages montrés à l'écran : pas les suivis d'action écrits par l'application. */
@@ -54,7 +58,7 @@ export interface DemandeComplete {
   outil: Outil;
   complement: Complement;
 }
-const enJson = (complement?: Complement) => complement as unknown as Prisma.InputJsonValue | undefined;
+const enJson = (complement?: Complement | DocumentAffiche) => complement as unknown as Prisma.InputJsonValue | undefined;
 
 /** Conversation avec le modèle : historique, boucle d'outils, limites. */
 @Injectable()
@@ -118,9 +122,9 @@ export class ConversationService {
     utilisateur: UtilisateurAuthentifie, conversationId: string, nom: string, bruts: unknown, remplace?: string,
   ): Promise<{ id: string; complete: DemandeComplete }> {
     const outil = this.executeur.trouver(nom, utilisateur);
-    const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
+    const complement = await this.complements.verifier(outil, garderValeurs(bruts, outil), utilisateur);
     if (remplace) await this.actions.remplacer(remplace, utilisateur);
-    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, complement);
+    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, { ...complement, demandes: [], actuels: undefined });
     return { id, complete: { outil, complement } };
   }
 
@@ -154,10 +158,17 @@ export class ConversationService {
     const creeLe = new Date();
     const bilan = { texte: '', jetonsEntree: 0, jetonsSortie: 0 };
     let demandee: Complement | undefined;
+    const documents: DocumentAffiche[] = [];
     try {
       if (complete?.outil.genre === 'action') {
         // Tout est choisi : la carte s'affiche sans appeler le modèle.
         const { outil, complement } = complete;
+        if (complement.demandes.length > 0) {
+          // La fiche vient d'être choisie : l'écran montre ses valeurs et demande ce qui change.
+          demandee = complement;
+          emettre({ type: 'complement', complement });
+          return;
+        }
         emettre({ type: 'action', action: await this.actions.proposer(outil, complement, conversationId, utilisateur) });
         return;
       }
@@ -180,8 +191,15 @@ export class ConversationService {
         // Lu ici, avec les valeurs choisies : le modèle n'a rien à deviner, et un appel de moins.
         const { complement } = complete;
         const outil = complete.outil as OutilConsultation<never>;
+        const valeurs = { ...outil.defauts, ...complement.valeurs };
+        if (outil.document) {
+          const document = await this.montrer(outil, valeurs, utilisateur);
+          documents.push(document);
+          emettre({ type: 'document', document });
+          return;
+        }
         emettre({ type: 'outil', nom: outil.nom });
-        const { contenu } = await this.lireDonnees(outil, { ...outil.defauts, ...complement.valeurs }, utilisateur);
+        const { contenu } = await this.lireDonnees(outil, valeurs, utilisateur);
         demande.messages.at(-1)!.texte += `\n\n[Données lues par l’application avec ${outil.nom}]\n${contenu}`;
       }
       let montre = false;
@@ -211,9 +229,20 @@ export class ConversationService {
         /** Appels que l'application explique elle-même : le modèle n'a plus rien à dire. */
         let expliques = 0;
         let attendReponse = false;
+        /** Une décision définitive attend déjà : les suivantes ne sont pas préparées. */
+        let decision = false;
         for (const appel of reponse.appels) {
-          const { limite, action, element, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur);
+          const definitive = this.estDefinitive(appel);
+          if (decision && definitive) continue;
+          const { limite, action, element, document, precisions, complement, ...resultat } = await this.appeler(appel, conversationId, utilisateur);
           resultats.push({ appel, ...resultat });
+          if (definitive && (action || complement)) {
+            decision = true;
+            if (reponse.appels.filter((autre) => this.estDefinitive(autre)).length > 1) {
+              emettre({ type: 'texte', texte: bilan.texte ? `\n\n${UNE_PAR_UNE}` : UNE_PAR_UNE });
+              bilan.texte = joindre(bilan.texte, UNE_PAR_UNE);
+            }
+          }
           if (action) {
             attendReponse = true;
             emettre({ type: 'action', action });
@@ -221,6 +250,11 @@ export class ConversationService {
           if (element) {
             expliques++;
             emettre({ type: 'element', element });
+          }
+          if (document) {
+            expliques++;
+            documents.push(document);
+            emettre({ type: 'document', document });
           }
           if (precisions) {
             attendReponse = true;
@@ -238,7 +272,7 @@ export class ConversationService {
             emettre({ type: 'limite', ...limite });
             bilan.texte = joindre(bilan.texte, `${limite.titre}. ${limite.message}`);
           }
-          if (limite || element) montre = true;
+          if (limite || element || document) montre = true;
           else if (!attendReponse) emettre({ type: 'outil', nom: appel.nom });
         }
         // La suite dépend de l'utilisateur.
@@ -258,6 +292,12 @@ export class ConversationService {
           if (demandee) bilan.texte = joindre(bilan.texte, texteDemande(demandee));
           await this.prisma.messageAssistant.create({ data: { conversationId, role: 'ASSISTANT', ...bilan, creeLe, complement: enJson(demandee) } });
         }
+        // Écrits après le texte qui les annonce : la relecture suit l'ordre des identifiants. Seule la référence est gardée.
+        if (!suppression.signal.aborted && documents.length > 0) {
+          await this.prisma.messageAssistant.createMany({
+            data: documents.map((document) => ({ conversationId, role: 'ASSISTANT', texte: texteDocument(document), complement: enJson(document) })),
+          });
+        }
       } finally {
         this.enCours.delete(conversationId);
       }
@@ -269,7 +309,7 @@ export class ConversationService {
     { nom, arguments: bruts }: AppelOutil,
     conversationId: string,
     utilisateur: UtilisateurAuthentifie,
-  ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement }> {
+  ): Promise<{ contenu: string; erreur: boolean; limite?: Limite; action?: ActionAssistantDto; element?: ElementResumeDto; precisions?: Precision[]; complement?: Complement; document?: DocumentAffiche }> {
     if (nom === SIGNALER_LIMITE.nom) return this.signaler(bruts, utilisateur);
     if (nom === DEMANDER_PRECISION.nom) {
       const precisions = lirePrecisions(bruts);
@@ -281,10 +321,13 @@ export class ConversationService {
       if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
       const outil = this.executeur.trouver(nom, utilisateur);
       if (estIncomplet(outil, bruts)) {
-        const complement = await this.complements.demander(outil, garderValeurs(bruts), [], utilisateur);
+        const complement = await this.complements.demander(outil, garderValeurs(bruts, outil), [], utilisateur);
         if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
       }
-      if (outil.genre === 'action') return await this.preparerOuDemander(outil, garderValeurs(bruts), conversationId, utilisateur);
+      if (outil.genre === 'action') return await this.preparerOuDemander(outil, garderValeurs(bruts, outil), conversationId, utilisateur);
+      if (outil.document) {
+        return { contenu: AFFICHE_DOCUMENT, erreur: false, document: await this.montrer(outil, bruts, utilisateur) };
+      }
       return await this.lireDonnees(outil, bruts, utilisateur);
     } catch (erreur) {
       const message = messageClient(erreur);
@@ -298,8 +341,9 @@ export class ConversationService {
 
   /** @throws HttpException si l'outil n'existe pas ou n'est pas permis. */
   private async completerDemande(bruts: unknown, conversationId: string, utilisateur: UtilisateurAuthentifie) {
-    const { outil: nom, valeurs, demander } = lireDemande(bruts);
+    const { outil: nom, valeurs: brutes, demander } = lireDemande(bruts);
     const outil = this.executeur.trouver(nom, utilisateur);
+    const valeurs = garderValeurs(brutes, outil);
     if (outil.genre === 'action') return this.preparerOuDemander(outil, valeurs, conversationId, utilisateur);
     const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
     return complement.demandes.length > 0
@@ -315,6 +359,18 @@ export class ConversationService {
     if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
     const action = await this.actions.proposer(outil, complement, conversationId, utilisateur);
     return { contenu: 'Proposition affichée à l’utilisateur.', erreur: false, action };
+  }
+
+  /** Le modèle peut demander dix décisions d'un coup ; chacune doit être lue. Un outil inconnu ou interdit est refusé plus loin. */
+  private estDefinitive({ nom, arguments: bruts }: AppelOutil): boolean {
+    return this.executeur.estDefinitive(nom === PREPARER_ACTION ? lireDemande(bruts).outil : nom);
+  }
+
+  /** @throws HttpException si le document n'existe pas. La page le lit ensuite elle-même. */
+  private async montrer(outil: OutilConsultation<never>, bruts: unknown, utilisateur: UtilisateurAuthentifie): Promise<DocumentAffiche> {
+    const arguments_ = await this.executeur.valider(outil, bruts, utilisateur);
+    await outil.executer(arguments_, { utilisateur });
+    return outil.document!(arguments_);
   }
 
   /** Un échec est rendu au modèle, qui l'explique. Un droit manquant remonte à l'appelant. */
@@ -428,7 +484,10 @@ export class ConversationService {
     await this.trouver(utilisateur, id);
     const outil = this.executeur.trouver(nom, utilisateur);
     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
-    const complement = await this.complements.verifier(outil, garderValeurs(bruts), utilisateur);
+    const complement = await this.complements.verifier(outil, garderValeurs(bruts, outil), utilisateur);
+    if (complement.demandes.length > 0) {
+      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, 'Indiquez ce qui change.'])));
+    }
     return this.actions.proposer(outil, complement, id, utilisateur);
   }
 
@@ -450,9 +509,11 @@ export class ConversationService {
 
 const joindre = (debut: string, suite: string) => (debut ? `${debut}\n\n${suite}` : suite);
 
-/** La trace écrite pour le modèle est retirée : l'écran affiche les moyens de compléter à la place. */
+/** La trace écrite pour le modèle est retirée : l'écran affiche à la place les moyens de compléter, ou le document. */
 function versMessage({ role, texte, creeLe, complement: brut }: MessageAssistant): MessageAssistantDto {
+  const document = lireDocument(brut);
+  if (document) return { role, texte: '', creeLe, complement: null, document };
   const complement = brut as unknown as Complement | null;
   const trace = complement && role === 'ASSISTANT' ? texteDemande(complement) : '';
-  return { role, texte: texte.slice(0, texte.length - (texte.endsWith(trace) ? trace.length : 0)).trimEnd(), creeLe, complement };
+  return { role, texte: texte.slice(0, texte.length - (texte.endsWith(trace) ? trace.length : 0)).trimEnd(), creeLe, complement, document };
 }

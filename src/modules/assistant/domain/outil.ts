@@ -1,6 +1,7 @@
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
-import type { Champ } from './complement.js';
+import type { Champ, Valeurs } from './complement.js';
+import type { DocumentAffiche } from './document.js';
 
 /** Paramètres d'un outil au format JSON Schema, sous-ensemble accepté en mode strict. */
 export interface SchemaOutil {
@@ -53,6 +54,8 @@ export interface OutilConsultation<T extends object = object> extends OutilBase<
   parametres: SchemaOutil;
   /** Paramètres jamais demandés, avec leur valeur quand l'écran lance la lecture. */
   defauts?: Record<string, unknown>;
+  /** Pour une lecture montrée à l'écran avec ses boutons : le modèle n'en reçoit pas le contenu. */
+  document?(arguments_: T): DocumentAffiche;
   executer(arguments_: T, contexte: ContexteOutil): Promise<unknown>;
 }
 
@@ -65,6 +68,13 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
   route: string;
   /** Libellé écrit dans le journal des actions, suivi de « (assistant) ». */
   libelleJournal: string;
+  /** Décision sur laquelle on ne revient pas : une seule carte par réponse. */
+  definitive?: boolean;
+  /**
+   * Pour une modification à plusieurs champs : valeurs d'aujourd'hui, `''` si aucune. Lu quand les champs
+   * obligatoires sont connus. Si aucun de ces champs n'est donné, l'écran demande ce qui change.
+   */
+  actuels?(connues: Valeurs): Promise<Record<string, string>>;
   /** @throws ValeurRefusee si une valeur ne convient pas : l'écran la redemande. */
   preparer(arguments_: T, contexte: ContexteOutil): Promise<Proposition>;
   /** Renvoie la phrase affichée à l'utilisateur. */

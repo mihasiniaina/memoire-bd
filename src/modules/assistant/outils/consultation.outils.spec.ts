@@ -3,7 +3,8 @@ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { ReadAttestation } from '../../attestation/types/attestation.types.js';
 import { ExecuteurOutilsService } from '../services/executeur-outils.service.js';
 import { parametresDe } from '../domain/complement.js';
-import { etatAffiche, OutilsConsultation } from './consultation.outils.js';
+import { etatAffiche } from '../domain/etat-affiche.js';
+import { OutilsConsultation } from './consultation.outils.js';
 
 const avec = (...permissions: string[]): UtilisateurAuthentifie => ({
   id: 7, keycloakId: null, email: null, nom: 'U', actif: true, roles: [], groupes: [], permissions,
@@ -150,7 +151,7 @@ describe('Suivi des attestations', () => {
     attestations = [attestation(1, { createdAt: new Date('2026-11-30T22:30:00Z') }), attestation(2, { createdAt: new Date('2026-11-30T20:59:59Z') })];
     const decembre = await appeler('rechercher_attestations', { du: '2026-12', au: '2026-12' });
     expect(decembre.elements).toEqual([{
-      id: 1, etat: 'EN_ATTENTE', beneficiaire: 'RAKOTO Lala', prestataire: 'Clinique du Lac', prestation: 'Radiologie',
+      id: 1, reference: '2026 - 001', etat: 'EN_ATTENTE', beneficiaire: 'RAKOTO Lala', prestataire: 'Clinique du Lac', prestation: 'Radiologie',
       demandeeLe: '2026-12-01', datePEC: '2026-12-28', expireLe: null, motifRefus: null,
     }]);
     // Un seul mois donné vaut pour les deux.

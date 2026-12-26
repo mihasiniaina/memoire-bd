@@ -41,6 +41,13 @@ import { DownloadAttestationUseCase } from './use-cases/attestation.download.js'
     PreviewAttestation,
     DownloadAttestationUseCase,
   ],
-  exports: [AttestationRepository],
+  exports: [
+    AttestationRepository,
+    SaveAttestationUseCase,
+    ReadAttestationUseCase,
+    ReviewAttestationUseCase,
+    UseAttestationUseCase,
+    UpdateAttestationUseCase,
+  ],
 })
 export class AttestationModule {}

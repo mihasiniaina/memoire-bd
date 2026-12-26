@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, plan de la 6b à valider.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026.
 
 ## 1. Vue d'ensemble
 
@@ -488,7 +488,7 @@ Les PDF s'ouvrent par un bouton, avec les routes existantes. Leur contenu n'est 
 
 #### Points propres à une livraison
 
-- **6b.** Le doublon d'attestation et l'agent actif sans fonction sont signalés avant la carte, pas après « Confirmer ».
+- **6b.** Le doublon d'attestation est signalé avant la carte, pas après « Confirmer ».
 - **6c.** Quatorze champs pour un prestataire, donc par petits groupes ; plusieurs prestations à la fois.
 - **6d.** Créer un agent : quatre groupes, esquisses 23 à 27. Une photo reste dans le navigateur et part avec « Confirmer », jamais vers Gemini. Après un rechargement, elle est redemandée. Si l'opération échoue, le fichier est supprimé.
 
@@ -539,6 +539,80 @@ Joué à l'écran avec la vraie API et le faux Gemini : les 15 actions, l'annula
 **Données d'essai laissées dans la base de développement :** lieu « ESSAI Lieu B » ; prestations « ESSAI Soin 2 » et « ESSAI Cure » ; catégorie d'agent « ESSAI-C2 » ; catégorie de prestataire « ESSAI Type 2 » ; agence « ESSAI Agence 2 » (ESSAI-A1) ; directions « ESSAI Direction 1 bis » (ESSAI-D1) et « ESSAI Direction 2 » (ESSAI-D2) ; service « ESSAI Service 2 » (ESSAI-S1).
 
 **Terminé quand** chaque action a sa preuve : faite, tracée, annulée, et refusée sans le droit.
+
+#### Plan d'attaque de la 6b : attestations (plan et esquisses validés le 25/12/2026)
+
+**But.** Faire depuis l'assistant ce que font les pages Prises en charge, Simulation et Bénéficiaires, avec la carte de confirmation de la 6a.
+
+| Action | Ce que l'assistant demande | Ce que la carte signale avant « Confirmer » |
+|---|---|---|
+| Demander | Personne, prestataire, prestation, date ; service facultatif | Doublon ; date hors de la période permise (365 jours avant, 30 après) |
+| Modifier | Attestation, puis ce qui change | Seulement une attestation en attente ; mêmes contrôles que la demande |
+| Valider | Attestation | Dernier jour de validité ; décision définitive |
+| Refuser | Attestation, motif, explication facultative | PDF supprimé ; décision définitive ; observations connues de la personne, comme dans la page |
+| Simuler l'utilisation | Attestation, date | Seulement une attestation validée, une seule fois, pas avant la validation |
+| Modifier l'observation | Personne, texte ; vide pour l'effacer | Ancien et nouveau texte |
+
+**Consultations ajoutées :** la fiche d'une attestation, les motifs de refus déjà utilisés, l'export PDF du journal.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 0 | Esquisses d'abord | Images 30 à 34 dans `memoire-fd/docs/chatbot/esquisses` : demander une attestation, refuser (saisie, puis carte), choisir une attestation, boutons PDF | Votre accord avant de coder |
+| 1 | Choisir une attestation | Par numéro (« 412 » ou « 2026 - 412 ») ou par le nom de la personne. La liste ne montre que celles que l'action accepte : en attente, ou validées et non utilisées | Un test par action |
+| 2 | Date | Calendrier du navigateur, avec les limites de la page. « demain » est compris par le modèle et la carte écrit la date en clair | Dates limites, date inexistante |
+| 3 | Prestation selon le prestataire | La page connaît déjà les prestations du prestataire trouvé : la liste suit le choix, et changer de prestataire vide la prestation. Le serveur revérifie | Prestation non couverte refusée des deux côtés |
+| 4 | Motif de refus | Saisie libre avec les motifs déjà utilisés en suggestion, 100 caractères. Explication en texte long, 500 caractères | Un motif existant est repris, pas recréé |
+| 5 | Contrôles avant la carte | Réutiliser les fonctions de l'API (doublon, prestation, état) en lecture, sans copier leurs règles | Même refus qu'avec la page, pour chaque cas |
+| 6 | Une décision à la fois | « Valide toutes les attestations en attente » : l'assistant donne la liste et demande laquelle. Pas de validation en lot, car elle est définitive et chaque dossier doit être lu | Phrase jouée à l'écran |
+| 7 | Voir avant de décider | Bouton « Voir l'attestation » sur les cartes Valider et Refuser : l'aperçu habituel | Aperçu ouvert, carte toujours utilisable |
+| 8 | PDF | Boutons « Télécharger » et « Imprimer » pour une attestation validée, « Télécharger » pour le journal. Le fichier va au navigateur, jamais à Gemini | Fichier ouvert ; rien dans la demande au modèle |
+| 9 | Concurrence | Attestation décidée ou modifiée par quelqu'un d'autre avant le clic : rien n'est fait, et la carte dit pourquoi | Deux sessions |
+| 10 | Pages et notifications | Le demandeur est prévenu comme d'habitude ; les listes ouvertes sont relues | Notification reçue sur l'autre compte |
+
+**Droits.** Ceux des pages, plus ceux de consulter ce que la carte affiche (D8). Demander exige par exemple `attestations.creer`, et de pouvoir consulter les attestations, les bénéficiaires, les prestataires et les lieux.
+
+**Reporté :** plusieurs choix à la fois (6c), agent et image (6d).
+
+**Dans l'existant.** Trois modules exportent leurs opérations sans changement. Ni paquet ni migration prévus.
+
+**Prérequis pour la démonstration.** Deux comptes : l'un demande, l'autre valide et voit sa notification. Vous jouez le second. Pour la 6d, une photo d'essai sans vraie personne suffira ; je peux la fabriquer.
+
+**Données d'essai.** Une attestation n'a pas de nom à elle : je mettrai « ESSAI » dans le service du prestataire et je vous donnerai les numéros. Une décision ne s'annule pas : ces attestations gardent leur état, et comptent dans les statistiques de la base de développement.
+
+**Risques**
+
+- Le PDF est créé pendant la confirmation. Ses modèles disparaissent parfois du dossier compilé (E19) : je le vérifie avant l'essai.
+- Une fiche modifiée dans l'instant qui sépare la dernière vérification de l'écriture n'est pas vue pour « Valider » et « Refuser ». La page a la même limite. Deux décisions en même temps restent impossibles.
+- Motifs, explications et observations peuvent contenir des données de santé, et partent vers Gemini avec la conversation (D9) : données factices seulement.
+
+**Défauts de l'application trouvés en lisant :** E36 et E37 dans `erreurs-decouvertes.md`. E37 est sans effet, car la base interdit ce cas : le contrôle prévu dans la 6b a donc été retiré. E36 reste à corriger.
+
+**Terminé quand** les six actions sont faites à l'écran, tracées, annulées, et refusées sans le droit.
+
+#### Résultat de la 6b, le 25/12/2026 (validée le 26/12/2026)
+
+Les six actions, la fiche d'une attestation, les motifs de refus et l'export PDF du journal. Backend : 410 tests réussis sur 410. Frontend : 124 sur 124. Types, lint et compilation sans erreur. Ni paquet ni migration.
+
+| Point | Résultat |
+|---|---|
+| 1. Choisir une attestation | Par numéro ou par nom ; la liste ne montre que celles que l'action accepte, la dernière demande en premier |
+| 2. Date | Calendrier avec limites ; hors limites, le message et les deux dates sont sous le champ |
+| 3. Prestation selon le prestataire | Vidée si on change de prestataire dans une demande. Dans une modification, la prestation actuelle reste jusqu'à « Continuer » ; si elle n'est pas couverte, elle est redemandée avec la raison |
+| 4. Motif de refus | Motifs déjà utilisés proposés, explication avec compteur ; un motif existant est repris (test) |
+| 5. Contrôles avant la carte | Doublon, prestation, état, dates : les fonctions de l'API |
+| 6. Une décision à la fois | « Valide toutes les attestations en attente » : une phrase l'explique, puis l'assistant demande laquelle |
+| 7. Voir avant de décider | L'aperçu s'ouvre depuis la carte, qui reste utilisable |
+| 8. PDF | Attestation et journal remis au navigateur. L'envoi à l'imprimante n'a pas été lancé |
+| 9. Concurrence | Attestation modifiée dans un autre onglet avant le clic : rien n'est validé, la carte dit pourquoi et propose « Refaire la demande » |
+| 10. Notifications | Comme la page (test) ; la réception sur un autre compte reste à voir |
+
+Joué à l'écran avec la vraie API et le faux Gemini : les six actions, l'annulation, le rechargement et 375 pixels de large. Les six sont dans le journal, avec « (assistant) ».
+
+**Corrigé pendant l'essai :** le choix en cours est affiché au-dessus de la recherche ; une fiche qui se charge ne cache plus ses boutons sous le bord ; message de date plus court.
+
+**Reste non vérifié :** un compte qui n'a pas certains droits et la notification reçue sur un autre compte, à l'écran (à jouer par vous) ; l'impression ; le vrai Gemini (étape 8) ; un vrai lecteur d'écran, Firefox et Safari.
+
+**Données d'essai laissées dans la base de développement :** attestations 2026 - 190 (refusée, service « ESSAI 6b ») et 2026 - 191 (validée et utilisée, service « ESSAI 6b bis »), au nom de RASOA Hanta. L'observation d'essai de RASOA Tiana a été effacée.
 
 ### Étape 7 : éléments interactifs
 

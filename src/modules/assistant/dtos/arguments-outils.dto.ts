@@ -2,12 +2,18 @@ import { PartialType } from '@nestjs/mapped-types';
 import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
 import { CreateAgentCategoryDto } from '../../agent-category/dtos/agent-category.dto.js';
+import { CreateAttestationDto } from '../../attestation/dtos/create-attestation.dto.js';
+import { RejectAttestationDto } from '../../attestation/dtos/reject-attestation.dto.js';
+import { UpdatePartialAttestationDto } from '../../attestation/dtos/update-attestation.dto.js';
+import { UseAttestationDto } from '../../attestation/dtos/use-attestation.dto.js';
+import { UpdateObservationBeneficiaryDto } from '../../beneficiary/dtos/update-observation-beneficiary.dto.js';
 import { CreateLieuDto } from '../../location/dtos/location.dto.js';
 import { UpdateAgenceDto } from '../../organizational-structure/dtos/agence.dto.js';
 import { UpdateDirectionDto } from '../../organizational-structure/dtos/direction.dto.js';
 import { UpdateServiceCodeDirectionDto, UpdateServiceNomDto } from '../../organizational-structure/dtos/service.dto.js';
 import { CreatePrestationDto } from '../../prestation/dtos/prestation.dto.js';
 import { CreateProviderCategoryDto } from '../../provider-category/dtos/provider-category.dto.js';
+import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
 
 /** Arguments des outils. Les DTO de l'API sont repris dès qu'ils existent. */
 
@@ -24,10 +30,8 @@ export class RecherchePrestatairesArgs {
   @IsOptional() @IsString() @MaxLength(100) prestation?: string;
 }
 
-export const ETATS = ['EN_ATTENTE', 'VALIDEE', 'REFUSEE', 'UTILISEE', 'EXPIREE'] as const;
-
 export class RechercheAttestationsArgs extends PartialType(PeriodeMoisQueryDto) {
-  @IsOptional() @IsIn(ETATS) etat?: (typeof ETATS)[number];
+  @IsOptional() @IsIn(ETATS) etat?: EtatAffiche;
   @IsOptional() @IsString() idpBeneficiaire?: string;
   @IsOptional() @IsInt() @Min(1) prestataireID?: number;
 }
@@ -78,4 +82,25 @@ export class RenommerServiceArgs extends UpdateServiceNomDto {
 }
 export class RattacherServiceArgs extends UpdateServiceCodeDirectionDto {
   @IsString() @IsNotEmpty() service!: string;
+}
+
+/** Longueurs vérifiées par le champ. La colonne du service ne prend que 50 caractères, alors que la route en accepte 255 (E21). */
+export const SERVICE_MAX = 50;
+export const OBSERVATION_MAX = 1000;
+
+export class AttestationArgs {
+  @IsInt() @Min(1) attestation!: number;
+}
+export class DemanderAttestationArgs extends CreateAttestationDto {}
+export class ModifierAttestationArgs extends UpdatePartialAttestationDto {
+  @IsInt() @Min(1) attestation!: number;
+}
+export class RefuserAttestationArgs extends RejectAttestationDto {
+  @IsInt() @Min(1) attestation!: number;
+}
+export class UtiliserAttestationArgs extends UseAttestationDto {
+  @IsInt() @Min(1) attestation!: number;
+}
+export class ObservationArgs extends UpdateObservationBeneficiaryDto {
+  @IsString() @IsNotEmpty() idpBeneficiaire!: string;
 }

@@ -16,6 +16,7 @@ import { AssistantController } from './assistant.controller.js';
 import type { Outil } from './domain/outil.js';
 import { GeminiAdapter } from './modele/gemini.adapter.js';
 import { ModeleLangage } from './modele/modele.port.js';
+import { OutilsAttestations } from './outils/attestations.outils.js';
 import { OutilsConsultation } from './outils/consultation.outils.js';
 import { OutilsReferentiels } from './outils/referentiels.outils.js';
 import { ActionsService } from './services/actions.service.js';
@@ -35,9 +36,10 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
     { provide: ModeleLangage, useClass: GeminiAdapter },
     OutilsConsultation,
     OutilsReferentiels,
+    OutilsAttestations,
     {
       provide: OUTILS,
-      inject: [OutilsConsultation, OutilsReferentiels],
+      inject: [OutilsConsultation, OutilsAttestations, OutilsReferentiels],
       useFactory: (...sources: { outils: readonly Outil[] }[]) => sources.flatMap(({ outils }) => outils),
     },
     ExecuteurOutilsService,

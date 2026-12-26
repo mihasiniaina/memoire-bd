@@ -42,6 +42,11 @@ export class ExecuteurOutilsService {
     return this.outils.map((outil) => ({ outil, manquants: droitsManquants(outil, utilisateur.permissions) }));
   }
 
+  /** Vrai pour une décision sur laquelle on ne revient pas. */
+  estDefinitive(nom: string): boolean {
+    return this.outils.some((outil) => outil.nom === nom && outil.genre === 'action' && outil.definitive);
+  }
+
   /**
    * Retrouve un outil en revérifiant les droits : le nom vient du modèle ou de la base.
    *

@@ -65,6 +65,10 @@ function conclure({ name, result, is_error: erreur }) {
   if (name === 'lire_notifications') {
     return dire(`${lu.nonLues} non lue(s). Les dernières :\n${lu.notifications.slice(0, 5).map(({ date, message }) => `- ${date} : ${message}`).join('\n')}`);
   }
+  if (name === 'lire_attestation') {
+    return dire(`Attestation ${lu.reference}, ${lu.beneficiaire} : ${lu.etat}.${lu.motifRefus ? ` Motif : ${lu.motifRefus}.` : ''}`);
+  }
+  if (name === 'lister_motifs_refus') return dire(`Motifs utilisés :\n${lu.motifs.map(({ libelle, utilisations }) => `- ${libelle} : ${utilisations}`).join('\n')}`);
   if (Array.isArray(lu.elements)) return dire(`${lu.total} résultat(s) trouvé(s), ${lu.elements.length} lu(s).`);
   return dire('Voici ce que j’ai trouvé.');
 }
@@ -105,6 +109,43 @@ function modifier(question, outils) {
   return appeler('preparer_action', { action, valeurs: connues });
 }
 
+/** Décisions : [verbe, action, autres valeurs dites]. */
+const DECISIONS = [
+  [/^(valide|approuve)/, 'valider_attestation'],
+  [/^(refuse|rejette)/, 'refuser_attestation', (dit) => ({ motif: dit(/motif\s*:?\s+(.+)$/i) })],
+  [/^(utilise|simule)/, 'simuler_utilisation', (dit) => ({ dateUtilisation: dit(/(\d\d\/\d\d\/\d{4})/) })],
+  [/^(modifie|corrige|change)/, 'modifier_attestation', (dit) => ({ servicePrestataire: dit(/service\s+(.+)$/i), datePEC: dit(/(\d\d\/\d\d\/\d{4})/) })],
+];
+
+/** « valide l'attestation 412 », « demande une attestation pour X chez Y, prestation Z », « modifie l'observation de X ». */
+function agirSurAttestation(question, outils) {
+  const phrase = question.trim().replace(/[.?!]+$/, '');
+  const dit = (motif) => phrase.match(motif)?.[1]?.trim();
+  let action;
+  let valeurs = {};
+  if (/observation/i.test(phrase)) {
+    action = 'modifier_observation';
+    valeurs = { idpBeneficiaire: dit(/observation\s+(?:de |d.)(.+?)(?:\s+en\s|$)/i), observationIDP: dit(/\sen\s+(.+)$/i) };
+    if (/^efface/i.test(phrase)) valeurs.observationIDP = '';
+  } else if (/attestation/i.test(phrase) && /^(demande|cr[ée]e)/i.test(phrase)) {
+    action = 'demander_attestation';
+    valeurs = {
+      idpBeneficiaire: dit(/pour\s+(.+?)(?:\s+chez\s|,|$)/i), prestataireID: dit(/chez\s+(.+?)(?:,|\s+le\s|$)/i),
+      prestationID: dit(/prestation\s+(.+?)(?:,|\s+le\s|$)/i), datePEC: dit(/(\d\d\/\d\d\/\d{4})/),
+    };
+  } else if (/attestation/i.test(phrase)) {
+    const [, nom, autres] = DECISIONS.find(([verbe]) => verbe.test(sansAccent(phrase))) ?? [];
+    if (!nom) return null;
+    action = nom;
+    valeurs = { attestation: dit(/attestation\s+(?:n°\s*)?((?:\d{4}\s*-\s*)?\d+)/i) ?? dit(/attestation\s+de\s+(.+?)(?:,|$)/i), ...autres?.(dit) };
+  }
+  if (!action) return null;
+  if (!outils.has('preparer_action')) return appeler('signaler_limite', { outil: action, demande: 'agir sur une attestation' });
+  const connues = Object.entries(valeurs).filter(([, valeur]) => valeur !== undefined).map(([parametre, valeur]) => ({ parametre, valeur }));
+  // Un vrai modèle peut demander plusieurs décisions d'un coup : l'application n'en prépare qu'une.
+  return { ...appeler('preparer_action', { action, valeurs: connues }), fois: /toutes/i.test(phrase) ? 2 : 1 };
+}
+
 /** Données jointes par l'application après un choix fait à l'écran. */
 const JOINTES = /\n\n\[Données lues par l’application avec (\w+)\]\n([^]*)$/;
 
@@ -115,6 +156,8 @@ function choisir({ input, tools = [] }) {
   const derniere = sansAccent((questions.at(-1) ?? '').replace(JOINTES, ''));
   const resultat = input.at(-1)?.type === 'function_result' ? input.at(-1) : null;
 
+  const demandee = resultat || jointes ? null : agirSurAttestation(questions.at(-1) ?? '', outils);
+  if (demandee) return demandee;
   const panne = derniere.match(/simule\w*\s+.*?\b(minute|jour|service|cle|coupee|illisible|boucle|lent)/)?.[1];
   if (panne === 'boucle') return appeler('resumer_journal', { du: '2026-12', au: '2026-12' });
   if (panne === 'lent') return { ...dire('Je réponds lentement, mot après mot. '.repeat(40)), pause: 250 };
@@ -132,6 +175,15 @@ function choisir({ input, tools = [] }) {
   const modification = modifier(questions.at(-1) ?? '', outils);
   if (modification) return modification;
   if (/valide[rz]?\b|refuse[rz]?\b/.test(derniere)) return appeler('signaler_limite', { outil: 'aucun', demande: 'modifier des données' });
+  if (/motifs? de refus/.test(derniere)) return siPermis(outils, 'lister_motifs_refus', {}, 'voir les motifs de refus');
+  if (/(montre|affiche|ouvre|imprime|telecharge|pdf).*(journal|attestation \d|attestation$|une attestation)/.test(derniere)) {
+    const [nom, valeurs] = /journal/.test(derniere) ? ['afficher_journal', mois] : ['afficher_attestation', null];
+    const numero = derniere.match(/attestation\s+(?:20\d\d\s*-\s*)?0*(\d+)/)?.[1];
+    const connu = valeurs ?? (numero && { attestation: Number(numero) });
+    return connu ? siPermis(outils, nom, connu, 'afficher un document') : completer(outils, nom, {}, 'afficher un document');
+  }
+  const dossier = derniere.match(/(?:pourquoi|detail|dossier).*attestation\s+(?:20\d\d\s*-\s*)?0*(\d+)/)?.[1];
+  if (dossier) return siPermis(outils, 'lire_attestation', { attestation: Number(dossier) }, 'lire une attestation');
   if (/notification/.test(derniere)) return appeler('lire_notifications', { statut: null });
   const liste = derniere.match(/(?:liste|quels|quelles).*?(lieux|prestations|categories d.agents|categories de prestataires|agences|directions|services)/)?.[1];
   if (liste) return appeler('lister_referentiel', { liste: liste.replace(/ d. ?| de /, '_') });
@@ -160,7 +212,7 @@ function choisir({ input, tools = [] }) {
 }
 
 async function repondre(reponse, demande) {
-  const { texte, nom, args, panne, pause = 25 } = choisir(demande);
+  const { texte, nom, args, panne, pause = 25, fois = 1 } = choisir(demande);
   if (PANNES[panne]) {
     const [statut, code] = PANNES[panne];
     reponse.writeHead(statut, { 'Content-Type': 'application/json' });
@@ -177,12 +229,14 @@ async function repondre(reponse, demande) {
   envoyer({ event_type: 'step.delta', index: 0, delta: { type: 'thought_signature', signature: 'factice' } });
   envoyer({ event_type: 'step.stop', index: 0 });
   if (nom) {
-    envoyer({ event_type: 'step.start', index: 1, step: { type: 'function_call', id: `appel-${Date.now()}`, name: nom, arguments: {} } });
-    // Les arguments arrivent en morceaux, comme avec le vrai service.
-    for (const morceau of JSON.stringify(args).match(/.{1,12}/gsu)) {
-      envoyer({ event_type: 'step.delta', index: 1, delta: { type: 'arguments_delta', arguments: morceau } });
+    for (let index = 1; index <= fois; index++) {
+      envoyer({ event_type: 'step.start', index, step: { type: 'function_call', id: `appel-${Date.now()}-${index}`, name: nom, arguments: {} } });
+      // Les arguments arrivent en morceaux, comme avec le vrai service.
+      for (const morceau of JSON.stringify(args).match(/.{1,12}/gsu)) {
+        envoyer({ event_type: 'step.delta', index, delta: { type: 'arguments_delta', arguments: morceau } });
+      }
+      envoyer({ event_type: 'step.stop', index });
     }
-    envoyer({ event_type: 'step.stop', index: 1 });
     return finir('requires_action');
   }
   if (panne === 'illisible') return reponse.end('data: {"event_type":"step.delta","index":9,"delta":{"type":"text","text":"?"}}\n\n');

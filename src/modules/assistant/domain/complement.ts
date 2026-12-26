@@ -1,7 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import type { EtatAffiche } from './etat-affiche.js';
 import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
 
-export type TypeChamp = 'periode' | 'texte' | 'choix' | 'personne' | 'prestataire';
+export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'personne', 'prestataire', 'attestation'] as const;
+export type TypeChamp = (typeof TYPES_CHAMP)[number];
 
 export interface OptionChamp {
   valeur: string;
@@ -18,8 +20,27 @@ export interface Champ {
   libelle: string;
   question: string;
   facultatif?: boolean;
-  /** Valeurs possibles d'un `choix`, lues au moment de l'affichage. */
-  options?: () => Promise<OptionChamp[]>;
+  /** Valeurs possibles d'un `choix`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
+  options?: (connues: Valeurs) => Promise<OptionChamp[]>;
+  /** Champ prestataire dont dépendent les options : le changer change la liste. */
+  depend?: string;
+  /** Jours permis d'une `date`, AAAA-MM-JJ inclus. */
+  bornes?: () => Bornes;
+  /** Longueur d'un `texte`, 100 par défaut. */
+  longueur?: number;
+  /** Texte sur plusieurs lignes. */
+  long?: boolean;
+  /** Une réponse vide efface la valeur. */
+  vidable?: boolean;
+  /** Réponses déjà données, à reprendre d'un clic. */
+  suggestions?: () => Promise<string[]>;
+  /** États acceptés d'une `attestation`. */
+  etats?: readonly EtatAffiche[];
+}
+
+export interface Bornes {
+  min?: string;
+  max?: string;
 }
 
 export type Valeurs = Record<string, string | number>;
@@ -31,6 +52,14 @@ export interface ChampAffiche {
   question: string;
   obligatoire: boolean;
   options?: OptionChamp[];
+  depend?: string;
+  min?: string;
+  max?: string;
+  longueur?: number;
+  long?: boolean;
+  vidable?: boolean;
+  suggestions?: string[];
+  etats?: readonly EtatAffiche[];
 }
 
 /** Demande à compléter, ou complétée quand `demandes` est vide. Gardée dans la conversation. */
@@ -50,6 +79,8 @@ export interface Complement {
   recherches: Record<string, string>;
   /** Pourquoi une valeur donnée est redemandée. */
   erreurs?: Record<string, string>;
+  /** Valeurs d'aujourd'hui des champs qu'on peut changer : ce qui n'est pas choisi reste ainsi. */
+  actuels?: Record<string, string>;
 }
 
 /** Valeurs refusées, avec un message par champ : l'écran l'affiche sous le champ. */
@@ -72,6 +103,9 @@ const VALEURS = {
 
 export const PREPARER_ACTION = 'preparer_action';
 
+/** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
+const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne' };
+
 /**
  * Une seule fonction pour toutes les actions permises : une par action userait la limite
  * gratuite à chaque question. `null` si l'utilisateur ne peut rien modifier.
@@ -79,7 +113,7 @@ export const PREPARER_ACTION = 'preparer_action';
 export function preparerAction(actions: readonly Outil[]) {
   if (actions.length === 0) return null;
   const lignes = actions.map(({ nom, titre, champs }) => {
-    const parametres = champs.map((champ) => `${champ.nom}${champ.facultatif ? '?' : ''} = ${champ.libelle}`);
+    const parametres = champs.map((champ) => `${champ.nom}${champ.facultatif ? '?' : ''} = ${champ.libelle}${FORMATS[champ.type] ?? ''}${champ.vidable ? ', vide pour effacer' : ''}`);
     return `- ${nom} : ${titre} (${parametres.join(' ; ')})`;
   });
   return {
@@ -110,16 +144,18 @@ export const COMPLETER_DEMANDE = {
   }),
 };
 
-/** Valeurs simples seulement : le reste vient d'une erreur du modèle ou de la page. */
-export const garderValeurs = (bruts: unknown): Valeurs =>
-  Object.fromEntries(
+/** Valeurs simples seulement : le reste vient d'une erreur du modèle ou de la page. Un texte vide ne compte que s'il efface. */
+export const garderValeurs = (bruts: unknown, outil?: Outil): Valeurs => {
+  const vidables = outil?.champs.filter(({ vidable }) => vidable).map(({ nom }) => nom) ?? [];
+  return Object.fromEntries(
     Object.entries((bruts ?? {}) as object).filter(
-      ([, valeur]) => (typeof valeur === 'string' && valeur.trim() !== '') || Number.isFinite(valeur),
+      ([nom, valeur]) => (typeof valeur === 'string' && (valeur.trim() !== '' || vidables.includes(nom))) || Number.isFinite(valeur),
     ),
   );
+};
 
-/** Forme envoyée par le modèle, lue sans lui faire confiance. */
-export function lireDemande(bruts: unknown): { outil: string; valeurs: Valeurs; demander: string[] } {
+/** Forme envoyée par le modèle, lue sans lui faire confiance ; `valeurs` passe ensuite par `garderValeurs`. */
+export function lireDemande(bruts: unknown): { outil: string; valeurs: Record<string, unknown>; demander: string[] } {
   const { action, outil = action, valeurs, demander } = (bruts ?? {}) as Record<string, unknown>;
   const paires = (Array.isArray(valeurs) ? valeurs : []).map((paire) => {
     const { parametre, valeur } = (paire ?? {}) as { parametre?: unknown; valeur?: unknown };
@@ -127,7 +163,7 @@ export function lireDemande(bruts: unknown): { outil: string; valeurs: Valeurs; 
   });
   return {
     outil: typeof outil === 'string' ? outil : '',
-    valeurs: garderValeurs(Object.fromEntries(paires)),
+    valeurs: Object.fromEntries(paires),
     demander: Array.isArray(demander) ? demander.filter((nom) => typeof nom === 'string') : [],
   };
 }
@@ -140,6 +176,7 @@ export function estIncomplet(outil: Outil, bruts: unknown): outil is OutilConsul
 }
 
 const ligne = ({ valeurs, libelles }: Complement, { type, nom, libelle }: ChampAffiche): string => {
+  // Une attestation n'en a pas besoin : son libellé commence par son numéro.
   const identifiant = type === 'personne' || type === 'prestataire' ? ` (identifiant ${valeurs[nom]})` : '';
   return `${libelle} : ${libelles[nom]}${identifiant}`;
 };

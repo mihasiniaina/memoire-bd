@@ -3,7 +3,6 @@ import { dateAujourdhuiAntananarivo } from '../../../common/date.util.js';
 import { cleTexte } from '../../../common/utils/cle-texte.js';
 import { periodeMois } from '../../../common/utils/periode-mois.js';
 import { AttestationRepository } from '../../attestation/repositories/attestation.repository.js';
-import type { ReadAttestation } from '../../attestation/types/attestation.types.js';
 import { BeneficiaryRepository } from '../../beneficiary/repositories/beneficiary.repository.js';
 import type { ActionLisibleDto } from '../../journal/dtos/journal.dto.js';
 import { JournalService } from '../../journal/journal.service.js';
@@ -15,9 +14,9 @@ import { StatistiquesRepository } from '../../statistiques/repositories/statisti
 import { StatistiquesService } from '../../statistiques/statistiques.service.js';
 import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
 import type { Champ, OptionChamp } from '../domain/complement.js';
+import { ETATS, etatAffiche, jour, NOMS_ETATS, referenceDe } from '../domain/etat-affiche.js';
 import { choix, consultation, entier, facultatif, schema, texte, type Outil } from '../domain/outil.js';
 import {
-  ETATS,
   LECTURES_NOTIFICATIONS,
   JournalArgs,
   NotificationsArgs,
@@ -28,10 +27,8 @@ import {
 } from '../dtos/arguments-outils.dto.js';
 
 const LIGNES_MAXIMUM = 30;
-/** Jour d'une colonne `date`, sans heure. */
-const jour = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 /** Jour d'un instant à Antananarivo (UTC+3 toute l'année), comme dans l'application. */
-const jourLocal = (instant: Date) => jour(new Date(instant.getTime() + 3 * 3600_000));
+export const jourLocal = (instant: Date) => jour(new Date(instant.getTime() + 3 * 3600_000));
 
 /** Le total est toujours exact, même quand la liste est coupée. */
 const limiter = <T>(elements: T[], complet = false) => ({
@@ -64,26 +61,16 @@ const condenser = ({ date, utilisateur, action, details }: ActionLisibleDto) => 
   })),
 });
 
-const PERIODE = {
+export const PERIODE = {
   du: texte('Premier mois inclus, AAAA-MM.'),
   au: texte('Dernier mois inclus, AAAA-MM. 12 mois au plus.'),
 };
 
-const CHAMP_PERIODE: Champ = { type: 'periode', nom: 'periode', libelle: 'Période', question: 'Sur quelle période ?' };
+export const CHAMP_PERIODE: Champ = { type: 'periode', nom: 'periode', libelle: 'Période', question: 'Sur quelle période ?' };
 const CHAMP_PERSONNE: Champ = { type: 'personne', nom: 'idpBeneficiaire', libelle: 'Personne', question: 'Quelle personne ?' };
-const NOMS_ETATS: Record<(typeof ETATS)[number], string> = {
-  EN_ATTENTE: 'En attente', VALIDEE: 'Validée', REFUSEE: 'Refusée', UTILISEE: 'Utilisée', EXPIREE: 'Expirée',
-};
 /** Noms sans doublon, dans l'ordre alphabétique. */
 const enOptions = (noms: string[]): OptionChamp[] =>
   [...new Set(noms.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')).map((nom) => ({ valeur: nom, libelle: nom }));
-
-/** États affichés par l'application : « utilisée » et « expirée » se déduisent des dates. */
-export function etatAffiche(a: ReadAttestation, aujourdhui: string): (typeof ETATS)[number] {
-  if (a.statut !== 'VALIDEE') return a.statut;
-  if (a.dateUtilisation) return 'UTILISEE';
-  return a.dateExpiration && jour(a.dateExpiration)! < aujourdhui ? 'EXPIREE' : 'VALIDEE';
-}
 
 /** Outils de lecture. Chaque résultat ne contient que les champs utiles à la réponse. */
 @Injectable()
@@ -196,6 +183,7 @@ export class OutilsConsultation {
         return limiter(
           trouvees.map((a) => ({
             id: a.id,
+            reference: referenceDe(a),
             etat: etatAffiche(a, aujourdhui),
             beneficiaire: `${a.beneficiary.nom} ${a.beneficiary.prenom}`,
             prestataire: a.libelles?.prestataire ?? null,
