@@ -16,6 +16,12 @@ export interface ContexteOutil {
   utilisateur: UtilisateurAuthentifie;
   /** Vrai pour un élément interactif : la liste n'est pas coupée. */
   complet?: boolean;
+  /** Fichier joint à la confirmation, déjà contrôlé. Il ne passe jamais par le modèle. */
+  fichier?: FichierRecu;
+}
+
+export interface FichierRecu {
+  buffer: Buffer;
 }
 
 /** Une ligne de la carte de confirmation ; `avant` est absent pour une création. */
@@ -70,6 +76,13 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
   libelleJournal: string;
   /** Décision sur laquelle on ne revient pas : une seule carte par réponse. */
   definitive?: boolean;
+  /** PDF à joindre avec « Confirmer ». */
+  fichier?: { libelle: string };
+  /**
+   * Contrôles sur les valeurs déjà connues, même s'il en manque : un message par champ refusé.
+   * L'écran les demande après chaque groupe de champs.
+   */
+  controler?(connues: Valeurs): Promise<Record<string, string>>;
   /**
    * Pour une modification à plusieurs champs : valeurs d'aujourd'hui, `''` si aucune. Lu quand les champs
    * obligatoires sont connus. Si aucun de ces champs n'est donné, l'écran demande ce qui change.

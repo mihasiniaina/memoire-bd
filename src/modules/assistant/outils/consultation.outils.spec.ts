@@ -121,7 +121,7 @@ describe('Recherches', () => {
 
   it('croise nom, ville et prestation d’un prestataire', async () => {
     expect((await appeler('rechercher_prestataires', { nom: null, ville: 'antsirabe', prestation: 'echographie' })).elements).toEqual([
-      { id: 1, nom: 'Clinique du Lac', ville: 'Antsirabé', finConvention: '2027-01-01', prestations: [{ id: 1, nom: 'Radiologie' }, { id: 2, nom: 'Échographie' }] },
+      { id: 1, nom: 'Clinique du Lac', ville: 'Antsirabé', finConvention: '2027-01-01', convention: expect.any(String), prestations: [{ id: 1, nom: 'Radiologie' }, { id: 2, nom: 'Échographie' }] },
     ]);
     expect((await appeler('rechercher_prestataires', { ville: 'Toliara', prestation: 'radiologie' })).total).toBe(0);
     expect((await appeler('rechercher_prestataires', {})).total).toBe(2);

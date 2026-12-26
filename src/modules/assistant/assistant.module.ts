@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../../infrastructure/audit/audit.module.js';
 import { PrismaModule } from '../../infrastructure/prisma/prisma.module.js';
+import { StorageModule } from '../../infrastructure/storage/storage.module.js';
 import { AgentCategoryModule } from '../agent-category/agent-category.module.js';
 import { AttestationModule } from '../attestation/attestation.module.js';
 import { AuthModule } from '../auth/auth.module.js';
@@ -18,6 +19,7 @@ import { GeminiAdapter } from './modele/gemini.adapter.js';
 import { ModeleLangage } from './modele/modele.port.js';
 import { OutilsAttestations } from './outils/attestations.outils.js';
 import { OutilsConsultation } from './outils/consultation.outils.js';
+import { OutilsPrestataires } from './outils/prestataires.outils.js';
 import { OutilsReferentiels } from './outils/referentiels.outils.js';
 import { ActionsService } from './services/actions.service.js';
 import { ComplementsService } from './services/complements.service.js';
@@ -29,7 +31,7 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
 @Module({
   imports: [
     AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AttestationModule, BeneficiaryModule, JournalModule,
-    LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule,
+    LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule, StorageModule,
   ],
   controllers: [AssistantController],
   providers: [
@@ -37,9 +39,10 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
     OutilsConsultation,
     OutilsReferentiels,
     OutilsAttestations,
+    OutilsPrestataires,
     {
       provide: OUTILS,
-      inject: [OutilsConsultation, OutilsAttestations, OutilsReferentiels],
+      inject: [OutilsConsultation, OutilsAttestations, OutilsPrestataires, OutilsReferentiels],
       useFactory: (...sources: { outils: readonly Outil[] }[]) => sources.flatMap(({ outils }) => outils),
     },
     ExecuteurOutilsService,

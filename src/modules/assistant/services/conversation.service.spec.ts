@@ -324,7 +324,7 @@ describe('Demande à compléter', () => {
     const double = appel('completer_demande', { outil: 'resumer_journal', valeurs: [] });
     modele.scenario = [appel('completer_demande', { outil: 'resumer_journal', valeurs: mois }), { ...double, appels: [...double.appels, { ...double.appels[0], id: 'a2' }] }];
     const { evenements } = await demander(admin, 'Journal');
-    expect(modele.demandes[2].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: 'Rien ne manque : appelle resumer_journal avec ces valeurs.' });
+    expect(modele.demandes[2].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: 'Rien ne manque : appelle resumer_journal avec {"du":"2020-01","au":"2020-01"}.' });
     expect(evenements.filter(({ type }) => type === 'complement')).toHaveLength(1);
   });
 

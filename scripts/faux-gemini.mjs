@@ -69,6 +69,10 @@ function conclure({ name, result, is_error: erreur }) {
     return dire(`Attestation ${lu.reference}, ${lu.beneficiaire} : ${lu.etat}.${lu.motifRefus ? ` Motif : ${lu.motifRefus}.` : ''}`);
   }
   if (name === 'lister_motifs_refus') return dire(`Motifs utilisés :\n${lu.motifs.map(({ libelle, utilisations }) => `- ${libelle} : ${utilisations}`).join('\n')}`);
+  if (name === 'rechercher_prestataires') {
+    const noms = lu.elements.map(({ nom, ville, finConvention }) => `- ${nom}, ${ville}, convention jusqu’au ${finConvention.split('-').reverse().join('/')}`);
+    return dire(`${lu.total} prestataire(s) trouvé(s) :\n${noms.slice(0, 10).join('\n')}`);
+  }
   if (Array.isArray(lu.elements)) return dire(`${lu.total} résultat(s) trouvé(s), ${lu.elements.length} lu(s).`);
   return dire('Voici ce que j’ai trouvé.');
 }
@@ -146,6 +150,46 @@ function agirSurAttestation(question, outils) {
   return { ...appeler('preparer_action', { action, valeurs: connues }), fois: /toutes/i.test(phrase) ? 2 : 1 };
 }
 
+/** « ajoute la radiologie à X », « retire la radiologie de X », « prolonge la convention de X jusqu'au … ». */
+function agirSurPrestataire(question, outils) {
+  const phrase = question.trim().replace(/[.?!]+$/, '');
+  const dit = (motif) => phrase.match(motif)?.[1]?.trim();
+  const preparer = (action, valeurs) =>
+    outils.has('preparer_action')
+      ? appeler('preparer_action', { action, valeurs: Object.entries(valeurs).flatMap(([parametre, valeur]) => [valeur ?? []].flat().map((une) => ({ parametre, valeur: une }))) })
+      : appeler('signaler_limite', { outil: action, demande: 'modifier un prestataire' });
+  /** Le modèle calcule lui-même la date écrite en français. */
+  const jour = (motif) => dit(motif)?.split('/').reverse().join('-');
+  if (/^(ajoute|cr[ée]e)\w*\s+(le|un)\s+prestataire/i.test(phrase)) {
+    return preparer('creer_prestataire', {
+      nom: dit(/prestataire\s+([^,]+)/i),
+      statut: /priv[ée]/i.test(phrase) ? 'PRIVE' : /public/i.test(phrase) ? 'PUBLIC' : undefined,
+      categorieID: dit(/cat[ée]gorie\s+([^,]+)/i), lieuID: dit(/,\s+à\s+([^,]+)/i),
+      nif: dit(/NIF\s+([^,]+)/), stat: dit(/STAT\s+([^,]+)/), adresse: dit(/adresse\s+([^,]+)/i),
+      dateDebutConvention: jour(/\bdu\s+(\d\d\/\d\d\/\d{4})/), dateFinConvention: jour(/\bau\s+(\d\d\/\d\d\/\d{4})/),
+      prestations: dit(/prestations\s*:?\s+(.+)$/i)?.split(/\s*(?:,|\bet\b)\s*/),
+    });
+  }
+  if (/^remplace\w*.*convention/i.test(phrase)) return preparer('remplacer_convention', { prestataireID: dit(/convention\s+(?:de la |du |de |d.)(.+)$/i) });
+  const fin = jour(/jusqu.au\s+(\d\d\/\d\d\/\d{4})/i);
+  const ecart = phrase.match(/^(ajoute|retire)\w*\s+(?:la |le |les |l.)?(.+?)\s+(?:à la |à |au |de la |du |de )prestataire\s+(.+?)(?:\s+et prolonge.*)?$/i);
+  if (ecart) {
+    const [, verbe, noms, prestataireID] = ecart;
+    const parametre = /^a/i.test(verbe) ? 'prestationsAjoutees' : 'prestationsRetirees';
+    return preparer('modifier_prestataire', { prestataireID, [parametre]: noms.split(/\s*(?:,|\bet\b)\s*(?:la |le |les |l.)?/), dateFinConvention: fin });
+  }
+  if (/^prolonge/i.test(phrase)) return preparer('modifier_prestataire', { prestataireID: dit(/prestataire\s+(.+?)\s+jusqu/i), dateFinConvention: fin });
+  if (/^(modifie|corrige|change)\w*.*prestataire/i.test(phrase)) {
+    return preparer('modifier_prestataire', { prestataireID: dit(/prestataire\s+([^,]+)/i), nif: dit(/NIF\s+([^,]+)/), adresse: dit(/adresse\s+([^,]+)/i) });
+  }
+  if (/^(montre|affiche|ouvre)\w*.*(prestataire|convention)/i.test(phrase)) {
+    return completer(outils, 'afficher_prestataire', phrase.match(/(?:prestataire|convention de(?: la)?)\s+(.+)$/i) ? { prestataireID: dit(/(?:prestataire|convention de(?: la)?)\s+(.+)$/i) } : {}, 'afficher un prestataire');
+  }
+  const etat = [[/expir[ée]e/i, 'EXPIREE'], [/expire|renouveler/i, 'A_RENOUVELER']].find(([mot]) => /convention/i.test(phrase) && mot.test(phrase))?.[1];
+  if (etat) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: null, prestation: null, convention: etat }, 'chercher un prestataire');
+  return null;
+}
+
 /** Données jointes par l'application après un choix fait à l'écran. */
 const JOINTES = /\n\n\[Données lues par l’application avec (\w+)\]\n([^]*)$/;
 
@@ -156,7 +200,8 @@ function choisir({ input, tools = [] }) {
   const derniere = sansAccent((questions.at(-1) ?? '').replace(JOINTES, ''));
   const resultat = input.at(-1)?.type === 'function_result' ? input.at(-1) : null;
 
-  const demandee = resultat || jointes ? null : agirSurAttestation(questions.at(-1) ?? '', outils);
+  const derniereQuestion = questions.at(-1) ?? '';
+  const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
   if (demandee) return demandee;
   const panne = derniere.match(/simule\w*\s+.*?\b(minute|jour|service|cle|coupee|illisible|boucle|lent)/)?.[1];
   if (panne === 'boucle') return appeler('resumer_journal', { du: '2026-12', au: '2026-12' });
@@ -205,7 +250,7 @@ function choisir({ input, tools = [] }) {
   const cherche = (questions.at(-1) ?? '').trim().split(/\s+/).at(-1).replace(/[^\p{L}\d-]/gu, '');
   if (/^(cherche|trouve)\w* (un|une) (prestataire|clinique)\W*$/.test(derniere)) return completer(outils, 'rechercher_prestataires', {}, 'chercher un prestataire', ['nom', 'ville', 'prestation']);
   if (/^(cherche|trouve)\w* (un|une) (personne|agent)\W*$/.test(derniere)) return completer(outils, 'rechercher_personnes', {}, 'chercher une personne');
-  if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null }, 'chercher un prestataire');
+  if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null, convention: null }, 'chercher un prestataire');
   if (/personne|agent/.test(derniere)) return siPermis(outils, 'rechercher_personnes', { recherche: cherche }, 'chercher une personne');
   if (/bonjour|merci|que sais-tu/.test(derniere)) return dire('Bonjour. Je peux récapituler le journal, donner les chiffres des attestations, chercher une personne ou un prestataire.');
   return appeler('signaler_limite', { outil: 'hors_champ', demande: (questions.at(-1) ?? '').slice(0, 100) });

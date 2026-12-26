@@ -124,8 +124,14 @@ export class ConversationService {
     const outil = this.executeur.trouver(nom, utilisateur);
     const complement = await this.complements.verifier(outil, garderValeurs(bruts, outil), utilisateur);
     if (remplace) await this.actions.remplacer(remplace, utilisateur);
-    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, { ...complement, demandes: [], actuels: undefined });
+    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, { ...complement, demandes: [], erreurs: undefined, recherches: {}, actuels: undefined });
     return { id, complete: { outil, complement } };
+  }
+
+  /** Refus parmi les valeurs déjà choisies, sans rien écrire dans la conversation. */
+  async controler(utilisateur: UtilisateurAuthentifie, nom: string, bruts: unknown): Promise<{ erreurs: Record<string, string> }> {
+    const outil = this.executeur.trouver(nom, utilisateur);
+    return { erreurs: await this.complements.controler(outil, garderValeurs(bruts, outil), utilisateur) };
   }
 
   /** Vrai quand on réessaie après une panne : la même question attend encore, sans rien à l'écran. */
@@ -346,9 +352,10 @@ export class ConversationService {
     const valeurs = garderValeurs(brutes, outil);
     if (outil.genre === 'action') return this.preparerOuDemander(outil, valeurs, conversationId, utilisateur);
     const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
-    return complement.demandes.length > 0
-      ? { contenu: AFFICHE, erreur: false, complement }
-      : { contenu: `Rien ne manque : appelle ${nom} avec ces valeurs.`, erreur: true };
+    if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
+    if (outil.document) return { contenu: AFFICHE_DOCUMENT, erreur: false, document: await this.montrer(outil, complement.valeurs, utilisateur) };
+    // Les identifiants trouvés remplacent les noms : sans eux, le modèle rappellerait l'outil avec un nom.
+    return { contenu: `Rien ne manque : appelle ${nom} avec ${JSON.stringify(complement.valeurs)}.`, erreur: true };
   }
 
   /** La carte à confirmer si tout est connu, sinon les moyens de donner ce qui manque. */
@@ -486,7 +493,7 @@ export class ConversationService {
     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
     const complement = await this.complements.verifier(outil, garderValeurs(bruts, outil), utilisateur);
     if (complement.demandes.length > 0) {
-      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, 'Indiquez ce qui change.'])));
+      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, complement.erreurs?.[champ] ?? 'Indiquez ce qui change.'])));
     }
     return this.actions.proposer(outil, complement, id, utilisateur);
   }

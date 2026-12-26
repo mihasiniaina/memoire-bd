@@ -18,9 +18,9 @@ describe('Flux HTTP', () => {
     const module = await Test.createTestingModule({
       controllers: [AssistantController],
       providers: [
-        { provide: ActionsService, useValue: {} },
+        { provide: ActionsService, useValue: { confirmer: async (action: string, _u: unknown, fichier?: { buffer: Buffer }) => ({ id: action, titre: fichier?.buffer.toString() ?? 'sans fichier' }) } },
         { provide: ElementsService, useValue: {} },
-        { provide: ConversationService, useValue: { completer: (_u: unknown, _i: string, outil: string) => completer(outil), ouvrir: (_u: unknown, question: string) => ouvrir(question), modifier: async (_u: unknown, _i: string, changement: unknown) => changement, repondre: (_u: unknown, _i: string, e: never, s: never) => repondre(e, s) } },
+        { provide: ConversationService, useValue: { controler: async (_u: unknown, outil: string, valeurs: object) => ({ erreurs: { outil, ...valeurs } }), completer: (_u: unknown, _i: string, outil: string) => completer(outil), ouvrir: (_u: unknown, question: string) => ouvrir(question), modifier: async (_u: unknown, _i: string, changement: unknown) => changement, repondre: (_u: unknown, _i: string, e: never, s: never) => repondre(e, s) } },
       ],
     }).compile();
     app = module.createNestApplication({ logger: false });
@@ -66,6 +66,23 @@ describe('Flux HTTP', () => {
     const refus = await envoyer(corps);
     expect([refus.status, (await refus.json()).champs]).toEqual([400, { periode: 'Choisissez une période.' }]);
     for (const faux of [{ ...corps, conversationId: 'x' }, { ...corps, valeurs: 'x' }, { ...corps, outil: undefined }]) expect((await envoyer(faux)).status).toBe(400);
+  });
+  it('contrôle un groupe de champs, listes comprises, sans rien créer', async () => {
+    const controler = (corps: unknown) =>
+      fetch(url.replace('messages', 'complements/controle'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+    const r = await controler({ outil: 'creer_prestataire', valeurs: { prestations: ['A', 'B'] } });
+    expect([r.status, await r.json()]).toEqual([200, { erreurs: { outil: 'creer_prestataire', prestations: ['A', 'B'] } }]);
+    expect((await controler({ outil: 'x', valeurs: 'x' })).status).toBe(400);
+  });
+  it('confirme avec ou sans fichier, et refuse un fichier trop lourd', async () => {
+    const confirmer = (taille?: number) => {
+      const body = new FormData();
+      if (taille) body.append('fichier', new Blob(['%PDF-'.padEnd(taille, ' ')]), 'c.pdf');
+      return fetch(url.replace('messages', `actions/${id}/confirmation`), { method: 'POST', ...(taille && { body }) });
+    };
+    expect(await (await confirmer()).json()).toEqual({ id, titre: 'sans fichier' });
+    expect(await (await confirmer(5)).json()).toEqual({ id, titre: '%PDF-' });
+    expect((await confirmer(10 * 1024 * 1024 + 1)).status).toBe(413);
   });
   it('n’appelle pas le modèle si la page se ferme pendant l’enregistrement', async () => {
     const page = new AbortController();

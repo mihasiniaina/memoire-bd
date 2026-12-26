@@ -1,15 +1,18 @@
-import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, Patch, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { STORAGE_SETTINGS } from '../../common/settings/storage.settings.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
 import { SansNotification } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 import {
-  ActionAssistantDto, AppelElementDto, CapaciteDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
+  ActionAssistantDto, AppelElementDto, CapaciteDto, ControleComplementDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
   ElementDto, ModifierConversationDto, PageConversationsDto, QuestionDto, RechercheConversationsDto,
-  ReponseComplementDto,
+  RefusComplementDto, ReponseComplementDto,
 } from './dtos/assistant.dto.js';
 import { ERREURS, ErreurAssistant } from './domain/erreurs.js';
 import { ActionsService } from './services/actions.service.js';
@@ -60,6 +63,16 @@ export class AssistantController {
     @Res() reponse: Response,
   ): Promise<void> {
     return this.diffuser(utilisateur, reponse, () => this.conversations.completer(utilisateur, conversationId, outil, valeurs, remplace));
+  }
+
+  /** Entre deux groupes de champs. Rien n'est gardé ni envoyé au modèle. */
+  @Post('complements/controle')
+  @HttpCode(200)
+  @SansNotification()
+  @ApiOperation({ summary: 'Contrôler les choix d’un groupe de champs' })
+  @ApiOkResponse({ type: RefusComplementDto })
+  controler(@Body() { outil, valeurs }: ControleComplementDto, @AuthCourante() { utilisateur }: AuthContext): Promise<RefusComplementDto> {
+    return this.conversations.controler(utilisateur, outil, valeurs);
   }
 
   private async diffuser(
@@ -186,17 +199,21 @@ export class AssistantController {
     return this.conversations.preparer(utilisateur, id, outil, bruts);
   }
 
-  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. */
+  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. Le PDF éventuel va au stockage, jamais au modèle. */
   @Post('actions/:id/confirmation')
   @HttpCode(200)
   @SansNotification()
   @ApiOperation({ summary: 'Confirmer et exécuter une action proposée' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ required: false, schema: { type: 'object', properties: { fichier: { type: 'string', format: 'binary' } } } })
+  @UseInterceptors(FileInterceptor('fichier', { storage: memoryStorage(), limits: { fileSize: STORAGE_SETTINGS.maxPdfSize } }))
   @ApiOkResponse({ type: ActionAssistantDto })
   confirmer(
     @Param('id', ParseUUIDPipe) id: string,
     @AuthCourante() { utilisateur }: AuthContext,
+    @UploadedFile() fichier?: Express.Multer.File,
   ): Promise<ActionAssistantDto> {
-    return this.actions.confirmer(id, utilisateur);
+    return this.actions.confirmer(id, utilisateur, fichier);
   }
 
   @Post('actions/:id/annulation')

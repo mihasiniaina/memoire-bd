@@ -19,6 +19,6 @@ import { UpdateProviderConventionUseCase } from './use-cases/provider-convention
     ReadProviderUseCase,
     UpdateProviderConventionUseCase,
   ],
-  exports: [ProviderRepository, ReadProviderUseCase],
+  exports: [ProviderRepository, ReadProviderUseCase, SaveProviderUseCase, UpdateProviderUseCase, UpdateProviderConventionUseCase],
 })
 export class ProviderModule {}

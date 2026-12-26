@@ -1,5 +1,5 @@
-import { PartialType } from '@nestjs/mapped-types';
-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { OmitType, PartialType } from '@nestjs/mapped-types';
+import { ArrayNotEmpty, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
 import { CreateAgentCategoryDto } from '../../agent-category/dtos/agent-category.dto.js';
 import { CreateAttestationDto } from '../../attestation/dtos/create-attestation.dto.js';
@@ -11,8 +11,10 @@ import { CreateLieuDto } from '../../location/dtos/location.dto.js';
 import { UpdateAgenceDto } from '../../organizational-structure/dtos/agence.dto.js';
 import { UpdateDirectionDto } from '../../organizational-structure/dtos/direction.dto.js';
 import { UpdateServiceCodeDirectionDto, UpdateServiceNomDto } from '../../organizational-structure/dtos/service.dto.js';
-import { CreatePrestationDto } from '../../prestation/dtos/prestation.dto.js';
+import { CreatePrestationDto, NomsPrestation } from '../../prestation/dtos/prestation.dto.js';
 import { CreateProviderCategoryDto } from '../../provider-category/dtos/provider-category.dto.js';
+import { CreateProviderDto, UpdateProviderDto } from '../../provider/dtos/provider.dto.js';
+import { ETATS_CONVENTION, type EtatConvention } from '../domain/convention.js';
 import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
 
 /** Arguments des outils. Les DTO de l'API sont repris dès qu'ils existent. */
@@ -28,6 +30,7 @@ export class RecherchePrestatairesArgs {
   @IsOptional() @IsString() @MaxLength(100) nom?: string;
   @IsOptional() @IsString() @MaxLength(100) ville?: string;
   @IsOptional() @IsString() @MaxLength(100) prestation?: string;
+  @IsOptional() @IsIn(ETATS_CONVENTION) convention?: EtatConvention;
 }
 
 export class RechercheAttestationsArgs extends PartialType(PeriodeMoisQueryDto) {
@@ -103,4 +106,16 @@ export class UtiliserAttestationArgs extends UseAttestationDto {
 }
 export class ObservationArgs extends UpdateObservationBeneficiaryDto {
   @IsString() @IsNotEmpty() idpBeneficiaire!: string;
+}
+
+export class PrestataireArgs {
+  @IsInt() @Min(1) prestataireID!: number;
+}
+/** Prestations par leur nom : une nouvelle n'a pas encore d'identifiant. */
+export class CreerPrestataireArgs extends OmitType(CreateProviderDto, ['prestationIDs', 'nouvellesPrestations']) {
+  @NomsPrestation() @ArrayNotEmpty() prestations!: string[];
+}
+export class ModifierPrestataireArgs extends OmitType(UpdateProviderDto, ['prestationIDs', 'nouvellesPrestations']) {
+  @IsInt() @Min(1) prestataireID!: number;
+  @IsOptional() @NomsPrestation() @ArrayNotEmpty() prestations?: string[];
 }

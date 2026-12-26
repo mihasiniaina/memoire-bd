@@ -14,6 +14,7 @@ import { StatistiquesRepository } from '../../statistiques/repositories/statisti
 import { StatistiquesService } from '../../statistiques/statistiques.service.js';
 import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
 import type { Champ, OptionChamp } from '../domain/complement.js';
+import { ETATS_CONVENTION, etatConvention, NOMS_CONVENTION } from '../domain/convention.js';
 import { ETATS, etatAffiche, jour, NOMS_ETATS, referenceDe } from '../domain/etat-affiche.js';
 import { choix, consultation, entier, facultatif, schema, texte, type Outil } from '../domain/outil.js';
 import {
@@ -114,20 +115,26 @@ export class OutilsConsultation {
       nom: 'rechercher_prestataires',
       titre: 'Chercher un prestataire',
       description:
-        'Trouve des prestataires (cliniques, pharmacies…) par nom, ville ou prestation couverte, avec leurs identifiants et leur fin de convention.',
+        'Trouve des prestataires (cliniques, pharmacies…) par nom, ville, prestation couverte ou état de la convention, avec leurs identifiants et leur fin de convention.',
       parametres: schema({
         nom: facultatif(texte('Partie du nom.')),
         ville: facultatif(texte('Ville.')),
         prestation: facultatif(texte('Prestation couverte, par exemple « radiologie ».')),
+        convention: facultatif(choix(ETATS_CONVENTION, 'État de la convention. A_RENOUVELER : finit dans les 60 jours.')),
       }),
       champs: [
         { type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?', facultatif: true },
         { type: 'choix', nom: 'ville', libelle: 'Ville', question: 'Dans quelle ville ?', facultatif: true, options: () => this.villes() },
         { type: 'choix', nom: 'prestation', libelle: 'Prestation', question: 'Pour quelle prestation ?', facultatif: true, options: () => this.prestations() },
+        {
+          type: 'choix', nom: 'convention', libelle: 'Convention', question: 'Quel état de convention ?', facultatif: true,
+          options: async () => ETATS_CONVENTION.map((valeur) => ({ valeur, libelle: NOMS_CONVENTION[valeur] })),
+        },
       ],
       dto: RecherchePrestatairesArgs,
       permissions: [PERMISSIONS.prestataires.lire, PERMISSIONS.lieux.lire],
-      executer: async ({ nom, ville, prestation }, { complet }) => {
+      executer: async ({ nom, ville, prestation, convention }, { complet }) => {
+        const aujourdhui = dateAujourdhuiAntananarivo();
         const [prestataires, lieux] = await Promise.all([this.prestataires.findAll(), this.lieux.findAll()]);
         const villes = new Map(lieux.map((lieu) => [lieu.id, lieu.nom]));
         return limiter(
@@ -137,12 +144,14 @@ export class OutilsConsultation {
               nom: p.nom,
               ville: villes.get(p.lieuID) ?? '',
               finConvention: jour(p.dateFinConvention),
+              convention: etatConvention(p.dateFinConvention, aujourdhui),
               prestations: p.prestations,
             }))
             .filter(
               (p) =>
                 (!nom || contient(p.nom, nom)) &&
                 (!ville || contient(p.ville, ville)) &&
+                (!convention || p.convention === convention) &&
                 (!prestation || p.prestations.some((couverte) => contient(couverte.nom, prestation))),
             ),
           complet,

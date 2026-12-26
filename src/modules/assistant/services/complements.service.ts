@@ -19,13 +19,20 @@ const MANQUE: Record<TypeChamp, string> = {
   date: 'Choisissez une date.',
   texte: 'Écrivez une réponse.',
   choix: 'Choisissez une valeur.',
+  liste: 'Choisissez au moins une valeur.',
   personne: 'Choisissez une personne.',
   prestataire: 'Choisissez un prestataire.',
   attestation: 'Choisissez une attestation.',
 };
 
 /** Champ connu, absent (`null`), ou refusé avec la raison. `saisie` : valeur gardée pour la corriger. */
-type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string; saisie?: string } | null;
+type Lecture =
+  | { valeurs: Valeurs; libelle: string }
+  /** `redemander` : la fiche vient d'être choisie, ce refus se montre sur la carte suivante. */
+  | { erreur: string; recherche?: string; saisie?: string | string[]; redemander?: boolean }
+  /** Comprise plus tard, quand la fiche sera choisie. */
+  | { attente: Valeurs }
+  | null;
 
 const nommerMois = (mois: string, avecAnnee = true) =>
   new Date(`${mois}-01T00:00:00Z`).toLocaleDateString('fr-FR', {
@@ -44,7 +51,7 @@ export class ComplementsService {
     demander: readonly string[],
     utilisateur: UtilisateurAuthentifie,
   ): Promise<Complement> {
-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur);
+    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur, false);
     // Une question suffit : ce qu'une action accepte en plus est proposé en même temps, sauf si cela dépend de la fiche choisie.
     const avecFacultatifs = outil.genre === 'action' && !outil.actuels && Object.keys(erreurs).length > 0;
     const propose = (champ: ChampAffiche) =>
@@ -52,9 +59,7 @@ export class ComplementsService {
     complement.demandes = complement.champs
       .filter((champ) => champ.nom in erreurs || (!(champ.nom in complement.libelles) && propose(champ)))
       .map(({ nom }) => nom);
-    // Un nom à chercher n'est pas une faute : l'écran affiche les résultats.
-    const refus = Object.entries(erreurs).filter(([nom]) => !(nom in complement.recherches) && !this.manque(complement, nom, erreurs));
-    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
+    this.expliquer(complement, erreurs);
     return complement;
   }
 
@@ -64,10 +69,24 @@ export class ComplementsService {
    * @throws ValeurRefusee avec un message par champ.
    */
   async verifier(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur);
-    if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
-    complement.demandes = reste;
+    const { complement, erreurs, reste, redemandes } = await this.lire(outil, valeurs, utilisateur, true);
+    if (Object.keys(erreurs).some((nom) => !redemandes.includes(nom))) throw new ValeurRefusee(erreurs);
+    complement.demandes = [...reste, ...redemandes];
+    this.expliquer(complement, erreurs);
     return complement;
+  }
+
+  /** Valeurs refusées parmi celles déjà données, sans rien garder : l'écran le demande avant de passer au groupe suivant. */
+  async controler(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Record<string, string>> {
+    const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur, true);
+    return Object.fromEntries(Object.entries(erreurs).filter(([nom]) => !this.manque(complement, nom, erreurs)));
+  }
+
+  /** Un nom à chercher n'est pas une faute, l'écran affiche les résultats ; dans une liste, il faut dire lequel. */
+  private expliquer(complement: Complement, erreurs: Record<string, string>): void {
+    const enListe = (nom: string) => complement.champs.some((champ) => champ.nom === nom && champ.type === 'liste');
+    const refus = Object.entries(erreurs).filter(([nom]) => (!(nom in complement.recherches) || enListe(nom)) && !this.manque(complement, nom, erreurs));
+    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
   }
 
   private manque({ champs }: Complement, nom: string, erreurs: Record<string, string>): boolean {
@@ -75,25 +94,40 @@ export class ComplementsService {
     return champ !== undefined && erreurs[nom] === MANQUE[champ.type];
   }
 
-  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
+  /** `saisi` : valeurs choisies à l'écran, et non comprises par le modèle. */
+  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie, saisi: boolean) {
     const complement: Complement = {
       outil: outil.nom, titre: outil.titre, genre: outil.genre, champs: [], demandes: [], valeurs: {}, libelles: {}, recherches: {},
     };
     const erreurs: Record<string, string> = {};
+    const redemandes: string[] = [];
     for (const champ of outil.champs) {
       const { nom, facultatif, type } = champ;
       const options = (await champ.options?.(complement.valeurs)) ?? [];
-      complement.champs.push(await afficher(champ, options));
-      const lu = await this.lireChamp(champ, options, valeurs, utilisateur);
+      complement.champs.push(await afficher(champ, options, complement.valeurs, utilisateur));
+      const lu = type === 'liste'
+        ? await lireListe(champ, options, valeurs, complement.valeurs, saisi, utilisateur)
+        : await this.lireChamp(champ, options, valeurs, utilisateur);
       if (!lu) {
         if (!facultatif) erreurs[nom] = MANQUE[type];
+      } else if ('attente' in lu) {
+        Object.assign(complement.valeurs, lu.attente);
       } else if ('erreur' in lu) {
         erreurs[nom] = lu.erreur;
         if (lu.recherche) complement.recherches[nom] = lu.recherche;
         if (lu.saisie) complement.valeurs[nom] = lu.saisie;
+        // Ce qui est retenu d'une liste reste lisible quand elle est refermée.
+        if (Array.isArray(lu.saisie) && lu.saisie.length > 0) complement.libelles[nom] = lu.saisie.join(', ');
+        if (lu.redemander) redemandes.push(nom);
       } else {
         Object.assign(complement.valeurs, lu.valeurs);
         complement.libelles[nom] = lu.libelle;
+      }
+    }
+    if (outil.genre === 'action' && outil.controler) {
+      for (const [nom, raison] of Object.entries(await outil.controler(complement.valeurs))) {
+        erreurs[nom] ??= raison;
+        delete complement.libelles[nom];
       }
     }
     let reste: string[] = [];
@@ -109,7 +143,7 @@ export class ComplementsService {
       // La valeur refusée reste dans le champ, sans passer pour acceptée.
       for (const nom of Object.keys(erreurs)) delete complement.libelles[nom];
     }
-    return { complement, erreurs, reste };
+    return { complement, erreurs, reste, redemandes };
   }
 
   /** Règles de l'API puis préparation, sans rien enregistrer : un refus se voit avant la carte. */
@@ -153,6 +187,8 @@ export class ComplementsService {
           ? { valeurs: { [nom]: option.valeur }, libelle: option.libelle }
           : { erreur: `« ${valeur.slice(0, 40)} » n’est pas dans la liste.` };
       }
+      case 'liste':
+        return null; // Lue par `lireListe`.
       case 'personne':
         return this.identifier(nom, valeur, 'Personne introuvable : choisissez-en une autre.', async () => {
           const trouvees = await this.chercher<{ idp: string; nom: string; prenom: string; matricule: number }>('rechercher_personnes', { recherche: valeur }, utilisateur);
@@ -227,9 +263,50 @@ function seul<T>(elements: readonly T[], saisie: string, nommer: (element: T) =>
   return memes.length === 1 ? memes[0] : undefined;
 }
 
+/**
+ * Liste entière choisie à l'écran, ou liste d'aujourd'hui avec ce que le modèle ajoute et retire. Un nom inconnu
+ * n'est accepté que de l'utilisateur, à l'écran et avec le droit de l'ajouter : le modèle peut mal l'écrire.
+ */
+async function lireListe(
+  { nom, ajout, ecarts }: Champ, options: readonly OptionChamp[], valeurs: Valeurs, connues: Valeurs, saisi: boolean, { permissions }: UtilisateurAuthentifie,
+): Promise<Lecture> {
+  const donnees = (parametre?: string) => (parametre && Array.isArray(valeurs[parametre]) ? valeurs[parametre] : []);
+  const entiere = nom in valeurs && (saisi || !ecarts);
+  const ajoutes = entiere ? donnees(nom) : [...donnees(ecarts?.ajoutes), ...donnees(nom)];
+  const retires = entiere ? [] : donnees(ecarts?.retires);
+  if (!entiere && ajoutes.length + retires.length === 0) return null;
+  const depart = entiere ? [] : await ecarts?.depart(connues);
+  if (ecarts && !depart) return { attente: { [ecarts.ajoutes]: ajoutes, [ecarts.retires]: retires } };
+
+  const connus = new Map(options.map(({ valeur }) => [cleTexte(valeur), valeur]));
+  const choisis = new Map((depart ?? []).map((valeur) => [cleTexte(valeur), valeur]));
+  /** Le modèle peut tout écrire d'un bloc : « Radiologie, Échographie ». */
+  const separer = (texte: string) => (saisi && entiere) || connus.has(cleTexte(texte)) ? [texte] : texte.split(/[,;\n]/).map((mot) => mot.trim()).filter(Boolean);
+  const nouveau = saisi && entiere && ajout !== undefined && permissions.includes(ajout);
+  const inconnus: string[] = [];
+  for (const texte of ajoutes.flatMap(separer)) {
+    const cle = cleTexte(texte);
+    const connu = connus.get(cle) ?? (nouveau && cle ? texte.trim().replace(/\s+/g, ' ') : undefined);
+    if (connu) choisis.set(cle, connu);
+    else inconnus.push(texte);
+  }
+  const absents = retires.flatMap(separer).filter((texte) => !choisis.delete(cleTexte(texte)));
+  const saisie = [...choisis.values()].sort((a, b) => a.localeCompare(b, 'fr'));
+  const citer = (noms: string[]) => noms.map((texte) => `« ${texte.slice(0, 40)} »`).join(', ');
+  const refus = [
+    ...(inconnus.length ? [`${citer(inconnus)} : pas dans la liste.`] : []),
+    ...(absents.length ? [`${citer(absents)} : pas parmi les valeurs actuelles.`] : []),
+  ];
+  if (refus.length > 0) return { erreur: refus.join(' '), recherche: inconnus[0]?.slice(0, TEXTE_MAX), saisie, redemander: !entiere };
+  if (saisie.length === 0) return { erreur: MANQUE.liste, redemander: !entiere };
+  return { valeurs: { [nom]: saisie }, libelle: saisie.join(', ') };
+}
+
 async function afficher(
-  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats }: Champ, options: readonly OptionChamp[],
+  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
+  options: readonly OptionChamp[], connues: Valeurs, { permissions }: UtilisateurAuthentifie,
 ): Promise<ChampAffiche> {
+  const coches = await ecarts?.depart(connues);
   return {
     type, nom, libelle, question, obligatoire: !facultatif,
     ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle })) }),
@@ -240,6 +317,9 @@ async function afficher(
     ...(vidable && { vidable }),
     ...(suggestions && { suggestions: (await suggestions()).slice(0, SUGGESTIONS_MAX) }),
     ...(etats && { etats }),
+    ...(groupe && { groupe }),
+    ...(ajout && permissions.includes(ajout) && { ajout: true }),
+    ...(coches && { coches }),
   };
 }
 

@@ -1,16 +1,17 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { messageClient } from '../../../common/errors/message-client.js';
+import { STORAGE_SETTINGS } from '../../../common/settings/storage.settings.js';
 import { StatutActionAssistant, type ActionAssistant, type Prisma } from '../../../generated/prisma/client.js';
 import { AuditContextService } from '../../../infrastructure/audit/audit-context.service.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import type { Complement } from '../domain/complement.js';
-import type { OutilAction, Proposition } from '../domain/outil.js';
+import type { FichierRecu, OutilAction, Proposition } from '../domain/outil.js';
 import type { ActionAssistantDto } from '../dtos/assistant.dto.js';
 import { ExecuteurOutilsService } from './executeur-outils.service.js';
 
-/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». */
-type PropositionGardee = Proposition & { complement: Complement };
+/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». `fichier` : PDF à joindre, jamais gardé ici. */
+type PropositionGardee = Proposition & { complement: Complement; fichier?: { libelle: string; tailleMax: number } };
 
 const REMPLACEE = 'Remplacée par une nouvelle proposition.';
 const VALIDITE_MS = 10 * 60 * 1000;
@@ -35,7 +36,11 @@ export class ActionsService {
     utilisateur: UtilisateurAuthentifie,
   ): Promise<ActionAssistantDto> {
     const arguments_ = await this.executeur.valider(outil, complement.valeurs, utilisateur);
-    const proposition: PropositionGardee = { ...(await outil.preparer(arguments_, { utilisateur })), complement };
+    const proposition: PropositionGardee = {
+      ...(await outil.preparer(arguments_, { utilisateur })),
+      complement,
+      ...(outil.fichier && { fichier: { ...outil.fichier, tailleMax: STORAGE_SETTINGS.maxPdfSize } }),
+    };
     const enregistrer = this.prisma.actionAssistant.create({
       data: {
         conversationId,
@@ -65,8 +70,13 @@ export class ActionsService {
     if (count > 0) await this.cloturer(action, ANNULEE, REMPLACEE);
   }
 
-  /** Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant. */
-  async confirmer(id: string, utilisateur: UtilisateurAuthentifie): Promise<ActionAssistantDto> {
+  /**
+   * Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant.
+   *
+   * @throws BadRequestException si le PDF attendu manque ou n'en est pas un : la carte reste à confirmer.
+   */
+  async confirmer(id: string, utilisateur: UtilisateurAuthentifie, recu?: FichierRecu): Promise<ActionAssistantDto> {
+    const fichier = await this.controlerFichier(id, utilisateur, recu);
     const action = await this.reserver(id, utilisateur, EN_COURS);
     try {
       const outil = this.executeur.trouver(action.outil, utilisateur) as OutilAction<never>;
@@ -81,7 +91,7 @@ export class ActionsService {
       }
       this.audit.setAction(`${outil.libelleJournal} (assistant)`);
       const version = affichee.version ? new Date(affichee.version) : undefined;
-      const resultat = await outil.executer(arguments_, { utilisateur }, version);
+      const resultat = await outil.executer(arguments_, { utilisateur, fichier }, version);
       return await this.cloturer(action, EXECUTEE, resultat);
     } catch (erreur) {
       this.logger.warn(`Action ${action.outil} échouée : ${erreur instanceof Error ? erreur.name : 'erreur'}`);
@@ -92,6 +102,21 @@ export class ActionsService {
   async annuler(id: string, utilisateur: UtilisateurAuthentifie): Promise<ActionAssistantDto> {
     const action = await this.reserver(id, utilisateur, ANNULEE);
     return this.cloturer(action, ANNULEE, 'Annulée par l’utilisateur.');
+  }
+
+  /** Avant de réserver l'action. Un fichier que l'action n'attend pas est ignoré. */
+  private async controlerFichier(id: string, utilisateur: UtilisateurAuthentifie, recu?: FichierRecu): Promise<FichierRecu | undefined> {
+    const action = await this.prisma.actionAssistant.findFirst({
+      where: { id, conversation: { utilisateurId: utilisateur.id }, statut: EN_ATTENTE },
+      select: { proposition: true },
+    });
+    const attendu = (action?.proposition as unknown as PropositionGardee | undefined)?.fichier;
+    if (!attendu) return undefined;
+    if (!recu) throw new BadRequestException('Choisissez le PDF pour confirmer.');
+    if (recu.buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+      throw new BadRequestException('Ce fichier n’est pas un PDF. Choisissez un autre fichier.');
+    }
+    return recu;
   }
 
   /** Changement de statut atomique : un double clic ne peut pas exécuter deux fois. */
@@ -141,7 +166,7 @@ const empreinte = ({ titre, lignes, version }: Proposition): string =>
 
 /** Action telle que la carte de confirmation l'affiche. */
 export function versDto(action: ActionAssistant): ActionAssistantDto {
-  const { titre, lignes, complement } = action.proposition as unknown as PropositionGardee;
+  const { titre, lignes, complement, fichier } = action.proposition as unknown as PropositionGardee;
   const { id, statut, resultat, expireLe, creeeLe } = action;
-  return { id, titre, lignes, complement, statut, resultat, expireLe, creeLe: creeeLe };
+  return { id, titre, lignes, complement, ...(fichier && { fichier }), statut, resultat, expireLe, creeLe: creeeLe };
 }

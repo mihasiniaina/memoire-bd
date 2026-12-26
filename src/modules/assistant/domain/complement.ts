@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
 import type { EtatAffiche } from './etat-affiche.js';
 import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
 
-export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'personne', 'prestataire', 'attestation'] as const;
+export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'liste', 'personne', 'prestataire', 'attestation'] as const;
 export type TypeChamp = (typeof TYPES_CHAMP)[number];
 
 export interface OptionChamp {
@@ -20,7 +21,9 @@ export interface Champ {
   libelle: string;
   question: string;
   facultatif?: boolean;
-  /** Valeurs possibles d'un `choix`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
+  /** Petit groupe de champs demandés ensemble ; les groupes se suivent dans l'ordre des champs. */
+  groupe?: string;
+  /** Valeurs possibles d'un `choix` ou d'une `liste`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
   options?: (connues: Valeurs) => Promise<OptionChamp[]>;
   /** Champ prestataire dont dépendent les options : le changer change la liste. */
   depend?: string;
@@ -36,6 +39,18 @@ export interface Champ {
   suggestions?: () => Promise<string[]>;
   /** États acceptés d'une `attestation`. */
   etats?: readonly EtatAffiche[];
+  /** Droit d'ajouter à une `liste` un nom qui n'est pas dans ses options. Seul l'utilisateur peut le faire, à l'écran. */
+  ajout?: PermissionCode;
+  /** `liste` à modifier : le modèle dit seulement ce qui change, le reste est gardé. */
+  ecarts?: EcartsListe;
+}
+
+export interface EcartsListe {
+  /** Paramètres donnés par le modèle à la place de la liste entière. */
+  ajoutes: string;
+  retires: string;
+  /** Liste d'aujourd'hui ; absente tant que la fiche n'est pas choisie. */
+  depart: (connues: Valeurs) => Promise<string[] | undefined>;
 }
 
 export interface Bornes {
@@ -43,7 +58,7 @@ export interface Bornes {
   max?: string;
 }
 
-export type Valeurs = Record<string, string | number>;
+export type Valeurs = Record<string, string | number | string[]>;
 
 export interface ChampAffiche {
   type: TypeChamp;
@@ -60,6 +75,11 @@ export interface ChampAffiche {
   vidable?: boolean;
   suggestions?: string[];
   etats?: readonly EtatAffiche[];
+  groupe?: string;
+  /** Vrai si l'utilisateur peut ajouter un nom absent de la `liste`. */
+  ajout?: boolean;
+  /** Éléments cochés au départ d'une `liste` à modifier. */
+  coches?: string[];
 }
 
 /** Demande à compléter, ou complétée quand `demandes` est vide. Gardée dans la conversation. */
@@ -97,14 +117,19 @@ const VALEURS = {
   description: 'Paramètres que l’utilisateur a donnés, et seulement ceux-là. Liste vide si aucun.',
   items: schema({
     parametre: texte('Nom exact du paramètre.'),
-    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient.'),
+    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient. Plusieurs valeurs : répète le paramètre.'),
   }),
 };
 
 export const PREPARER_ACTION = 'preparer_action';
 
 /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
-const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne' };
+const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
+
+const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts }: Champ): string =>
+  ecarts
+    ? `${ecarts.ajoutes}? = ${libelle} à ajouter${FORMATS.liste} ; ${ecarts.retires}? = ${libelle} à retirer${FORMATS.liste}`
+    : `${nom}${facultatif ? '?' : ''} = ${libelle}${FORMATS[type] ?? ''}${vidable ? ', vide pour effacer' : ''}`;
 
 /**
  * Une seule fonction pour toutes les actions permises : une par action userait la limite
@@ -112,10 +137,7 @@ const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', atte
  */
 export function preparerAction(actions: readonly Outil[]) {
   if (actions.length === 0) return null;
-  const lignes = actions.map(({ nom, titre, champs }) => {
-    const parametres = champs.map((champ) => `${champ.nom}${champ.facultatif ? '?' : ''} = ${champ.libelle}${FORMATS[champ.type] ?? ''}${champ.vidable ? ', vide pour effacer' : ''}`);
-    return `- ${nom} : ${titre} (${parametres.join(' ; ')})`;
-  });
+  const lignes = actions.map(({ nom, titre, champs }) => `- ${nom} : ${titre} (${champs.map(ligneParametre).join(' ; ')})`);
   return {
     nom: PREPARER_ACTION,
     description: [
@@ -144,26 +166,42 @@ export const COMPLETER_DEMANDE = {
   }),
 };
 
-/** Valeurs simples seulement : le reste vient d'une erreur du modèle ou de la page. Un texte vide ne compte que s'il efface. */
+const LISTE_MAX = 100;
+
+/**
+ * Textes et nombres, ou listes de textes pour un champ `liste` : le reste vient d'une erreur du modèle ou de la page.
+ * Un texte vide ne compte que s'il efface ; une liste vide est gardée pour être refusée.
+ */
 export const garderValeurs = (bruts: unknown, outil?: Outil): Valeurs => {
   const vidables = outil?.champs.filter(({ vidable }) => vidable).map(({ nom }) => nom) ?? [];
+  const listes = outil?.champs.filter(({ type }) => type === 'liste').flatMap(({ nom, ecarts }) => [nom, ecarts?.ajoutes, ecarts?.retires]) ?? [];
   return Object.fromEntries(
-    Object.entries((bruts ?? {}) as object).filter(
-      ([nom, valeur]) => (typeof valeur === 'string' && (valeur.trim() !== '' || vidables.includes(nom))) || Number.isFinite(valeur),
-    ),
+    Object.entries((bruts ?? {}) as Record<string, unknown>).flatMap(([nom, brut]): [string, Valeurs[string]][] => {
+      if (listes.includes(nom)) {
+        const textes = (Array.isArray(brut) ? brut : [brut]).filter((v) => typeof v === 'string' && v.trim() !== '') as string[];
+        return textes.length > 0 || Array.isArray(brut) ? [[nom, textes.slice(0, LISTE_MAX)]] : [];
+      }
+      // Paramètre répété par erreur : la dernière valeur compte.
+      const valeur: unknown = Array.isArray(brut) ? brut.at(-1) : brut;
+      if (typeof valeur === 'string') return valeur.trim() !== '' || vidables.includes(nom) ? [[nom, valeur]] : [];
+      return Number.isFinite(valeur) ? [[nom, valeur as number]] : [];
+    }),
   );
 };
 
 /** Forme envoyée par le modèle, lue sans lui faire confiance ; `valeurs` passe ensuite par `garderValeurs`. */
 export function lireDemande(bruts: unknown): { outil: string; valeurs: Record<string, unknown>; demander: string[] } {
   const { action, outil = action, valeurs, demander } = (bruts ?? {}) as Record<string, unknown>;
-  const paires = (Array.isArray(valeurs) ? valeurs : []).map((paire) => {
+  /** Un paramètre répété donne une liste. */
+  const lues = new Map<string, unknown>();
+  for (const paire of Array.isArray(valeurs) ? valeurs : []) {
     const { parametre, valeur } = (paire ?? {}) as { parametre?: unknown; valeur?: unknown };
-    return [String(parametre), valeur] as const;
-  });
+    const nom = String(parametre);
+    lues.set(nom, lues.has(nom) ? [lues.get(nom), valeur].flat() : valeur);
+  }
   return {
     outil: typeof outil === 'string' ? outil : '',
-    valeurs: Object.fromEntries(paires),
+    valeurs: Object.fromEntries(lues),
     demander: Array.isArray(demander) ? demander.filter((nom) => typeof nom === 'string') : [],
   };
 }

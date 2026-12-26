@@ -1,6 +1,6 @@
 # Assistant : code à implémenter
 
-Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis et les livraisons 6a et 6b sont dans `src/` ; le reste n'y est pas encore.
+Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis et les livraisons 6a, 6b et 6c sont dans `src/` ; le reste n'y est pas encore.
 
 ## Backend (`memoire-bd`)
 
@@ -3588,7 +3588,7 @@ http
 
 ### Étape 5 bis : moyens de compléter une demande
 
-Code tel qu’il est dans `src/`, en différence avec l’étape 5. Les fichiers nouveaux sont dans leur version actuelle, livraisons 6a et 6b comprises.
+Code tel qu’il est dans `src/`, en différence avec l’étape 5. Les fichiers nouveaux sont dans leur version actuelle, livraisons 6a à 6c comprises.
 
 #### Nouveau : `prisma/migrations/20261227090000_assistant_complement/migration.sql`
 
@@ -3601,10 +3601,11 @@ ALTER TABLE "assistant"."messages" ADD COLUMN "complement" JSONB;
 
 ```ts
 import { BadRequestException } from '@nestjs/common';
+import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
 import type { EtatAffiche } from './etat-affiche.js';
 import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
 
-export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'personne', 'prestataire', 'attestation'] as const;
+export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'liste', 'personne', 'prestataire', 'attestation'] as const;
 export type TypeChamp = (typeof TYPES_CHAMP)[number];
 
 export interface OptionChamp {
@@ -3622,7 +3623,9 @@ export interface Champ {
   libelle: string;
   question: string;
   facultatif?: boolean;
-  /** Valeurs possibles d'un `choix`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
+  /** Petit groupe de champs demandés ensemble ; les groupes se suivent dans l'ordre des champs. */
+  groupe?: string;
+  /** Valeurs possibles d'un `choix` ou d'une `liste`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
   options?: (connues: Valeurs) => Promise<OptionChamp[]>;
   /** Champ prestataire dont dépendent les options : le changer change la liste. */
   depend?: string;
@@ -3638,6 +3641,18 @@ export interface Champ {
   suggestions?: () => Promise<string[]>;
   /** États acceptés d'une `attestation`. */
   etats?: readonly EtatAffiche[];
+  /** Droit d'ajouter à une `liste` un nom qui n'est pas dans ses options. Seul l'utilisateur peut le faire, à l'écran. */
+  ajout?: PermissionCode;
+  /** `liste` à modifier : le modèle dit seulement ce qui change, le reste est gardé. */
+  ecarts?: EcartsListe;
+}
+
+export interface EcartsListe {
+  /** Paramètres donnés par le modèle à la place de la liste entière. */
+  ajoutes: string;
+  retires: string;
+  /** Liste d'aujourd'hui ; absente tant que la fiche n'est pas choisie. */
+  depart: (connues: Valeurs) => Promise<string[] | undefined>;
 }
 
 export interface Bornes {
@@ -3645,7 +3660,7 @@ export interface Bornes {
   max?: string;
 }
 
-export type Valeurs = Record<string, string | number>;
+export type Valeurs = Record<string, string | number | string[]>;
 
 export interface ChampAffiche {
   type: TypeChamp;
@@ -3662,6 +3677,11 @@ export interface ChampAffiche {
   vidable?: boolean;
   suggestions?: string[];
   etats?: readonly EtatAffiche[];
+  groupe?: string;
+  /** Vrai si l'utilisateur peut ajouter un nom absent de la `liste`. */
+  ajout?: boolean;
+  /** Éléments cochés au départ d'une `liste` à modifier. */
+  coches?: string[];
 }
 
 /** Demande à compléter, ou complétée quand `demandes` est vide. Gardée dans la conversation. */
@@ -3699,14 +3719,19 @@ const VALEURS = {
   description: 'Paramètres que l’utilisateur a donnés, et seulement ceux-là. Liste vide si aucun.',
   items: schema({
     parametre: texte('Nom exact du paramètre.'),
-    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient.'),
+    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient. Plusieurs valeurs : répète le paramètre.'),
   }),
 };
 
 export const PREPARER_ACTION = 'preparer_action';
 
 /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
-const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne' };
+const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
+
+const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts }: Champ): string =>
+  ecarts
+    ? `${ecarts.ajoutes}? = ${libelle} à ajouter${FORMATS.liste} ; ${ecarts.retires}? = ${libelle} à retirer${FORMATS.liste}`
+    : `${nom}${facultatif ? '?' : ''} = ${libelle}${FORMATS[type] ?? ''}${vidable ? ', vide pour effacer' : ''}`;
 
 /**
  * Une seule fonction pour toutes les actions permises : une par action userait la limite
@@ -3714,10 +3739,7 @@ const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', atte
  */
 export function preparerAction(actions: readonly Outil[]) {
   if (actions.length === 0) return null;
-  const lignes = actions.map(({ nom, titre, champs }) => {
-    const parametres = champs.map((champ) => `${champ.nom}${champ.facultatif ? '?' : ''} = ${champ.libelle}${FORMATS[champ.type] ?? ''}${champ.vidable ? ', vide pour effacer' : ''}`);
-    return `- ${nom} : ${titre} (${parametres.join(' ; ')})`;
-  });
+  const lignes = actions.map(({ nom, titre, champs }) => `- ${nom} : ${titre} (${champs.map(ligneParametre).join(' ; ')})`);
   return {
     nom: PREPARER_ACTION,
     description: [
@@ -3746,26 +3768,42 @@ export const COMPLETER_DEMANDE = {
   }),
 };
 
-/** Valeurs simples seulement : le reste vient d'une erreur du modèle ou de la page. Un texte vide ne compte que s'il efface. */
+const LISTE_MAX = 100;
+
+/**
+ * Textes et nombres, ou listes de textes pour un champ `liste` : le reste vient d'une erreur du modèle ou de la page.
+ * Un texte vide ne compte que s'il efface ; une liste vide est gardée pour être refusée.
+ */
 export const garderValeurs = (bruts: unknown, outil?: Outil): Valeurs => {
   const vidables = outil?.champs.filter(({ vidable }) => vidable).map(({ nom }) => nom) ?? [];
+  const listes = outil?.champs.filter(({ type }) => type === 'liste').flatMap(({ nom, ecarts }) => [nom, ecarts?.ajoutes, ecarts?.retires]) ?? [];
   return Object.fromEntries(
-    Object.entries((bruts ?? {}) as object).filter(
-      ([nom, valeur]) => (typeof valeur === 'string' && (valeur.trim() !== '' || vidables.includes(nom))) || Number.isFinite(valeur),
-    ),
+    Object.entries((bruts ?? {}) as Record<string, unknown>).flatMap(([nom, brut]): [string, Valeurs[string]][] => {
+      if (listes.includes(nom)) {
+        const textes = (Array.isArray(brut) ? brut : [brut]).filter((v) => typeof v === 'string' && v.trim() !== '') as string[];
+        return textes.length > 0 || Array.isArray(brut) ? [[nom, textes.slice(0, LISTE_MAX)]] : [];
+      }
+      // Paramètre répété par erreur : la dernière valeur compte.
+      const valeur: unknown = Array.isArray(brut) ? brut.at(-1) : brut;
+      if (typeof valeur === 'string') return valeur.trim() !== '' || vidables.includes(nom) ? [[nom, valeur]] : [];
+      return Number.isFinite(valeur) ? [[nom, valeur as number]] : [];
+    }),
   );
 };
 
 /** Forme envoyée par le modèle, lue sans lui faire confiance ; `valeurs` passe ensuite par `garderValeurs`. */
 export function lireDemande(bruts: unknown): { outil: string; valeurs: Record<string, unknown>; demander: string[] } {
   const { action, outil = action, valeurs, demander } = (bruts ?? {}) as Record<string, unknown>;
-  const paires = (Array.isArray(valeurs) ? valeurs : []).map((paire) => {
+  /** Un paramètre répété donne une liste. */
+  const lues = new Map<string, unknown>();
+  for (const paire of Array.isArray(valeurs) ? valeurs : []) {
     const { parametre, valeur } = (paire ?? {}) as { parametre?: unknown; valeur?: unknown };
-    return [String(parametre), valeur] as const;
-  });
+    const nom = String(parametre);
+    lues.set(nom, lues.has(nom) ? [lues.get(nom), valeur].flat() : valeur);
+  }
   return {
     outil: typeof outil === 'string' ? outil : '',
-    valeurs: Object.fromEntries(paires),
+    valeurs: Object.fromEntries(lues),
     demander: Array.isArray(demander) ? demander.filter((nom) => typeof nom === 'string') : [],
   };
 }
@@ -3823,13 +3861,20 @@ const MANQUE: Record<TypeChamp, string> = {
   date: 'Choisissez une date.',
   texte: 'Écrivez une réponse.',
   choix: 'Choisissez une valeur.',
+  liste: 'Choisissez au moins une valeur.',
   personne: 'Choisissez une personne.',
   prestataire: 'Choisissez un prestataire.',
   attestation: 'Choisissez une attestation.',
 };
 
 /** Champ connu, absent (`null`), ou refusé avec la raison. `saisie` : valeur gardée pour la corriger. */
-type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string; saisie?: string } | null;
+type Lecture =
+  | { valeurs: Valeurs; libelle: string }
+  /** `redemander` : la fiche vient d'être choisie, ce refus se montre sur la carte suivante. */
+  | { erreur: string; recherche?: string; saisie?: string | string[]; redemander?: boolean }
+  /** Comprise plus tard, quand la fiche sera choisie. */
+  | { attente: Valeurs }
+  | null;
 
 const nommerMois = (mois: string, avecAnnee = true) =>
   new Date(`${mois}-01T00:00:00Z`).toLocaleDateString('fr-FR', {
@@ -3848,7 +3893,7 @@ export class ComplementsService {
     demander: readonly string[],
     utilisateur: UtilisateurAuthentifie,
   ): Promise<Complement> {
-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur);
+    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur, false);
     // Une question suffit : ce qu'une action accepte en plus est proposé en même temps, sauf si cela dépend de la fiche choisie.
     const avecFacultatifs = outil.genre === 'action' && !outil.actuels && Object.keys(erreurs).length > 0;
     const propose = (champ: ChampAffiche) =>
@@ -3856,9 +3901,7 @@ export class ComplementsService {
     complement.demandes = complement.champs
       .filter((champ) => champ.nom in erreurs || (!(champ.nom in complement.libelles) && propose(champ)))
       .map(({ nom }) => nom);
-    // Un nom à chercher n'est pas une faute : l'écran affiche les résultats.
-    const refus = Object.entries(erreurs).filter(([nom]) => !(nom in complement.recherches) && !this.manque(complement, nom, erreurs));
-    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
+    this.expliquer(complement, erreurs);
     return complement;
   }
 
@@ -3868,10 +3911,24 @@ export class ComplementsService {
    * @throws ValeurRefusee avec un message par champ.
    */
   async verifier(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur);
-    if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
-    complement.demandes = reste;
+    const { complement, erreurs, reste, redemandes } = await this.lire(outil, valeurs, utilisateur, true);
+    if (Object.keys(erreurs).some((nom) => !redemandes.includes(nom))) throw new ValeurRefusee(erreurs);
+    complement.demandes = [...reste, ...redemandes];
+    this.expliquer(complement, erreurs);
     return complement;
+  }
+
+  /** Valeurs refusées parmi celles déjà données, sans rien garder : l'écran le demande avant de passer au groupe suivant. */
+  async controler(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Record<string, string>> {
+    const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur, true);
+    return Object.fromEntries(Object.entries(erreurs).filter(([nom]) => !this.manque(complement, nom, erreurs)));
+  }
+
+  /** Un nom à chercher n'est pas une faute, l'écran affiche les résultats ; dans une liste, il faut dire lequel. */
+  private expliquer(complement: Complement, erreurs: Record<string, string>): void {
+    const enListe = (nom: string) => complement.champs.some((champ) => champ.nom === nom && champ.type === 'liste');
+    const refus = Object.entries(erreurs).filter(([nom]) => (!(nom in complement.recherches) || enListe(nom)) && !this.manque(complement, nom, erreurs));
+    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
   }
 
   private manque({ champs }: Complement, nom: string, erreurs: Record<string, string>): boolean {
@@ -3879,25 +3936,40 @@ export class ComplementsService {
     return champ !== undefined && erreurs[nom] === MANQUE[champ.type];
   }
 
-  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
+  /** `saisi` : valeurs choisies à l'écran, et non comprises par le modèle. */
+  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie, saisi: boolean) {
     const complement: Complement = {
       outil: outil.nom, titre: outil.titre, genre: outil.genre, champs: [], demandes: [], valeurs: {}, libelles: {}, recherches: {},
     };
     const erreurs: Record<string, string> = {};
+    const redemandes: string[] = [];
     for (const champ of outil.champs) {
       const { nom, facultatif, type } = champ;
       const options = (await champ.options?.(complement.valeurs)) ?? [];
-      complement.champs.push(await afficher(champ, options));
-      const lu = await this.lireChamp(champ, options, valeurs, utilisateur);
+      complement.champs.push(await afficher(champ, options, complement.valeurs, utilisateur));
+      const lu = type === 'liste'
+        ? await lireListe(champ, options, valeurs, complement.valeurs, saisi, utilisateur)
+        : await this.lireChamp(champ, options, valeurs, utilisateur);
       if (!lu) {
         if (!facultatif) erreurs[nom] = MANQUE[type];
+      } else if ('attente' in lu) {
+        Object.assign(complement.valeurs, lu.attente);
       } else if ('erreur' in lu) {
         erreurs[nom] = lu.erreur;
         if (lu.recherche) complement.recherches[nom] = lu.recherche;
         if (lu.saisie) complement.valeurs[nom] = lu.saisie;
+        // Ce qui est retenu d'une liste reste lisible quand elle est refermée.
+        if (Array.isArray(lu.saisie) && lu.saisie.length > 0) complement.libelles[nom] = lu.saisie.join(', ');
+        if (lu.redemander) redemandes.push(nom);
       } else {
         Object.assign(complement.valeurs, lu.valeurs);
         complement.libelles[nom] = lu.libelle;
+      }
+    }
+    if (outil.genre === 'action' && outil.controler) {
+      for (const [nom, raison] of Object.entries(await outil.controler(complement.valeurs))) {
+        erreurs[nom] ??= raison;
+        delete complement.libelles[nom];
       }
     }
     let reste: string[] = [];
@@ -3913,7 +3985,7 @@ export class ComplementsService {
       // La valeur refusée reste dans le champ, sans passer pour acceptée.
       for (const nom of Object.keys(erreurs)) delete complement.libelles[nom];
     }
-    return { complement, erreurs, reste };
+    return { complement, erreurs, reste, redemandes };
   }
 
   /** Règles de l'API puis préparation, sans rien enregistrer : un refus se voit avant la carte. */
@@ -3957,6 +4029,8 @@ export class ComplementsService {
           ? { valeurs: { [nom]: option.valeur }, libelle: option.libelle }
           : { erreur: `« ${valeur.slice(0, 40)} » n’est pas dans la liste.` };
       }
+      case 'liste':
+        return null; // Lue par `lireListe`.
       case 'personne':
         return this.identifier(nom, valeur, 'Personne introuvable : choisissez-en une autre.', async () => {
           const trouvees = await this.chercher<{ idp: string; nom: string; prenom: string; matricule: number }>('rechercher_personnes', { recherche: valeur }, utilisateur);
@@ -4031,9 +4105,50 @@ function seul<T>(elements: readonly T[], saisie: string, nommer: (element: T) =>
   return memes.length === 1 ? memes[0] : undefined;
 }
 
+/**
+ * Liste entière choisie à l'écran, ou liste d'aujourd'hui avec ce que le modèle ajoute et retire. Un nom inconnu
+ * n'est accepté que de l'utilisateur, à l'écran et avec le droit de l'ajouter : le modèle peut mal l'écrire.
+ */
+async function lireListe(
+  { nom, ajout, ecarts }: Champ, options: readonly OptionChamp[], valeurs: Valeurs, connues: Valeurs, saisi: boolean, { permissions }: UtilisateurAuthentifie,
+): Promise<Lecture> {
+  const donnees = (parametre?: string) => (parametre && Array.isArray(valeurs[parametre]) ? valeurs[parametre] : []);
+  const entiere = nom in valeurs && (saisi || !ecarts);
+  const ajoutes = entiere ? donnees(nom) : [...donnees(ecarts?.ajoutes), ...donnees(nom)];
+  const retires = entiere ? [] : donnees(ecarts?.retires);
+  if (!entiere && ajoutes.length + retires.length === 0) return null;
+  const depart = entiere ? [] : await ecarts?.depart(connues);
+  if (ecarts && !depart) return { attente: { [ecarts.ajoutes]: ajoutes, [ecarts.retires]: retires } };
+
+  const connus = new Map(options.map(({ valeur }) => [cleTexte(valeur), valeur]));
+  const choisis = new Map((depart ?? []).map((valeur) => [cleTexte(valeur), valeur]));
+  /** Le modèle peut tout écrire d'un bloc : « Radiologie, Échographie ». */
+  const separer = (texte: string) => (saisi && entiere) || connus.has(cleTexte(texte)) ? [texte] : texte.split(/[,;\n]/).map((mot) => mot.trim()).filter(Boolean);
+  const nouveau = saisi && entiere && ajout !== undefined && permissions.includes(ajout);
+  const inconnus: string[] = [];
+  for (const texte of ajoutes.flatMap(separer)) {
+    const cle = cleTexte(texte);
+    const connu = connus.get(cle) ?? (nouveau && cle ? texte.trim().replace(/\s+/g, ' ') : undefined);
+    if (connu) choisis.set(cle, connu);
+    else inconnus.push(texte);
+  }
+  const absents = retires.flatMap(separer).filter((texte) => !choisis.delete(cleTexte(texte)));
+  const saisie = [...choisis.values()].sort((a, b) => a.localeCompare(b, 'fr'));
+  const citer = (noms: string[]) => noms.map((texte) => `« ${texte.slice(0, 40)} »`).join(', ');
+  const refus = [
+    ...(inconnus.length ? [`${citer(inconnus)} : pas dans la liste.`] : []),
+    ...(absents.length ? [`${citer(absents)} : pas parmi les valeurs actuelles.`] : []),
+  ];
+  if (refus.length > 0) return { erreur: refus.join(' '), recherche: inconnus[0]?.slice(0, TEXTE_MAX), saisie, redemander: !entiere };
+  if (saisie.length === 0) return { erreur: MANQUE.liste, redemander: !entiere };
+  return { valeurs: { [nom]: saisie }, libelle: saisie.join(', ') };
+}
+
 async function afficher(
-  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats }: Champ, options: readonly OptionChamp[],
+  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
+  options: readonly OptionChamp[], connues: Valeurs, { permissions }: UtilisateurAuthentifie,
 ): Promise<ChampAffiche> {
+  const coches = await ecarts?.depart(connues);
   return {
     type, nom, libelle, question, obligatoire: !facultatif,
     ...(liste && { options: options.map((option) => ({ valeur: option.valeur, libelle: option.libelle })) }),
@@ -4044,6 +4159,9 @@ async function afficher(
     ...(vidable && { vidable }),
     ...(suggestions && { suggestions: (await suggestions()).slice(0, SUGGESTIONS_MAX) }),
     ...(etats && { etats }),
+    ...(groupe && { groupe }),
+    ...(ajout && permissions.includes(ajout) && { ajout: true }),
+    ...(coches && { coches }),
   };
 }
 
@@ -4155,7 +4273,7 @@ describe('Ce qui manque', () => {
   it('propose les facultatifs demandés, avec les valeurs qui existent', async () => {
     const complement = await demander('rechercher_prestataires', { prestation: 'echographie' }, ['ville', 'inconnu']);
     expect(complement).toMatchObject({ demandes: ['ville'], valeurs: { prestation: 'Échographie' } });
-    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
+    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie'], ['En cours', 'Expire bientôt', 'Expirée']]);
     expect((await demander('rechercher_attestations', {}, ['du'])).demandes).toEqual(['periode']);
   });
 
@@ -5517,6 +5635,7 @@ import { ACTION_METIER_METADATA } from '../../../infrastructure/journalisation/a
 import { PERMISSIONS_METADATA } from '../../securite/authorization/require-permissions.decorator.js';
 import type { Outil, OutilAction } from '../domain/outil.js';
 import { OutilsAttestations } from './attestations.outils.js';
+import { OutilsPrestataires } from './prestataires.outils.js';
 import { OutilsReferentiels } from './referentiels.outils.js';
 
 /**
@@ -5531,7 +5650,6 @@ const EXCLUES: [RegExp, string][] = [
   [/ \/notifications\//, 'marquer comme lu : se fait en ouvrant le panneau'],
 ];
 const A_VENIR: [RegExp, string][] = [
-  [/ \/providers(\/|$)/, '6c'],
   [/ \/(agents|agent-families)(\/|$)/, '6d'],
 ];
 
@@ -5544,7 +5662,7 @@ interface Route {
 const MODULES = join(process.cwd(), 'src', 'modules');
 const routes: Route[] = [];
 const absent = null as never;
-const outils = [OutilsReferentiels, OutilsAttestations].flatMap(
+const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires].flatMap(
   (Classe) => new (Classe as unknown as new (...a: never[]) => { outils: readonly Outil[] })(...Array<never>(21).fill(absent)).outils,
 );
 const actions = outils.filter((outil): outil is OutilAction<never> => outil.genre === 'action');
@@ -5580,7 +5698,7 @@ it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
 });
 
 it('reprend les droits et le libellé de journal de la route', () => {
-  expect(actions).toHaveLength(21);
+  expect(actions).toHaveLength(24);
   for (const { nom, route, permissions, libelleJournal } of actions) {
     const reelle = routes.find(({ cle }) => cle === route);
     expect([nom, reelle?.droits, reelle?.journal]).toEqual([nom, permissions, libelleJournal]);
@@ -6675,19 +6793,28 @@ Code tel qu’il est dans `src/`, en différence avec la livraison 6a.
 /** Ce que l'écran affiche avec ses propres boutons. Seule cette référence est gardée : la page relit l'état actuel. */
 export type DocumentAffiche =
   | { type: 'attestation'; attestation: number }
+  | { type: 'prestataire'; prestataire: number }
   | { type: 'journal'; du: string; au: string };
 
+export const TYPES_DOCUMENT = ['attestation', 'prestataire', 'journal'] as const satisfies readonly DocumentAffiche['type'][];
+
 const estDocument = (valeur: unknown): valeur is DocumentAffiche =>
-  valeur !== null && typeof valeur === 'object' && 'type' in valeur && (valeur.type === 'attestation' || valeur.type === 'journal');
+  valeur !== null && typeof valeur === 'object' && 'type' in valeur && TYPES_DOCUMENT.some((type) => type === valeur.type);
 
 /** Document gardé dans la colonne `complement` d'un message, qui contient sinon une demande à compléter. */
 export const lireDocument = (brut: unknown): DocumentAffiche | null => (estDocument(brut) ? brut : null);
 
 /** Trace relue par le modèle aux questions suivantes. */
-export const texteDocument = (document: DocumentAffiche): string =>
-  document.type === 'attestation'
-    ? `Fiche de l’attestation ${document.attestation} affichée, avec ses boutons.`
-    : `Journal de ${document.du} à ${document.au} affiché, avec son bouton de téléchargement.`;
+export function texteDocument(document: DocumentAffiche): string {
+  switch (document.type) {
+    case 'attestation':
+      return `Fiche de l’attestation ${document.attestation} affichée, avec ses boutons.`;
+    case 'prestataire':
+      return `Fiche du prestataire (identifiant ${document.prestataire}) affichée, avec sa convention.`;
+    case 'journal':
+      return `Journal de ${document.du} à ${document.au} affiché, avec son bouton de téléchargement.`;
+  }
+}
 ```
 
 #### Nouveau : `src/modules/assistant/domain/etat-affiche.ts`
@@ -8530,7 +8657,1603 @@ it('prévient les autres comme la page, une fois par décision exécutée', asyn
      return finir('requires_action');
 ```
 
-### Étapes 6c et 6d : actions du prototype
+### Étape 6c : prestataires
+
+Code tel qu’il est dans `src/`, en différence avec la livraison 6b.
+
+#### Nouveau : `src/modules/assistant/domain/convention.ts`
+
+```ts
+import { jour } from './etat-affiche.js';
+
+export const ETATS_CONVENTION = ['EN_COURS', 'A_RENOUVELER', 'EXPIREE'] as const;
+export type EtatConvention = (typeof ETATS_CONVENTION)[number];
+
+export const NOMS_CONVENTION: Record<EtatConvention, string> = {
+  EN_COURS: 'En cours', A_RENOUVELER: 'Expire bientôt', EXPIREE: 'Expirée',
+};
+
+/** Même règle que la page Prestataires : valable jusqu'au soir du dernier jour, à renouveler dans les 60 jours. */
+const JOURS_AVANT_FIN = 60;
+
+export function etatConvention(fin: Date, aujourdhui: string): EtatConvention {
+  const jours = (Date.parse(jour(fin)!) - Date.parse(aujourdhui)) / 86_400_000;
+  if (jours < 0) return 'EXPIREE';
+  return jours < JOURS_AVANT_FIN ? 'A_RENOUVELER' : 'EN_COURS';
+}
+```
+
+#### Nouveau : `src/modules/assistant/outils/prestataires.outils.ts`
+
+```ts
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { dateAujourdhuiAntananarivo } from '../../../common/date.util.js';
+import { cleTexte } from '../../../common/utils/cle-texte.js';
+import { FileStorageService } from '../../../infrastructure/storage/file-storage.service.js';
+import { LocationRepository } from '../../location/repositories/location.repository.js';
+import { PrestationRepository } from '../../prestation/repositories/prestation.repository.js';
+import { ProviderCategoryRepository } from '../../provider-category/repositories/provider-category.repository.js';
+import { ProviderRepository } from '../../provider/repositories/provider.repository.js';
+import type { ChoixPrestations, ReadProvider } from '../../provider/types/provider.types.js';
+import { UpdateProviderConventionUseCase } from '../../provider/use-cases/provider-convention.update.js';
+import { SaveProviderUseCase } from '../../provider/use-cases/provider.save.js';
+import { UpdateProviderUseCase } from '../../provider/use-cases/provider.update.js';
+import { PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+import { ValeurRefusee, type Champ } from '../domain/complement.js';
+import { etatConvention, NOMS_CONVENTION } from '../domain/convention.js';
+import { enClair, jour } from '../domain/etat-affiche.js';
+import { nommerManquants } from '../domain/limite.js';
+import {
+  action, consultation, entier, schema, type ContexteOutil, type LigneProposition, type Outil, type Proposition,
+} from '../domain/outil.js';
+import { CreerPrestataireArgs, ModifierPrestataireArgs, PrestataireArgs } from '../dtos/arguments-outils.dto.js';
+
+const { prestataires: DROITS, prestations: DROITS_PRESTATIONS, lieux, categories } = PERMISSIONS;
+const CONSULTE = [DROITS.lire, lieux.lire, categories.lire, DROITS_PRESTATIONS.lire];
+const STATUTS = { PRIVE: 'Privé', PUBLIC: 'Public' } as const;
+const CHAMP_FICHIER = { libelle: 'Convention signée (PDF)' };
+
+/** Informations d'un prestataire, sans ses prestations ni sa convention PDF. */
+type Fiche = Omit<ReadProvider, 'id' | 'prestations' | 'version'>;
+const NOMS_CHAMPS = {
+  nom: 'Nom', statut: 'Statut', categorieID: 'Catégorie', lieuID: 'Lieu', adresse: 'Adresse', nif: 'NIF', stat: 'STAT',
+  dateDebutConvention: 'Début de convention', dateFinConvention: 'Fin de convention',
+  echeanceRenouvellement: 'Échéance de renouvellement', echeanceResiliation: 'Échéance de résiliation', observation: 'Observation',
+} as const satisfies Record<keyof Fiche, string>;
+const CHAMPS_FICHE = Object.keys(NOMS_CHAMPS) as (keyof Fiche)[];
+
+const champPrestataire = (question: string): Champ => ({ type: 'prestataire', nom: 'prestataireID', libelle: 'Prestataire', question });
+const periode = (debut: Date, fin: Date) => `Du ${enClair(jour(debut)!)} au ${enClair(jour(fin)!)}`;
+const enJour = (valeur: unknown) => (valeur === undefined ? undefined : jour(new Date(valeur as string | Date))!);
+/** Un texte vidé à l'écran efface la valeur. */
+const ouNul = (texte: string | null | undefined) => (texte === undefined ? undefined : texte || null);
+
+/** Prestataires et conventions : les opérations sont celles de l'API, les contrôles se font avant d'afficher la carte. */
+@Injectable()
+export class OutilsPrestataires {
+  constructor(
+    private readonly prestataires: ProviderRepository,
+    private readonly lieux: LocationRepository,
+    private readonly categories: ProviderCategoryRepository,
+    private readonly prestations: PrestationRepository,
+    private readonly creation: SaveProviderUseCase,
+    private readonly modification: UpdateProviderUseCase,
+    private readonly convention: UpdateProviderConventionUseCase,
+    private readonly stockage: FileStorageService,
+  ) {}
+
+  /** Mêmes champs pour créer et modifier. À la création, ils sont demandés par petits groupes. */
+  private champs(modifier: boolean): Champ[] {
+    const champ = (nom: keyof Fiche, groupe: string, reste: Omit<Champ, 'nom' | 'libelle' | 'facultatif'>, facultatif = false): Champ => ({
+      nom, libelle: NOMS_CHAMPS[nom], facultatif: modifier || facultatif, ...reste,
+      ...(modifier ? facultatif && { vidable: true } : { groupe }),
+    });
+    const parId = (elements: { id: number; nom: string }[]) => elements.map(({ id, nom }) => ({ valeur: String(id), libelle: nom }));
+    return [
+      champ('nom', 'Identité', { type: 'texte', question: 'Quel nom ?', longueur: 150 }),
+      champ('statut', 'Identité', {
+        type: 'choix', question: 'Privé ou public ?', options: async () => Object.entries(STATUTS).map(([valeur, libelle]) => ({ valeur, libelle })),
+      }),
+      champ('categorieID', 'Identité', { type: 'choix', question: 'Quelle catégorie ?', options: async () => parId(await this.categories.findAll()) }),
+      champ('lieuID', 'Identité', { type: 'choix', question: 'Quel lieu ?', options: async () => parId(await this.lieux.findAll()) }),
+      champ('nif', 'Coordonnées', { type: 'texte', question: 'Quel NIF ?' }),
+      champ('stat', 'Coordonnées', { type: 'texte', question: 'Quel STAT ?' }),
+      champ('adresse', 'Coordonnées', { type: 'texte', question: 'Quelle adresse ?', longueur: 255 }),
+      champ('dateDebutConvention', 'Convention', { type: 'date', question: 'Début de la convention ?' }),
+      champ('dateFinConvention', 'Convention', { type: 'date', question: 'Fin de la convention ?' }),
+      champ('echeanceRenouvellement', 'Convention', { type: 'texte', question: 'Quelle échéance de renouvellement ?', longueur: 255 }, true),
+      champ('echeanceResiliation', 'Convention', { type: 'texte', question: 'Quelle échéance de résiliation ?', longueur: 255 }, true),
+      {
+        type: 'liste', nom: 'prestations', libelle: 'Prestations', question: 'Quelles prestations ?', facultatif: modifier,
+        ajout: DROITS_PRESTATIONS.creer,
+        options: async () => (await this.prestations.findAll()).map(({ nom }) => ({ valeur: nom, libelle: nom })),
+        ...(modifier
+          ? {
+              ecarts: {
+                ajoutes: 'prestationsAjoutees', retires: 'prestationsRetirees',
+                depart: async ({ prestataireID }) =>
+                  prestataireID === undefined ? undefined : (await this.prestataires.findById(Number(prestataireID))).prestations.map(({ nom }) => nom),
+              },
+            }
+          : { groupe: 'Prestations' }),
+      },
+      champ('observation', 'Prestations', { type: 'texte', question: 'Quelle observation ?', longueur: 1000, long: true }, true),
+    ];
+  }
+
+  readonly outils: readonly Outil[] = [
+    consultation<PrestataireArgs>({
+      nom: 'lire_prestataire',
+      titre: 'Lire la fiche d’un prestataire',
+      description: 'Fiche complète d’un prestataire, pour répondre à une question : coordonnées, NIF, STAT, dates et état de la convention, prestations, observation.',
+      parametres: schema({ prestataireID: entier('Identifiant donné par rechercher_prestataires.') }),
+      champs: [champPrestataire('Quel prestataire ?')],
+      dto: PrestataireArgs,
+      permissions: [DROITS.lire, lieux.lire, categories.lire],
+      executer: async ({ prestataireID }) => {
+        const p = await this.prestataires.findById(prestataireID);
+        const { lieuID, categorieID } = await this.decrire(p);
+        return {
+          id: p.id,
+          nom: p.nom,
+          statut: p.statut,
+          categorie: categorieID,
+          ville: lieuID,
+          adresse: p.adresse,
+          nif: p.nif,
+          stat: p.stat,
+          debutConvention: jour(p.dateDebutConvention),
+          finConvention: jour(p.dateFinConvention),
+          convention: NOMS_CONVENTION[etatConvention(p.dateFinConvention, dateAujourdhuiAntananarivo())],
+          echeanceRenouvellement: p.echeanceRenouvellement,
+          echeanceResiliation: p.echeanceResiliation,
+          prestations: p.prestations.map(({ nom }) => nom),
+          observation: p.observation,
+        };
+      },
+    }),
+
+    consultation<PrestataireArgs>({
+      nom: 'afficher_prestataire',
+      titre: 'Afficher un prestataire et sa convention',
+      description: 'Affiche à l’utilisateur la fiche d’un prestataire, avec les boutons Voir et Télécharger la convention. Pour « montre », « ouvre », « la convention de ». Tu ne reçois pas le contenu.',
+      parametres: schema({ prestataireID: entier('Identifiant donné par rechercher_prestataires.') }),
+      champs: [champPrestataire('Quel prestataire ?')],
+      dto: PrestataireArgs,
+      permissions: [DROITS.lire, lieux.lire, categories.lire],
+      document: ({ prestataireID }) => ({ type: 'prestataire', prestataire: prestataireID }),
+      executer: async ({ prestataireID }) => ({ nom: (await this.prestataires.findById(prestataireID)).nom }),
+    }),
+
+    action<CreerPrestataireArgs>({
+      nom: 'creer_prestataire',
+      titre: 'Créer un prestataire',
+      description: '',
+      champs: this.champs(false),
+      dto: CreerPrestataireArgs,
+      permissions: [DROITS.creer],
+      consulte: CONSULTE,
+      route: 'POST /providers',
+      libelleJournal: 'Création d’un prestataire',
+      fichier: CHAMP_FICHIER,
+      controler: (connues) => this.controler(connues),
+      preparer: async ({ prestations, ...saisie }, contexte) => {
+        const fiche = completer(saisie);
+        const { noms, nouvelles } = await this.choisir(prestations, contexte);
+        await this.exiger(fiche);
+        const texte = await this.decrire(fiche);
+        const convention = { champ: 'Convention', apres: periode(fiche.dateDebutConvention, fiche.dateFinConvention) };
+        return {
+          titre: `Créer le prestataire ${fiche.nom}`,
+          lignes: [
+            ...lignesDe(texte, ['statut', 'categorieID', 'lieuID', 'adresse', 'nif', 'stat']),
+            convention,
+            ...lignesDe(texte, ['echeanceRenouvellement', 'echeanceResiliation']),
+            { champ: 'Prestations', apres: noms.join(', ') },
+            ...lignesDe(texte, ['observation']),
+            ...(nouvelles.length ? [{ champ: 'À savoir', apres: annoncer(nouvelles) }] : []),
+          ],
+        };
+      },
+      executer: async ({ prestations, ...saisie }, contexte) => {
+        const { choix } = await this.choisir(prestations, contexte);
+        const { nom } = await this.avecConvention(contexte, (chemin) => this.creation.execute({ ...completer(saisie), ...choix }, chemin));
+        return `C’est fait : le prestataire ${nom} est créé, avec sa convention.`;
+      },
+    }),
+
+    action<ModifierPrestataireArgs>({
+      nom: 'modifier_prestataire',
+      titre: 'Modifier un prestataire',
+      description: '',
+      champs: [champPrestataire('Quel prestataire ?'), ...this.champs(true)],
+      dto: ModifierPrestataireArgs,
+      permissions: [DROITS.modifier],
+      consulte: CONSULTE,
+      route: 'PATCH /providers/:id',
+      libelleJournal: 'Modification d’un prestataire',
+      controler: (connues) => this.controler(connues),
+      actuels: async ({ prestataireID }) => {
+        const p = await this.prestataires.findById(Number(prestataireID));
+        return { ...(await this.decrire(p)), prestations: p.prestations.map(({ nom }) => nom).join(', ') };
+      },
+      preparer: async (demande, contexte) => (await this.comparer(demande, contexte)).proposition,
+      executer: async (demande, contexte, version) => {
+        const { change } = await this.comparer(demande, contexte);
+        const { nom } = await this.modification.updatePartial(demande.prestataireID, change, version);
+        return `C’est fait : le prestataire ${nom} est modifié.`;
+      },
+    }),
+
+    action<PrestataireArgs>({
+      nom: 'remplacer_convention',
+      titre: 'Remplacer la convention d’un prestataire',
+      description: '',
+      champs: [champPrestataire('Quel prestataire ?')],
+      dto: PrestataireArgs,
+      permissions: [DROITS.modifier],
+      consulte: [DROITS.lire, lieux.lire],
+      route: 'PATCH /providers/:id/convention',
+      libelleJournal: 'Mise à jour de la convention d’un prestataire',
+      fichier: CHAMP_FICHIER,
+      preparer: async ({ prestataireID }) => {
+        const p = await this.prestataires.findById(prestataireID);
+        return {
+          titre: `Remplacer la convention de ${p.nom}`,
+          lignes: [
+            { champ: 'Convention actuelle', apres: periode(p.dateDebutConvention, p.dateFinConvention) },
+            { champ: 'À savoir', apres: 'L’ancien PDF sera supprimé. Les dates ne changent pas : demandez-le à part si la période est nouvelle.' },
+          ],
+          version: p.version,
+        };
+      },
+      executer: async ({ prestataireID }, contexte) => {
+        const { nom } = await this.avecConvention(contexte, (chemin) => this.convention.execute(prestataireID, chemin));
+        return `C’est fait : la convention de ${nom} est remplacée.`;
+      },
+    }),
+  ];
+
+  /** Valeurs telles que l'écran les montre ; `''` si aucune. */
+  private async decrire(p: Fiche): Promise<Record<keyof Fiche, string>> {
+    const [lieu, categorie] = await Promise.all([
+      this.lieux.findAll().then((tous) => tous.find(({ id }) => id === p.lieuID)),
+      this.categories.findAll().then((toutes) => toutes.find(({ id }) => id === p.categorieID)),
+    ]);
+    return {
+      nom: p.nom, statut: STATUTS[p.statut], categorieID: categorie?.nom ?? '', lieuID: lieu?.nom ?? '', adresse: p.adresse, nif: p.nif, stat: p.stat,
+      dateDebutConvention: enClair(jour(p.dateDebutConvention)!), dateFinConvention: enClair(jour(p.dateFinConvention)!),
+      echeanceRenouvellement: p.echeanceRenouvellement ?? '', echeanceResiliation: p.echeanceResiliation ?? '', observation: p.observation ?? '',
+    };
+  }
+
+  /** NIF et STAT uniques, fin après le début : ce que la base refuserait, dit sous le champ et avant la carte. */
+  private async controler(connues: Partial<Record<keyof Fiche | 'prestataireID', unknown>>): Promise<Record<string, string>> {
+    const erreurs: Record<string, string> = {};
+    const actuel = connues.prestataireID === undefined ? undefined : await this.prestataires.findById(Number(connues.prestataireID));
+    if (connues.nif !== undefined || connues.stat !== undefined) {
+      const autres = (await this.prestataires.findAll()).filter(({ id }) => id !== actuel?.id);
+      for (const champ of ['nif', 'stat'] as const) {
+        const pris = connues[champ] !== undefined && autres.find((autre) => autre[champ] === String(connues[champ]).trim());
+        if (pris) erreurs[champ] = `Ce ${NOMS_CHAMPS[champ]} est déjà celui de ${pris.nom}.`;
+      }
+    }
+    const [debutDonne, finDonnee] = [enJour(connues.dateDebutConvention), enJour(connues.dateFinConvention)];
+    const debut = debutDonne ?? enJour(actuel?.dateDebutConvention);
+    const fin = finDonnee ?? enJour(actuel?.dateFinConvention);
+    if ((debutDonne || finDonnee) && debut && fin && fin <= debut) {
+      if (finDonnee) erreurs.dateFinConvention = `Choisissez une date après le début, le ${enClair(debut)}.`;
+      else erreurs.dateDebutConvention = `Choisissez une date avant la fin, le ${enClair(fin)}.`;
+    }
+    return erreurs;
+  }
+
+  /** @throws ValeurRefusee si un contrôle échoue : revérifié à la confirmation, la situation a pu changer. */
+  private async exiger(valeurs: Parameters<OutilsPrestataires['controler']>[0]): Promise<void> {
+    const erreurs = await this.controler(valeurs);
+    if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
+  }
+
+  /**
+   * Prestations désignées par leur nom ; un nom inconnu sera créé avec la fiche.
+   *
+   * @throws ValeurRefusee sans le droit d'ajouter une prestation.
+   */
+  private async choisir(demandees: readonly string[], { utilisateur }: ContexteOutil) {
+    const connues = new Map((await this.prestations.findAll()).map((p) => [cleTexte(p.nom), p]));
+    const parCle = new Map(demandees.map((nom) => [cleTexte(nom), nom]));
+    const nouvelles = [...parCle].filter(([cle]) => !connues.has(cle)).map(([, nom]) => nom);
+    const manquants = nouvelles.length ? nommerManquants([DROITS_PRESTATIONS.creer], utilisateur.permissions) : [];
+    if (manquants.length > 0) {
+      throw new ValeurRefusee({ prestations: `« ${nouvelles[0]} » n’est pas dans la liste. L’ajouter demande le droit « ${manquants[0]} ».` });
+    }
+    const existantes = [...parCle.keys()].flatMap((cle) => connues.get(cle) ?? []);
+    return {
+      noms: [...existantes.map(({ nom }) => nom), ...nouvelles].sort((a, b) => a.localeCompare(b, 'fr')),
+      nouvelles,
+      choix: { prestationIDs: existantes.map(({ id }) => id), nouvellesPrestations: nouvelles } satisfies ChoixPrestations,
+    };
+  }
+
+  /** Seul ce qui change vraiment est montré, puis écrit. */
+  private async comparer({ prestataireID, prestations, ...donnees }: ModifierPrestataireArgs, contexte: ContexteOutil) {
+    const actuel = await this.prestataires.findById(prestataireID);
+    const nouvelle: Fiche = {
+      ...actuel,
+      ...Object.fromEntries(CHAMPS_FICHE.filter((champ) => donnees[champ] !== undefined).map((champ) => [champ, donnees[champ]])),
+      ...(donnees.echeanceRenouvellement !== undefined && { echeanceRenouvellement: ouNul(donnees.echeanceRenouvellement) }),
+      ...(donnees.echeanceResiliation !== undefined && { echeanceResiliation: ouNul(donnees.echeanceResiliation) }),
+      ...(donnees.observation !== undefined && { observation: ouNul(donnees.observation) }),
+    };
+    const [avant, apres] = await Promise.all([this.decrire(actuel), this.decrire(nouvelle)]);
+    const changes = CHAMPS_FICHE.filter((champ) => avant[champ] !== apres[champ]);
+
+    const couvertes = actuel.prestations.map(({ nom }) => nom);
+    const choisies = prestations && (await this.choisir(prestations, contexte));
+    const ajoutees = choisies?.noms.filter((nom) => !couvertes.includes(nom)) ?? [];
+    const retirees = choisies ? couvertes.filter((nom) => !choisies.noms.includes(nom)) : [];
+    const listeChange = ajoutees.length + retirees.length > 0;
+
+    if (changes.length === 0 && !listeChange) {
+      const donnes = [...CHAMPS_FICHE.filter((champ) => donnees[champ] !== undefined), ...(prestations ? ['prestations'] : [])];
+      throw new ValeurRefusee(Object.fromEntries(donnes.map((champ) => [champ, 'C’est déjà la valeur actuelle.'])));
+    }
+    await this.exiger({ prestataireID, ...Object.fromEntries(changes.map((champ) => [champ, nouvelle[champ]])) });
+
+    const lignes: LigneProposition[] = [
+      ...changes.map((champ) => ({ champ: NOMS_CHAMPS[champ], avant: avant[champ] || 'Aucune', apres: apres[champ] || 'Aucune' })),
+      ...(ajoutees.length ? [{ champ: 'Prestations ajoutées', apres: ajoutees.join(', ') }] : []),
+      ...(retirees.length ? [{ champ: 'Prestations retirées', apres: retirees.join(', ') }] : []),
+      ...(listeChange ? [{ champ: 'Prestations gardées', apres: couvertes.filter((nom) => !retirees.includes(nom)).join(', ') || 'Aucune' }] : []),
+      {
+        champ: 'À savoir',
+        apres: [
+          ...(choisies?.nouvelles.length ? [annoncer(choisies.nouvelles)] : []),
+          'Les attestations déjà créées ne changent pas. Le PDF de la convention reste le même : il se remplace à part.',
+        ].join(' '),
+      },
+    ];
+    const proposition: Proposition = { titre: `Modifier le prestataire ${actuel.nom}`, lignes, version: actuel.version };
+    const change = { ...Object.fromEntries(changes.map((champ) => [champ, nouvelle[champ]])), ...(listeChange && choisies?.choix) } as Partial<Fiche> & ChoixPrestations;
+    return { proposition, change };
+  }
+
+  /** Enregistre le PDF, puis le supprime si l'opération échoue, comme la route de l'API. */
+  private async avecConvention<T>({ fichier }: ContexteOutil, operation: (chemin: string) => Promise<T>): Promise<T> {
+    if (!fichier) throw new BadRequestException('Le PDF de la convention est obligatoire.');
+    const chemin = await this.stockage.savePdf({ buffer: fichier.buffer }, 'convention');
+    try {
+      return await operation(chemin);
+    } catch (erreur) {
+      await this.stockage.deletePdf(chemin);
+      throw erreur;
+    }
+  }
+}
+
+/** Fiche à créer : ce qui n'est pas donné vaut `null`. */
+const completer = (saisie: Omit<CreerPrestataireArgs, 'prestations'>): Fiche => ({
+  ...saisie,
+  echeanceRenouvellement: ouNul(saisie.echeanceRenouvellement) ?? null,
+  echeanceResiliation: ouNul(saisie.echeanceResiliation) ?? null,
+  observation: ouNul(saisie.observation) ?? null,
+});
+
+/** Lignes de la carte de création ; ce qui est vide n'est pas montré. */
+const lignesDe = (texte: Record<keyof Fiche, string>, champs: (keyof Fiche)[]): LigneProposition[] =>
+  champs.filter((champ) => texte[champ]).map((champ) => ({ champ: NOMS_CHAMPS[champ], apres: texte[champ] }));
+
+const annoncer = (nouvelles: string[]): string =>
+  `${nouvelles.map((nom) => `« ${nom} »`).join(', ')} ${nouvelles.length > 1 ? 'seront ajoutées' : 'sera ajoutée'} à la liste commune des prestations.`;
+```
+
+#### Nouveau : `src/modules/assistant/outils/prestataires.outils.spec.ts`
+
+```ts
+import { PGlite } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PrismaPGlite } from 'pglite-prisma-adapter';
+import { PrismaClient } from '../../../generated/prisma/client.js';
+import { createAuditExtension } from '../../../infrastructure/audit/audit.extension.js';
+import type { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { LocationRepository } from '../../location/repositories/location.repository.js';
+import { NotificationService } from '../../notification/notification.service.js';
+import { PrestationRepository } from '../../prestation/repositories/prestation.repository.js';
+import { ProviderCategoryRepository } from '../../provider-category/repositories/provider-category.repository.js';
+import { ProviderRepository } from '../../provider/repositories/provider.repository.js';
+import { UpdateProviderConventionUseCase } from '../../provider/use-cases/provider-convention.update.js';
+import { SaveProviderUseCase } from '../../provider/use-cases/provider.save.js';
+import { UpdateProviderUseCase } from '../../provider/use-cases/provider.update.js';
+import { CODES_PERMISSIONS } from '../../securite/permissions/permission-codes.js';
+import { garderValeurs, lireDemande, preparerAction } from '../domain/complement.js';
+import { etatConvention } from '../domain/convention.js';
+import type { OutilAction, OutilConsultation } from '../domain/outil.js';
+import { ActionsService } from '../services/actions.service.js';
+import { ComplementsService } from '../services/complements.service.js';
+import { ExecuteurOutilsService } from '../services/executeur-outils.service.js';
+import { OutilsConsultation } from './consultation.outils.js';
+import { OutilsPrestataires } from './prestataires.outils.js';
+
+/** Les trois actions, avec les vraies opérations de l'API, sur le schéma réel. Seul le disque est simulé. */
+const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
+const avec = (...permissions: string[]): UtilisateurAuthentifie => ({
+  id: 7, keycloakId: null, email: null, nom: 'U', actif: true, roles: [], groupes: [], permissions,
+});
+const admin = avec(...CODES_PERMISSIONS);
+const sansAjout = avec(...CODES_PERMISSIONS.filter((code) => code !== 'prestations.creer'));
+const pdf = { buffer: Buffer.from('%PDF-1.4 essai') };
+
+let db: PGlite;
+let prisma: PrismaClient;
+let executeur: ExecuteurOutilsService;
+let complements: ComplementsService;
+let actions: ActionsService;
+let modification: UpdateProviderUseCase;
+let conversationId: string;
+const journal = vi.fn();
+/** Fichiers présents dans le stockage. */
+const disque = new Set<string>(['ancien.pdf']);
+let fichiers = 0;
+
+beforeAll(async () => {
+  db = new PGlite({ extensions: { btree_gist } });
+  for (const migration of readdirSync(DOSSIER).filter((nom) => !nom.endsWith('.toml')).sort()) {
+    await db.exec(readFileSync(join(DOSSIER, migration, 'migration.sql'), 'utf8'));
+  }
+  await db.exec(`
+    SET TIME ZONE 'UTC';
+    INSERT INTO utilisateur.utilisateur (id, nom) VALUES (7, 'U');
+    INSERT INTO pec.lieux (id, nom) VALUES (1, 'Antsirabe'), (2, 'Toliara');
+    INSERT INTO pec.categories_prestataire (id, nom) VALUES (1, 'Clinique');
+    INSERT INTO pec.prestataires (id, nom, adresse, status_prestataire, nif, stat,
+      dt_debut_convention, dt_fin_convention, convention_path, lieu_id, categorie_id)
+    VALUES (101, 'Clinique du Lac', 'Rue 1', 'privee', 'N1', 'S1', '2026-01-01', '2026-12-31', 'ancien.pdf', 1, 1),
+           (102, 'Hôpital', 'Rue 2', 'public', 'N2', 'S2', '2026-01-01', '2030-01-01', 'c', 2, 1);
+    INSERT INTO pec.prestations (id, nom, cle)
+    VALUES (101, 'Consultation', 'consultation'), (102, 'Radiologie', 'radiologie'), (103, 'Échographie', 'echographie');
+    INSERT INTO pec.prestataire_prestations (prestataire_id, prestation_id) VALUES (101, 101), (101, 103), (102, 102);
+  `);
+  prisma = createAuditExtension(new PrismaClient({ adapter: new PrismaPGlite(db) }), () => 7);
+  const p = prisma as unknown as PrismaService;
+  const n = new NotificationService(p, { declencher: () => undefined } as never);
+  const stockage = {
+    savePdf: async () => { const chemin = `${++fichiers}.pdf`; disque.add(chemin); return chemin; },
+    deletePdf: async (chemin: string) => void disque.delete(chemin),
+  } as never;
+  const [prestataires, lieux, categories, prestations] = [
+    new ProviderRepository(p), new LocationRepository(p), new ProviderCategoryRepository(p), new PrestationRepository(p),
+  ];
+  const absent = null as never;
+  modification = new UpdateProviderUseCase(prestataires, prestations, n);
+  executeur = new ExecuteurOutilsService([
+    ...new OutilsConsultation(absent, prestataires as never, lieux, absent, absent, absent, absent, absent).outils,
+    ...new OutilsPrestataires(
+      prestataires, lieux, categories, prestations, new SaveProviderUseCase(prestataires, prestations, n), modification,
+      new UpdateProviderConventionUseCase(prestataires, stockage, n), stockage,
+    ).outils,
+  ]);
+  complements = new ComplementsService(executeur);
+  actions = new ActionsService(p, executeur, { setAction: journal } as never);
+  conversationId = (await prisma.conversationAssistant.create({ data: { utilisateurId: 7, titre: 'x' } })).id;
+}, 60_000);
+
+afterAll(async () => {
+  await prisma?.$disconnect();
+  await db?.close();
+});
+
+const outil = (nom: string, qui = admin) => executeur.trouver(nom, qui) as OutilAction<never>;
+const demander = (nom: string, valeurs: object, qui = admin) => complements.demander(outil(nom, qui), garderValeurs(valeurs, outil(nom)), [], qui);
+const verifier = (nom: string, valeurs: object, qui = admin) => complements.verifier(outil(nom, qui), garderValeurs(valeurs, outil(nom)), qui);
+const controler = (nom: string, valeurs: object) => complements.controler(outil(nom), garderValeurs(valeurs, outil(nom)), admin);
+const refus = (nom: string, valeurs: object, qui = admin) => verifier(nom, valeurs, qui).then(() => null, (e: { champs?: object }) => e.champs);
+const proposer = async (nom: string, valeurs: object) => actions.proposer(outil(nom), await verifier(nom, valeurs), conversationId, admin);
+const lignes = ({ lignes: l }: { lignes: { champ: string; avant?: string | null; apres: string | null }[] }) =>
+  Object.fromEntries(l.map(({ champ, avant, apres }) => [champ, avant === undefined ? apres : [avant, apres]]));
+const couvertes = async (id: number) =>
+  (await prisma.prestatairePrestation.findMany({ where: { prestataireID: id }, select: { prestation: { select: { nom: true } } } })).map((l) => l.prestation.nom).sort();
+
+let numero = 0;
+const fiche = (plus: object = {}) => ({
+  nom: 'Clinique Modèle', statut: 'PRIVE', categorieID: 'clinique', lieuID: 'Antsirabe', nif: `NIF-${++numero}`, stat: `STAT-${numero}`, adresse: 'Lot 12',
+  dateDebutConvention: '2027-01-01', dateFinConvention: '31/12/2027', prestations: ['Radiologie'], ...plus,
+});
+const nouveau = async (plus: object = {}) => {
+  const { nom } = { nom: `P${numero + 1}`, ...plus };
+  const carte = await proposer('creer_prestataire', fiche({ nom, ...plus }));
+  expect(await actions.confirmer(carte.id, admin, pdf)).toMatchObject({ statut: 'EXECUTEE' });
+  return (await prisma.prestataire.findFirstOrThrow({ where: { nom } })).id;
+};
+
+describe('Créer', () => {
+  it('demande par groupes ce qui manque, sans redemander ce qui est dit', async () => {
+    const complement = await demander('creer_prestataire', { nom: 'Clinique Modèle', statut: 'privé', lieuID: 'antsirabe', nif: 'N1' });
+    expect(complement.demandes).toEqual([
+      'categorieID', 'nif', 'stat', 'adresse', 'dateDebutConvention', 'dateFinConvention', 'echeanceRenouvellement', 'echeanceResiliation', 'prestations', 'observation',
+    ]);
+    expect(complement.valeurs).toMatchObject({ statut: 'PRIVE', lieuID: '1', nif: 'N1' });
+    expect(complement.erreurs).toEqual({ nif: 'Ce NIF est déjà celui de Clinique du Lac.' });
+    expect([...new Set(complement.champs.map(({ groupe }) => groupe))]).toEqual(['Identité', 'Coordonnées', 'Convention', 'Prestations']);
+    expect(complement.champs.find(({ nom }) => nom === 'prestations')).toMatchObject({ type: 'liste', ajout: true, obligatoire: true });
+  });
+
+  it('contrôle un groupe sans parler des suivants', async () => {
+    expect(await controler('creer_prestataire', { nif: 'N1', stat: 'S2' })).toEqual({
+      nif: 'Ce NIF est déjà celui de Clinique du Lac.', stat: 'Ce STAT est déjà celui de Hôpital.',
+    });
+    expect(await controler('creer_prestataire', { dateDebutConvention: '2027-01-01', dateFinConvention: '2027-01-01' })).toEqual({
+      dateFinConvention: 'Choisissez une date après le début, le 01/01/2027.',
+    });
+    expect(await controler('creer_prestataire', { nif: 'libre', stat: 'libre' })).toEqual({});
+  });
+
+  it('refuse une liste vide, un lieu inconnu et une date inexistante', async () => {
+    expect(await refus('creer_prestataire', fiche({ prestations: [] }))).toEqual({ prestations: 'Choisissez au moins une valeur.' });
+    expect(await refus('creer_prestataire', fiche({ lieuID: 'Ailleurs', dateFinConvention: '2027-02-31' }))).toEqual({
+      lieuID: '« Ailleurs » n’est pas dans la liste.', dateFinConvention: 'Cette date n’existe pas : choisissez-en une autre.',
+    });
+  });
+
+  it('crée avec le PDF, la nouvelle prestation et les traces habituelles', async () => {
+    const carte = await proposer('creer_prestataire', fiche({ prestations: ['radiologie', 'Kinésithérapie'], echeanceRenouvellement: 'Deux mois avant' }));
+    expect(carte).toMatchObject({ titre: 'Créer le prestataire Clinique Modèle', fichier: { libelle: 'Convention signée (PDF)', tailleMax: 10 * 1024 * 1024 } });
+    expect(lignes(carte)).toEqual({
+      Statut: 'Privé', Catégorie: 'Clinique', Lieu: 'Antsirabe', Adresse: 'Lot 12', NIF: `NIF-${numero}`, STAT: `STAT-${numero}`,
+      Convention: 'Du 01/01/2027 au 31/12/2027', 'Échéance de renouvellement': 'Deux mois avant', Prestations: 'Kinésithérapie, Radiologie',
+      'À savoir': '« Kinésithérapie » sera ajoutée à la liste commune des prestations.',
+    });
+    expect(await prisma.prestation.count()).toBe(3);
+
+    const avant = new Set(disque);
+    expect(await actions.confirmer(carte.id, admin, pdf)).toMatchObject({ statut: 'EXECUTEE', resultat: 'C’est fait : le prestataire Clinique Modèle est créé, avec sa convention.' });
+    expect(journal).toHaveBeenLastCalledWith('Création d’un prestataire (assistant)');
+    const cree = await prisma.prestataire.findFirstOrThrow({ where: { nom: 'Clinique Modèle' } });
+    expect(cree).toMatchObject({ lieuID: 1, categorieID: 1, echeanceRenouvellement: 'Deux mois avant', echeanceResiliation: null, conventionPath: [...disque].find((f) => !avant.has(f)) });
+    expect(await couvertes(cree.id)).toEqual(['Kinésithérapie', 'Radiologie']);
+  });
+
+  it('garde la carte utilisable tant que le PDF manque ou est faux', async () => {
+    const carte = await proposer('creer_prestataire', fiche({ nom: 'Avec PDF' }));
+    await expect(actions.confirmer(carte.id, admin)).rejects.toThrow('Choisissez le PDF pour confirmer.');
+    await expect(actions.confirmer(carte.id, admin, { buffer: Buffer.from('PK docx') })).rejects.toThrow('n’est pas un PDF');
+    expect(await actions.confirmer(carte.id, admin, pdf)).toMatchObject({ statut: 'EXECUTEE' });
+  });
+
+  it('ne garde aucun fichier si le NIF est pris entre-temps, avant ou pendant l’écriture', async () => {
+    const carte = await proposer('creer_prestataire', fiche({ nif: 'PRIS', nom: 'Second' }));
+    await nouveau({ nif: 'PRIS', nom: 'Premier' });
+    const avant = [...disque];
+    expect(await actions.confirmer(carte.id, admin, pdf)).toMatchObject({ statut: 'ECHOUEE', resultat: 'Ce NIF est déjà celui de Premier.' });
+    // Refus de la base elle-même : le fichier déjà écrit est retiré.
+    const creer = outil('creer_prestataire');
+    const arguments_ = await executeur.valider(creer, { ...fiche({ nif: 'PRIS' }), dateFinConvention: '2027-12-31', categorieID: 1, lieuID: 1 }, admin);
+    await expect(creer.executer(arguments_, { utilisateur: admin, fichier: pdf })).rejects.toThrow();
+    expect([...disque]).toEqual(avant);
+  });
+
+  it('n’ajoute une prestation que choisie à l’écran, et avec le droit', async () => {
+    const devinee = await demander('creer_prestataire', fiche({ prestations: ['Radiologi', 'Consultation'] }));
+    expect(devinee).toMatchObject({
+      demandes: expect.arrayContaining(['prestations']), recherches: { prestations: 'Radiologi' }, valeurs: { prestations: ['Consultation'] },
+      erreurs: { prestations: '« Radiologi » : pas dans la liste.' },
+    });
+    expect(await refus('creer_prestataire', fiche({ prestations: ['Scanner'] }), sansAjout)).toEqual({ prestations: '« Scanner » : pas dans la liste.' });
+    const { champs } = await demander('creer_prestataire', {}, sansAjout);
+    expect(champs.find(({ nom }) => nom === 'prestations')).not.toHaveProperty('ajout');
+    // Droit retiré entre la carte et le clic.
+    const carte = await proposer('creer_prestataire', fiche({ prestations: ['Scanner'] }));
+    expect(await actions.confirmer(carte.id, sansAjout, pdf)).toMatchObject({ statut: 'ECHOUEE', resultat: expect.stringContaining('demande le droit') });
+    expect(await prisma.prestation.count({ where: { cle: 'scanner' } })).toBe(0);
+  });
+});
+
+describe('Modifier', () => {
+  it('ajoute et retire sans toucher au reste', async () => {
+    const id = await nouveau({ prestations: ['Consultation', 'Échographie'] });
+    const { nom } = await prisma.prestataire.findUniqueOrThrow({ where: { id } });
+    const compris = await demander('modifier_prestataire', { prestataireID: nom, prestationsAjoutees: 'radiologie', dateFinConvention: '2028-12-31' });
+    expect(compris).toMatchObject({ demandes: [], valeurs: { prestataireID: id, prestations: ['Consultation', 'Échographie', 'Radiologie'] } });
+    const carte = await actions.proposer(outil('modifier_prestataire'), compris, conversationId, admin);
+    expect(lignes(carte)).toEqual({
+      'Fin de convention': ['31/12/2027', '31/12/2028'], 'Prestations ajoutées': 'Radiologie', 'Prestations gardées': 'Consultation, Échographie',
+      'À savoir': expect.stringContaining('Les attestations déjà créées ne changent pas.'),
+    });
+    expect(carte.fichier).toBeUndefined();
+    expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'EXECUTEE' });
+    expect(journal).toHaveBeenLastCalledWith('Modification d’un prestataire (assistant)');
+    expect(await couvertes(id)).toEqual(['Consultation', 'Radiologie', 'Échographie']);
+
+    const retrait = await demander('modifier_prestataire', { prestataireID: id, prestationsRetirees: ['Consultation'], prestationsAjoutees: ['Radiologie'] });
+    expect(retrait.valeurs.prestations).toEqual(['Échographie', 'Radiologie']);
+  });
+
+  it('dit ce qui n’est pas reconnu, avec les prestations actuelles cochées', async () => {
+    expect(await demander('modifier_prestataire', { prestataireID: 101, prestationsAjoutees: ['Radio X'], prestationsRetirees: ['Chirurgie'] })).toMatchObject({
+      demandes: ['prestations'], valeurs: { prestations: ['Consultation', 'Échographie'] }, libelles: { prestations: 'Consultation, Échographie' },
+      erreurs: { prestations: '« Radio X » : pas dans la liste. « Chirurgie » : pas parmi les valeurs actuelles.' },
+    });
+  });
+
+  it('garde ce qui est à ajouter jusqu’au choix du prestataire', async () => {
+    const attente = await demander('modifier_prestataire', { prestataireID: 'clinique', prestationsAjoutees: ['Radiologie'] });
+    expect(attente).toMatchObject({ demandes: ['prestataireID'], recherches: { prestataireID: 'clinique' }, valeurs: { prestationsAjoutees: ['Radiologie'] } });
+    expect(await verifier('modifier_prestataire', { ...attente.valeurs, prestataireID: 101 })).toMatchObject({
+      demandes: [], valeurs: { prestations: ['Consultation', 'Échographie', 'Radiologie'] },
+    });
+    // Un nom inconnu se corrige sur la carte suivante, qui montre les prestations actuelles.
+    expect(await verifier('modifier_prestataire', { prestataireID: 101, prestationsAjoutees: ['Radio X'] })).toMatchObject({
+      demandes: ['prestations'], erreurs: { prestations: '« Radio X » : pas dans la liste.' }, actuels: { prestations: 'Consultation, Échographie' },
+    });
+  });
+
+  it('demande ce qui change, et refuse ce qui ne change rien', async () => {
+    const complement = await demander('modifier_prestataire', { prestataireID: 'Clinique du Lac' });
+    expect(complement.actuels).toMatchObject({ nom: 'Clinique du Lac', lieuID: 'Antsirabe', observation: '', prestations: 'Consultation, Échographie' });
+    expect(complement.demandes).toHaveLength(13);
+    expect(complement.champs.find(({ nom }) => nom === 'prestations')?.coches).toEqual(['Consultation', 'Échographie']);
+    expect(await refus('modifier_prestataire', { prestataireID: 101, nif: 'N1', prestations: ['Consultation', 'Échographie'] })).toEqual({
+      nif: 'C’est déjà la valeur actuelle.', prestations: 'C’est déjà la valeur actuelle.',
+    });
+    expect(await refus('modifier_prestataire', { prestataireID: 101, nif: 'N2', dateDebutConvention: '2027-05-01' })).toEqual({
+      nif: 'Ce NIF est déjà celui de Hôpital.', dateDebutConvention: 'Choisissez une date avant la fin, le 31/12/2026.',
+    });
+  });
+
+  it('efface une information facultative', async () => {
+    const id = await nouveau({ observation: 'Ancienne' });
+    const carte = await proposer('modifier_prestataire', { prestataireID: id, observation: '' });
+    expect(lignes(carte)).toMatchObject({ Observation: ['Ancienne', 'Aucune'] });
+    await actions.confirmer(carte.id, admin);
+    expect((await prisma.prestataire.findUniqueOrThrow({ where: { id } })).observation).toBeNull();
+  });
+
+  it('ne fait rien si la fiche a changé depuis la carte', async () => {
+    const id = await nouveau();
+    const carte = await proposer('modifier_prestataire', { prestataireID: id, adresse: 'Rue neuve' });
+    await modification.updatePartial(id, { observation: 'Autre personne' });
+    expect(await actions.confirmer(carte.id, admin)).toMatchObject({ statut: 'ECHOUEE', resultat: expect.stringContaining('Les données ont changé') });
+    expect((await prisma.prestataire.findUniqueOrThrow({ where: { id } })).adresse).toBe('Lot 12');
+  });
+});
+
+describe('Remplacer la convention', () => {
+  it('remplace le PDF, supprime l’ancien et refuse une seconde carte devenue fausse', async () => {
+    const [carte, autre] = [await proposer('remplacer_convention', { prestataireID: 101 }), await proposer('remplacer_convention', { prestataireID: 101 })];
+    expect(lignes(carte)).toMatchObject({ 'Convention actuelle': 'Du 01/01/2026 au 31/12/2026', 'À savoir': expect.stringContaining('L’ancien PDF sera supprimé.') });
+    expect(await actions.confirmer(carte.id, admin, pdf)).toMatchObject({ statut: 'EXECUTEE' });
+    expect(journal).toHaveBeenLastCalledWith('Mise à jour de la convention d’un prestataire (assistant)');
+    const { conventionPath } = await prisma.prestataire.findUniqueOrThrow({ where: { id: 101 } });
+    expect([disque.has('ancien.pdf'), disque.has(conventionPath)]).toEqual([false, true]);
+    const avant = [...disque];
+    expect(await actions.confirmer(autre.id, admin, pdf)).toMatchObject({ statut: 'ECHOUEE' });
+    expect([...disque]).toEqual(avant);
+  });
+});
+
+describe('Consulter', () => {
+  const lire = async (nom: string, bruts: object) => {
+    const lecture = executeur.trouver(nom, admin) as OutilConsultation<never>;
+    return lecture.executer(await executeur.valider(lecture, bruts, admin), { utilisateur: admin });
+  };
+
+  it('donne la fiche et son document, sans le chemin du PDF', async () => {
+    const lue = await lire('lire_prestataire', { prestataireID: 102 });
+    expect(lue).toMatchObject({ nom: 'Hôpital', statut: 'PUBLIC', categorie: 'Clinique', ville: 'Toliara', finConvention: '2030-01-01', convention: 'En cours', prestations: ['Radiologie'] });
+    expect(JSON.stringify(lue)).not.toMatch(/path/i);
+    const afficher = executeur.trouver('afficher_prestataire', admin) as OutilConsultation<never>;
+    expect(afficher.document!({ prestataireID: 102 } as never)).toEqual({ type: 'prestataire', prestataire: 102 });
+  });
+
+  it('classe une convention comme la page Prestataires', () => {
+    const etat = (fin: string) => etatConvention(new Date(fin), '2026-12-21');
+    expect(['2026-12-20', '2026-12-21', '2027-02-18', '2027-02-19', '2027-03-01'].map(etat)).toEqual(['EXPIREE', 'A_RENOUVELER', 'A_RENOUVELER', 'EN_COURS', 'EN_COURS']);
+  });
+
+  it('cherche par état de convention', async () => {
+    const { elements } = (await lire('rechercher_prestataires', { nom: 'Hôpital', convention: 'EN_COURS' })) as { elements: object[] };
+    expect(elements).toEqual([expect.objectContaining({ id: 102, convention: 'EN_COURS' })]);
+    expect(await lire('rechercher_prestataires', { nom: 'Hôpital', convention: 'EXPIREE' })).toMatchObject({ total: 0 });
+  });
+});
+
+it('dit au modèle de donner les écarts, et lit un paramètre répété comme une liste', () => {
+  const { description } = preparerAction([outil('modifier_prestataire'), outil('creer_prestataire')])!;
+  expect(description).toContain('prestationsAjoutees? = Prestations à ajouter');
+  expect(description).toContain('prestations = Prestations, plusieurs possibles');
+  const { valeurs } = lireDemande({ action: 'x', valeurs: ['A', 'B', 'C'].map((valeur) => ({ parametre: 'prestations', valeur })) });
+  expect(garderValeurs({ ...valeurs, nom: ['Un', 'Deux'] }, outil('creer_prestataire'))).toEqual({ prestations: ['A', 'B', 'C'], nom: 'Deux' });
+});
+
+it('refuse sans le droit, en le nommant', () => {
+  for (const [nom, code] of [['creer_prestataire', 'prestataires.creer'], ['modifier_prestataire', 'prestataires.modifier'], ['remplacer_convention', 'prestataires.modifier'], ['creer_prestataire', 'categories.lire']]) {
+    expect(() => outil(nom, avec(...CODES_PERMISSIONS.filter((c) => c !== code)))).toThrow(/demande un droit que vous n’avez pas/);
+  }
+});
+```
+
+#### Modifié : `src/modules/assistant/domain/complement.ts`
+
+```diff
+@@ -1,2 +1,3 @@
+ import { BadRequestException } from '@nestjs/common';
++import type { PermissionCode } from '../../securite/permissions/permission-codes.js';
+ import type { EtatAffiche } from './etat-affiche.js';
+@@ -4,3 +5,3 @@ import { schema, texte, type Outil, type OutilConsultation } from './outil.js';
+ 
+-export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'personne', 'prestataire', 'attestation'] as const;
++export const TYPES_CHAMP = ['periode', 'date', 'texte', 'choix', 'liste', 'personne', 'prestataire', 'attestation'] as const;
+ export type TypeChamp = (typeof TYPES_CHAMP)[number];
+@@ -22,3 +23,5 @@ export interface Champ {
+   facultatif?: boolean;
+-  /** Valeurs possibles d'un `choix`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
++  /** Petit groupe de champs demandés ensemble ; les groupes se suivent dans l'ordre des champs. */
++  groupe?: string;
++  /** Valeurs possibles d'un `choix` ou d'une `liste`, lues au moment de l'affichage ; `connues` : champs déjà vérifiés. */
+   options?: (connues: Valeurs) => Promise<OptionChamp[]>;
+@@ -38,2 +41,14 @@ export interface Champ {
+   etats?: readonly EtatAffiche[];
++  /** Droit d'ajouter à une `liste` un nom qui n'est pas dans ses options. Seul l'utilisateur peut le faire, à l'écran. */
++  ajout?: PermissionCode;
++  /** `liste` à modifier : le modèle dit seulement ce qui change, le reste est gardé. */
++  ecarts?: EcartsListe;
++}
++
++export interface EcartsListe {
++  /** Paramètres donnés par le modèle à la place de la liste entière. */
++  ajoutes: string;
++  retires: string;
++  /** Liste d'aujourd'hui ; absente tant que la fiche n'est pas choisie. */
++  depart: (connues: Valeurs) => Promise<string[] | undefined>;
+ }
+@@ -45,3 +60,3 @@ export interface Bornes {
+ 
+-export type Valeurs = Record<string, string | number>;
++export type Valeurs = Record<string, string | number | string[]>;
+ 
+@@ -62,2 +77,7 @@ export interface ChampAffiche {
+   etats?: readonly EtatAffiche[];
++  groupe?: string;
++  /** Vrai si l'utilisateur peut ajouter un nom absent de la `liste`. */
++  ajout?: boolean;
++  /** Éléments cochés au départ d'une `liste` à modifier. */
++  coches?: string[];
+ }
+@@ -99,3 +119,3 @@ const VALEURS = {
+     parametre: texte('Nom exact du paramètre.'),
+-    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient.'),
++    valeur: texte('Sa valeur. Si l’identifiant est inconnu, le nom écrit par l’utilisateur convient. Plusieurs valeurs : répète le paramètre.'),
+   }),
+@@ -106,3 +126,8 @@ export const PREPARER_ACTION = 'preparer_action';
+ /** Format attendu, dit au modèle seulement quand le libellé ne suffit pas. */
+-const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne' };
++const FORMATS: Partial<Record<TypeChamp, string>> = { date: ', AAAA-MM-JJ', attestation: ', numéro ou nom de la personne', liste: ', plusieurs possibles' };
++
++const ligneParametre = ({ nom, libelle, type, facultatif, vidable, ecarts }: Champ): string =>
++  ecarts
++    ? `${ecarts.ajoutes}? = ${libelle} à ajouter${FORMATS.liste} ; ${ecarts.retires}? = ${libelle} à retirer${FORMATS.liste}`
++    : `${nom}${facultatif ? '?' : ''} = ${libelle}${FORMATS[type] ?? ''}${vidable ? ', vide pour effacer' : ''}`;
+ 
+@@ -114,6 +139,3 @@ export function preparerAction(actions: readonly Outil[]) {
+   if (actions.length === 0) return null;
+-  const lignes = actions.map(({ nom, titre, champs }) => {
+-    const parametres = champs.map((champ) => `${champ.nom}${champ.facultatif ? '?' : ''} = ${champ.libelle}${FORMATS[champ.type] ?? ''}${champ.vidable ? ', vide pour effacer' : ''}`);
+-    return `- ${nom} : ${titre} (${parametres.join(' ; ')})`;
+-  });
++  const lignes = actions.map(({ nom, titre, champs }) => `- ${nom} : ${titre} (${champs.map(ligneParametre).join(' ; ')})`);
+   return {
+@@ -146,9 +168,22 @@ export const COMPLETER_DEMANDE = {
+ 
+-/** Valeurs simples seulement : le reste vient d'une erreur du modèle ou de la page. Un texte vide ne compte que s'il efface. */
++const LISTE_MAX = 100;
++
++/**
++ * Textes et nombres, ou listes de textes pour un champ `liste` : le reste vient d'une erreur du modèle ou de la page.
++ * Un texte vide ne compte que s'il efface ; une liste vide est gardée pour être refusée.
++ */
+ export const garderValeurs = (bruts: unknown, outil?: Outil): Valeurs => {
+   const vidables = outil?.champs.filter(({ vidable }) => vidable).map(({ nom }) => nom) ?? [];
++  const listes = outil?.champs.filter(({ type }) => type === 'liste').flatMap(({ nom, ecarts }) => [nom, ecarts?.ajoutes, ecarts?.retires]) ?? [];
+   return Object.fromEntries(
+-    Object.entries((bruts ?? {}) as object).filter(
+-      ([nom, valeur]) => (typeof valeur === 'string' && (valeur.trim() !== '' || vidables.includes(nom))) || Number.isFinite(valeur),
+-    ),
++    Object.entries((bruts ?? {}) as Record<string, unknown>).flatMap(([nom, brut]): [string, Valeurs[string]][] => {
++      if (listes.includes(nom)) {
++        const textes = (Array.isArray(brut) ? brut : [brut]).filter((v) => typeof v === 'string' && v.trim() !== '') as string[];
++        return textes.length > 0 || Array.isArray(brut) ? [[nom, textes.slice(0, LISTE_MAX)]] : [];
++      }
++      // Paramètre répété par erreur : la dernière valeur compte.
++      const valeur: unknown = Array.isArray(brut) ? brut.at(-1) : brut;
++      if (typeof valeur === 'string') return valeur.trim() !== '' || vidables.includes(nom) ? [[nom, valeur]] : [];
++      return Number.isFinite(valeur) ? [[nom, valeur as number]] : [];
++    }),
+   );
+@@ -159,9 +194,12 @@ export function lireDemande(bruts: unknown): { outil: string; valeurs: Record<st
+   const { action, outil = action, valeurs, demander } = (bruts ?? {}) as Record<string, unknown>;
+-  const paires = (Array.isArray(valeurs) ? valeurs : []).map((paire) => {
++  /** Un paramètre répété donne une liste. */
++  const lues = new Map<string, unknown>();
++  for (const paire of Array.isArray(valeurs) ? valeurs : []) {
+     const { parametre, valeur } = (paire ?? {}) as { parametre?: unknown; valeur?: unknown };
+-    return [String(parametre), valeur] as const;
+-  });
++    const nom = String(parametre);
++    lues.set(nom, lues.has(nom) ? [lues.get(nom), valeur].flat() : valeur);
++  }
+   return {
+     outil: typeof outil === 'string' ? outil : '',
+-    valeurs: Object.fromEntries(paires),
++    valeurs: Object.fromEntries(lues),
+     demander: Array.isArray(demander) ? demander.filter((nom) => typeof nom === 'string') : [],
+```
+
+#### Modifié : `src/modules/assistant/domain/outil.ts`
+
+```diff
+@@ -18,2 +18,8 @@ export interface ContexteOutil {
+   complet?: boolean;
++  /** Fichier joint à la confirmation, déjà contrôlé. Il ne passe jamais par le modèle. */
++  fichier?: FichierRecu;
++}
++
++export interface FichierRecu {
++  buffer: Buffer;
+ }
+@@ -72,2 +78,9 @@ export interface OutilAction<T extends object = object> extends OutilBase<T> {
+   definitive?: boolean;
++  /** PDF à joindre avec « Confirmer ». */
++  fichier?: { libelle: string };
++  /**
++   * Contrôles sur les valeurs déjà connues, même s'il en manque : un message par champ refusé.
++   * L'écran les demande après chaque groupe de champs.
++   */
++  controler?(connues: Valeurs): Promise<Record<string, string>>;
+   /**
+```
+
+#### Modifié : `src/modules/assistant/domain/document.ts`
+
+```diff
+@@ -3,6 +3,9 @@ export type DocumentAffiche =
+   | { type: 'attestation'; attestation: number }
++  | { type: 'prestataire'; prestataire: number }
+   | { type: 'journal'; du: string; au: string };
+ 
++export const TYPES_DOCUMENT = ['attestation', 'prestataire', 'journal'] as const satisfies readonly DocumentAffiche['type'][];
++
+ const estDocument = (valeur: unknown): valeur is DocumentAffiche =>
+-  valeur !== null && typeof valeur === 'object' && 'type' in valeur && (valeur.type === 'attestation' || valeur.type === 'journal');
++  valeur !== null && typeof valeur === 'object' && 'type' in valeur && TYPES_DOCUMENT.some((type) => type === valeur.type);
+ 
+@@ -12,5 +15,11 @@ export const lireDocument = (brut: unknown): DocumentAffiche | null => (estDocum
+ /** Trace relue par le modèle aux questions suivantes. */
+-export const texteDocument = (document: DocumentAffiche): string =>
+-  document.type === 'attestation'
+-    ? `Fiche de l’attestation ${document.attestation} affichée, avec ses boutons.`
+-    : `Journal de ${document.du} à ${document.au} affiché, avec son bouton de téléchargement.`;
++export function texteDocument(document: DocumentAffiche): string {
++  switch (document.type) {
++    case 'attestation':
++      return `Fiche de l’attestation ${document.attestation} affichée, avec ses boutons.`;
++    case 'prestataire':
++      return `Fiche du prestataire (identifiant ${document.prestataire}) affichée, avec sa convention.`;
++    case 'journal':
++      return `Journal de ${document.du} à ${document.au} affiché, avec son bouton de téléchargement.`;
++  }
++}
+```
+
+#### Modifié : `src/modules/assistant/domain/consigne.ts`
+
+```diff
+@@ -45,3 +45,4 @@ Données
+ - Pour montrer, ouvrir, imprimer ou exporter une attestation ou le journal, appelle afficher_attestation ou
+-  afficher_journal, et n'ajoute rien : l'application affiche les boutons.
++  afficher_journal, et n'ajoute rien : l'application affiche les boutons. De même avec afficher_prestataire pour
++  la fiche ou la convention d'un prestataire ; si tu n'as que son nom, passe par completer_demande.
+ - Cite toujours le numéro d'une attestation (sa « reference »), le matricule ou l'IDP dont tu parles : tu ne revois
+@@ -67,2 +68,4 @@ Modifications
+   appelle preparer_action sans choisir l'attestation à sa place.
++- « Ajoute la radiologie à la clinique X » : donne seulement ce qui s'ajoute ou se retire, jamais la liste entière.
++- Un fichier (convention signée) se joint sur la carte de confirmation : ne le demande pas dans la conversation.
+ - Si preparer_action n'existe pas ou ne connaît pas la demande, appelle signaler_limite.`;
+```
+
+#### Modifié : `src/modules/assistant/dtos/arguments-outils.dto.ts`
+
+```diff
+@@ -1,3 +1,3 @@
+-import { PartialType } from '@nestjs/mapped-types';
+-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
++import { OmitType, PartialType } from '@nestjs/mapped-types';
++import { ArrayNotEmpty, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+ import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
+@@ -13,4 +13,6 @@ import { UpdateDirectionDto } from '../../organizational-structure/dtos/directio
+ import { UpdateServiceCodeDirectionDto, UpdateServiceNomDto } from '../../organizational-structure/dtos/service.dto.js';
+-import { CreatePrestationDto } from '../../prestation/dtos/prestation.dto.js';
++import { CreatePrestationDto, NomsPrestation } from '../../prestation/dtos/prestation.dto.js';
+ import { CreateProviderCategoryDto } from '../../provider-category/dtos/provider-category.dto.js';
++import { CreateProviderDto, UpdateProviderDto } from '../../provider/dtos/provider.dto.js';
++import { ETATS_CONVENTION, type EtatConvention } from '../domain/convention.js';
+ import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
+@@ -30,2 +32,3 @@ export class RecherchePrestatairesArgs {
+   @IsOptional() @IsString() @MaxLength(100) prestation?: string;
++  @IsOptional() @IsIn(ETATS_CONVENTION) convention?: EtatConvention;
+ }
+@@ -106 +109,13 @@ export class ObservationArgs extends UpdateObservationBeneficiaryDto {
+ }
++
++export class PrestataireArgs {
++  @IsInt() @Min(1) prestataireID!: number;
++}
++/** Prestations par leur nom : une nouvelle n'a pas encore d'identifiant. */
++export class CreerPrestataireArgs extends OmitType(CreateProviderDto, ['prestationIDs', 'nouvellesPrestations']) {
++  @NomsPrestation() @ArrayNotEmpty() prestations!: string[];
++}
++export class ModifierPrestataireArgs extends OmitType(UpdateProviderDto, ['prestationIDs', 'nouvellesPrestations']) {
++  @IsInt() @Min(1) prestataireID!: number;
++  @IsOptional() @NomsPrestation() @ArrayNotEmpty() prestations?: string[];
++}
+```
+
+#### Modifié : `src/modules/assistant/dtos/assistant.dto.ts`
+
+```diff
+@@ -1,2 +1,2 @@
+-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
++import { ApiProperty, ApiPropertyOptional, type ApiPropertyOptions } from '@nestjs/swagger';
+ import { Transform } from 'class-transformer';
+@@ -6,5 +6,12 @@ import {
+ import { StatutActionAssistant } from '../../../generated/prisma/enums.js';
+-import { TYPES_CHAMP, type TypeChamp } from '../domain/complement.js';
++import { TYPES_CHAMP, type TypeChamp, type Valeurs } from '../domain/complement.js';
++import { TYPES_DOCUMENT, type DocumentAffiche } from '../domain/document.js';
+ import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
+ 
++/** Valeurs données par champ ; un champ « liste » en a plusieurs. */
++const VALEURS: ApiPropertyOptions = {
++  type: 'object',
++  additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'array', items: { type: 'string' } }] },
++};
++
+ export class QuestionDto {
+@@ -89,2 +96,11 @@ export class ChampAfficheDto {
+   etats?: readonly EtatAffiche[];
++
++  @ApiPropertyOptional({ description: 'Champs demandés ensemble ; les groupes se suivent.' })
++  groupe?: string;
++
++  @ApiPropertyOptional({ description: 'Vrai si un nom absent d’une liste peut y être ajouté.' })
++  ajout?: boolean;
++
++  @ApiPropertyOptional({ type: [String], description: 'Éléments cochés au départ d’une liste à modifier.' })
++  coches?: string[];
+ }
+@@ -108,4 +124,4 @@ export class ComplementDto {
+ 
+-  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
+-  valeurs!: Record<string, string | number>;
++  @ApiProperty(VALEURS)
++  valeurs!: Valeurs;
+ 
+@@ -127,6 +143,6 @@ export class ComplementDto {
+ 
+-/** Ce que l’écran affiche avec ses boutons : une attestation, ou le journal d’une période. */
++/** Ce que l’écran affiche avec ses boutons : une attestation, un prestataire, ou le journal d’une période. */
+ export class DocumentAfficheDto {
+-  @ApiProperty({ enum: ['attestation', 'journal'] })
+-  type!: 'attestation' | 'journal';
++  @ApiProperty({ enum: TYPES_DOCUMENT })
++  type!: DocumentAffiche['type'];
+ 
+@@ -135,2 +151,5 @@ export class DocumentAfficheDto {
+ 
++  @ApiPropertyOptional()
++  prestataire?: number;
++
+   @ApiPropertyOptional()
+@@ -142,2 +161,11 @@ export class DocumentAfficheDto {
+ 
++/** PDF à joindre à la confirmation. */
++export class FichierAttenduDto {
++  @ApiProperty()
++  libelle!: string;
++
++  @ApiProperty({ description: 'En octets.' })
++  tailleMax!: number;
++}
++
+ export class ActionAssistantDto {
+@@ -155,2 +183,5 @@ export class ActionAssistantDto {
+ 
++  @ApiPropertyOptional({ type: FichierAttenduDto })
++  fichier?: FichierAttenduDto;
++
+   @ApiProperty({ enum: StatutActionAssistant, enumName: 'StatutActionAssistant' })
+@@ -207,5 +238,5 @@ export class ReponseComplementDto {
+ 
+-  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
++  @ApiProperty(VALEURS)
+   @IsObject()
+-  valeurs!: Record<string, string | number>;
++  valeurs!: Valeurs;
+ 
+@@ -217,2 +248,19 @@ export class ReponseComplementDto {
+ 
++/** Choix d’un groupe de champs, à contrôler avant de passer au suivant. */
++export class ControleComplementDto {
++  @ApiProperty()
++  @IsString()
++  @MaxLength(64)
++  outil!: string;
++
++  @ApiProperty(VALEURS)
++  @IsObject()
++  valeurs!: Valeurs;
++}
++
++export class RefusComplementDto {
++  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Raison du refus par champ ; vide si tout convient.' })
++  erreurs!: Record<string, string>;
++}
++
+ export class DonneesElementDto {
+```
+
+#### Modifié : `src/modules/assistant/outils/consultation.outils.ts`
+
+```diff
+@@ -16,2 +16,3 @@ import { PeriodeMoisQueryDto } from '../../../common/dtos/periode-mois.dto.js';
+ import type { Champ, OptionChamp } from '../domain/complement.js';
++import { ETATS_CONVENTION, etatConvention, NOMS_CONVENTION } from '../domain/convention.js';
+ import { ETATS, etatAffiche, jour, NOMS_ETATS, referenceDe } from '../domain/etat-affiche.js';
+@@ -116,3 +117,3 @@ export class OutilsConsultation {
+       description:
+-        'Trouve des prestataires (cliniques, pharmacies…) par nom, ville ou prestation couverte, avec leurs identifiants et leur fin de convention.',
++        'Trouve des prestataires (cliniques, pharmacies…) par nom, ville, prestation couverte ou état de la convention, avec leurs identifiants et leur fin de convention.',
+       parametres: schema({
+@@ -121,2 +122,3 @@ export class OutilsConsultation {
+         prestation: facultatif(texte('Prestation couverte, par exemple « radiologie ».')),
++        convention: facultatif(choix(ETATS_CONVENTION, 'État de la convention. A_RENOUVELER : finit dans les 60 jours.')),
+       }),
+@@ -126,2 +128,6 @@ export class OutilsConsultation {
+         { type: 'choix', nom: 'prestation', libelle: 'Prestation', question: 'Pour quelle prestation ?', facultatif: true, options: () => this.prestations() },
++        {
++          type: 'choix', nom: 'convention', libelle: 'Convention', question: 'Quel état de convention ?', facultatif: true,
++          options: async () => ETATS_CONVENTION.map((valeur) => ({ valeur, libelle: NOMS_CONVENTION[valeur] })),
++        },
+       ],
+@@ -129,3 +135,4 @@ export class OutilsConsultation {
+       permissions: [PERMISSIONS.prestataires.lire, PERMISSIONS.lieux.lire],
+-      executer: async ({ nom, ville, prestation }, { complet }) => {
++      executer: async ({ nom, ville, prestation, convention }, { complet }) => {
++        const aujourdhui = dateAujourdhuiAntananarivo();
+         const [prestataires, lieux] = await Promise.all([this.prestataires.findAll(), this.lieux.findAll()]);
+@@ -139,2 +146,3 @@ export class OutilsConsultation {
+               finConvention: jour(p.dateFinConvention),
++              convention: etatConvention(p.dateFinConvention, aujourdhui),
+               prestations: p.prestations,
+@@ -145,2 +153,3 @@ export class OutilsConsultation {
+                 (!ville || contient(p.ville, ville)) &&
++                (!convention || p.convention === convention) &&
+                 (!prestation || p.prestations.some((couverte) => contient(couverte.nom, prestation))),
+```
+
+#### Modifié : `src/modules/assistant/outils/consultation.outils.spec.ts`
+
+```diff
+@@ -123,3 +123,3 @@ describe('Recherches', () => {
+     expect((await appeler('rechercher_prestataires', { nom: null, ville: 'antsirabe', prestation: 'echographie' })).elements).toEqual([
+-      { id: 1, nom: 'Clinique du Lac', ville: 'Antsirabé', finConvention: '2027-01-01', prestations: [{ id: 1, nom: 'Radiologie' }, { id: 2, nom: 'Échographie' }] },
++      { id: 1, nom: 'Clinique du Lac', ville: 'Antsirabé', finConvention: '2027-01-01', convention: expect.any(String), prestations: [{ id: 1, nom: 'Radiologie' }, { id: 2, nom: 'Échographie' }] },
+     ]);
+```
+
+#### Modifié : `src/modules/assistant/outils/routes-couvertes.spec.ts`
+
+```diff
+@@ -8,2 +8,3 @@ import type { Outil, OutilAction } from '../domain/outil.js';
+ import { OutilsAttestations } from './attestations.outils.js';
++import { OutilsPrestataires } from './prestataires.outils.js';
+ import { OutilsReferentiels } from './referentiels.outils.js';
+@@ -22,3 +23,2 @@ const EXCLUES: [RegExp, string][] = [
+ const A_VENIR: [RegExp, string][] = [
+-  [/ \/providers(\/|$)/, '6c'],
+   [/ \/(agents|agent-families)(\/|$)/, '6d'],
+@@ -35,3 +35,3 @@ const routes: Route[] = [];
+ const absent = null as never;
+-const outils = [OutilsReferentiels, OutilsAttestations].flatMap(
++const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires].flatMap(
+   (Classe) => new (Classe as unknown as new (...a: never[]) => { outils: readonly Outil[] })(...Array<never>(21).fill(absent)).outils,
+@@ -71,3 +71,3 @@ it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
+ it('reprend les droits et le libellé de journal de la route', () => {
+-  expect(actions).toHaveLength(21);
++  expect(actions).toHaveLength(24);
+   for (const { nom, route, permissions, libelleJournal } of actions) {
+```
+
+#### Modifié : `src/modules/assistant/services/complements.service.ts`
+
+```diff
+@@ -21,2 +21,3 @@ const MANQUE: Record<TypeChamp, string> = {
+   choix: 'Choisissez une valeur.',
++  liste: 'Choisissez au moins une valeur.',
+   personne: 'Choisissez une personne.',
+@@ -27,3 +28,9 @@ const MANQUE: Record<TypeChamp, string> = {
+ /** Champ connu, absent (`null`), ou refusé avec la raison. `saisie` : valeur gardée pour la corriger. */
+-type Lecture = { valeurs: Valeurs; libelle: string } | { erreur: string; recherche?: string; saisie?: string } | null;
++type Lecture =
++  | { valeurs: Valeurs; libelle: string }
++  /** `redemander` : la fiche vient d'être choisie, ce refus se montre sur la carte suivante. */
++  | { erreur: string; recherche?: string; saisie?: string | string[]; redemander?: boolean }
++  /** Comprise plus tard, quand la fiche sera choisie. */
++  | { attente: Valeurs }
++  | null;
+ 
+@@ -46,3 +53,3 @@ export class ComplementsService {
+   ): Promise<Complement> {
+-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur);
++    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur, false);
+     // Une question suffit : ce qu'une action accepte en plus est proposé en même temps, sauf si cela dépend de la fiche choisie.
+@@ -54,5 +61,3 @@ export class ComplementsService {
+       .map(({ nom }) => nom);
+-    // Un nom à chercher n'est pas une faute : l'écran affiche les résultats.
+-    const refus = Object.entries(erreurs).filter(([nom]) => !(nom in complement.recherches) && !this.manque(complement, nom, erreurs));
+-    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
++    this.expliquer(complement, erreurs);
+     return complement;
+@@ -66,5 +71,6 @@ export class ComplementsService {
+   async verifier(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Complement> {
+-    const { complement, erreurs, reste } = await this.lire(outil, valeurs, utilisateur);
+-    if (Object.keys(erreurs).length > 0) throw new ValeurRefusee(erreurs);
+-    complement.demandes = reste;
++    const { complement, erreurs, reste, redemandes } = await this.lire(outil, valeurs, utilisateur, true);
++    if (Object.keys(erreurs).some((nom) => !redemandes.includes(nom))) throw new ValeurRefusee(erreurs);
++    complement.demandes = [...reste, ...redemandes];
++    this.expliquer(complement, erreurs);
+     return complement;
+@@ -72,2 +78,15 @@ export class ComplementsService {
+ 
++  /** Valeurs refusées parmi celles déjà données, sans rien garder : l'écran le demande avant de passer au groupe suivant. */
++  async controler(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie): Promise<Record<string, string>> {
++    const { complement, erreurs } = await this.lire(outil, valeurs, utilisateur, true);
++    return Object.fromEntries(Object.entries(erreurs).filter(([nom]) => !this.manque(complement, nom, erreurs)));
++  }
++
++  /** Un nom à chercher n'est pas une faute, l'écran affiche les résultats ; dans une liste, il faut dire lequel. */
++  private expliquer(complement: Complement, erreurs: Record<string, string>): void {
++    const enListe = (nom: string) => complement.champs.some((champ) => champ.nom === nom && champ.type === 'liste');
++    const refus = Object.entries(erreurs).filter(([nom]) => (!(nom in complement.recherches) || enListe(nom)) && !this.manque(complement, nom, erreurs));
++    if (refus.length > 0) complement.erreurs = Object.fromEntries(refus);
++  }
++
+   private manque({ champs }: Complement, nom: string, erreurs: Record<string, string>): boolean {
+@@ -77,3 +96,4 @@ export class ComplementsService {
+ 
+-  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie) {
++  /** `saisi` : valeurs choisies à l'écran, et non comprises par le modèle. */
++  private async lire(outil: Outil, valeurs: Valeurs, utilisateur: UtilisateurAuthentifie, saisi: boolean) {
+     const complement: Complement = {
+@@ -82,2 +102,3 @@ export class ComplementsService {
+     const erreurs: Record<string, string> = {};
++    const redemandes: string[] = [];
+     for (const champ of outil.champs) {
+@@ -85,6 +106,10 @@ export class ComplementsService {
+       const options = (await champ.options?.(complement.valeurs)) ?? [];
+-      complement.champs.push(await afficher(champ, options));
+-      const lu = await this.lireChamp(champ, options, valeurs, utilisateur);
++      complement.champs.push(await afficher(champ, options, complement.valeurs, utilisateur));
++      const lu = type === 'liste'
++        ? await lireListe(champ, options, valeurs, complement.valeurs, saisi, utilisateur)
++        : await this.lireChamp(champ, options, valeurs, utilisateur);
+       if (!lu) {
+         if (!facultatif) erreurs[nom] = MANQUE[type];
++      } else if ('attente' in lu) {
++        Object.assign(complement.valeurs, lu.attente);
+       } else if ('erreur' in lu) {
+@@ -93,2 +118,5 @@ export class ComplementsService {
+         if (lu.saisie) complement.valeurs[nom] = lu.saisie;
++        // Ce qui est retenu d'une liste reste lisible quand elle est refermée.
++        if (Array.isArray(lu.saisie) && lu.saisie.length > 0) complement.libelles[nom] = lu.saisie.join(', ');
++        if (lu.redemander) redemandes.push(nom);
+       } else {
+@@ -98,2 +126,8 @@ export class ComplementsService {
+     }
++    if (outil.genre === 'action' && outil.controler) {
++      for (const [nom, raison] of Object.entries(await outil.controler(complement.valeurs))) {
++        erreurs[nom] ??= raison;
++        delete complement.libelles[nom];
++      }
++    }
+     let reste: string[] = [];
+@@ -111,3 +145,3 @@ export class ComplementsService {
+     }
+-    return { complement, erreurs, reste };
++    return { complement, erreurs, reste, redemandes };
+   }
+@@ -155,2 +189,4 @@ export class ComplementsService {
+       }
++      case 'liste':
++        return null; // Lue par `lireListe`.
+       case 'personne':
+@@ -229,5 +265,46 @@ function seul<T>(elements: readonly T[], saisie: string, nommer: (element: T) =>
+ 
++/**
++ * Liste entière choisie à l'écran, ou liste d'aujourd'hui avec ce que le modèle ajoute et retire. Un nom inconnu
++ * n'est accepté que de l'utilisateur, à l'écran et avec le droit de l'ajouter : le modèle peut mal l'écrire.
++ */
++async function lireListe(
++  { nom, ajout, ecarts }: Champ, options: readonly OptionChamp[], valeurs: Valeurs, connues: Valeurs, saisi: boolean, { permissions }: UtilisateurAuthentifie,
++): Promise<Lecture> {
++  const donnees = (parametre?: string) => (parametre && Array.isArray(valeurs[parametre]) ? valeurs[parametre] : []);
++  const entiere = nom in valeurs && (saisi || !ecarts);
++  const ajoutes = entiere ? donnees(nom) : [...donnees(ecarts?.ajoutes), ...donnees(nom)];
++  const retires = entiere ? [] : donnees(ecarts?.retires);
++  if (!entiere && ajoutes.length + retires.length === 0) return null;
++  const depart = entiere ? [] : await ecarts?.depart(connues);
++  if (ecarts && !depart) return { attente: { [ecarts.ajoutes]: ajoutes, [ecarts.retires]: retires } };
++
++  const connus = new Map(options.map(({ valeur }) => [cleTexte(valeur), valeur]));
++  const choisis = new Map((depart ?? []).map((valeur) => [cleTexte(valeur), valeur]));
++  /** Le modèle peut tout écrire d'un bloc : « Radiologie, Échographie ». */
++  const separer = (texte: string) => (saisi && entiere) || connus.has(cleTexte(texte)) ? [texte] : texte.split(/[,;\n]/).map((mot) => mot.trim()).filter(Boolean);
++  const nouveau = saisi && entiere && ajout !== undefined && permissions.includes(ajout);
++  const inconnus: string[] = [];
++  for (const texte of ajoutes.flatMap(separer)) {
++    const cle = cleTexte(texte);
++    const connu = connus.get(cle) ?? (nouveau && cle ? texte.trim().replace(/\s+/g, ' ') : undefined);
++    if (connu) choisis.set(cle, connu);
++    else inconnus.push(texte);
++  }
++  const absents = retires.flatMap(separer).filter((texte) => !choisis.delete(cleTexte(texte)));
++  const saisie = [...choisis.values()].sort((a, b) => a.localeCompare(b, 'fr'));
++  const citer = (noms: string[]) => noms.map((texte) => `« ${texte.slice(0, 40)} »`).join(', ');
++  const refus = [
++    ...(inconnus.length ? [`${citer(inconnus)} : pas dans la liste.`] : []),
++    ...(absents.length ? [`${citer(absents)} : pas parmi les valeurs actuelles.`] : []),
++  ];
++  if (refus.length > 0) return { erreur: refus.join(' '), recherche: inconnus[0]?.slice(0, TEXTE_MAX), saisie, redemander: !entiere };
++  if (saisie.length === 0) return { erreur: MANQUE.liste, redemander: !entiere };
++  return { valeurs: { [nom]: saisie }, libelle: saisie.join(', ') };
++}
++
+ async function afficher(
+-  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats }: Champ, options: readonly OptionChamp[],
++  { type, nom, libelle, question, facultatif, options: liste, depend, bornes, longueur, long, vidable, suggestions, etats, groupe, ajout, ecarts }: Champ,
++  options: readonly OptionChamp[], connues: Valeurs, { permissions }: UtilisateurAuthentifie,
+ ): Promise<ChampAffiche> {
++  const coches = await ecarts?.depart(connues);
+   return {
+@@ -242,2 +319,5 @@ async function afficher(
+     ...(etats && { etats }),
++    ...(groupe && { groupe }),
++    ...(ajout && permissions.includes(ajout) && { ajout: true }),
++    ...(coches && { coches }),
+   };
+```
+
+#### Modifié : `src/modules/assistant/services/complements.service.spec.ts`
+
+```diff
+@@ -66,3 +66,3 @@ describe('Ce qui manque', () => {
+     expect(complement).toMatchObject({ demandes: ['ville'], valeurs: { prestation: 'Échographie' } });
+-    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
++    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie'], ['En cours', 'Expire bientôt', 'Expirée']]);
+     expect((await demander('rechercher_attestations', {}, ['du'])).demandes).toEqual(['periode']);
+```
+
+#### Modifié : `src/modules/assistant/services/actions.service.ts`
+
+```diff
+@@ -1,3 +1,4 @@
+-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
++import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+ import { messageClient } from '../../../common/errors/message-client.js';
++import { STORAGE_SETTINGS } from '../../../common/settings/storage.settings.js';
+ import { StatutActionAssistant, type ActionAssistant, type Prisma } from '../../../generated/prisma/client.js';
+@@ -7,3 +8,3 @@ import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+ import type { Complement } from '../domain/complement.js';
+-import type { OutilAction, Proposition } from '../domain/outil.js';
++import type { FichierRecu, OutilAction, Proposition } from '../domain/outil.js';
+ import type { ActionAssistantDto } from '../dtos/assistant.dto.js';
+@@ -11,4 +12,4 @@ import { ExecuteurOutilsService } from './executeur-outils.service.js';
+ 
+-/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». */
+-type PropositionGardee = Proposition & { complement: Complement };
++/** Les choix sont gardés avec la carte, pour les rouvrir avec « Modifier ». `fichier` : PDF à joindre, jamais gardé ici. */
++type PropositionGardee = Proposition & { complement: Complement; fichier?: { libelle: string; tailleMax: number } };
+ 
+@@ -37,3 +38,7 @@ export class ActionsService {
+     const arguments_ = await this.executeur.valider(outil, complement.valeurs, utilisateur);
+-    const proposition: PropositionGardee = { ...(await outil.preparer(arguments_, { utilisateur })), complement };
++    const proposition: PropositionGardee = {
++      ...(await outil.preparer(arguments_, { utilisateur })),
++      complement,
++      ...(outil.fichier && { fichier: { ...outil.fichier, tailleMax: STORAGE_SETTINGS.maxPdfSize } }),
++    };
+     const enregistrer = this.prisma.actionAssistant.create({
+@@ -67,4 +72,9 @@ export class ActionsService {
+ 
+-  /** Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant. */
+-  async confirmer(id: string, utilisateur: UtilisateurAuthentifie): Promise<ActionAssistantDto> {
++  /**
++   * Exécute l'action une seule fois, avec les droits que l'utilisateur a maintenant.
++   *
++   * @throws BadRequestException si le PDF attendu manque ou n'en est pas un : la carte reste à confirmer.
++   */
++  async confirmer(id: string, utilisateur: UtilisateurAuthentifie, recu?: FichierRecu): Promise<ActionAssistantDto> {
++    const fichier = await this.controlerFichier(id, utilisateur, recu);
+     const action = await this.reserver(id, utilisateur, EN_COURS);
+@@ -83,3 +93,3 @@ export class ActionsService {
+       const version = affichee.version ? new Date(affichee.version) : undefined;
+-      const resultat = await outil.executer(arguments_, { utilisateur }, version);
++      const resultat = await outil.executer(arguments_, { utilisateur, fichier }, version);
+       return await this.cloturer(action, EXECUTEE, resultat);
+@@ -96,2 +106,17 @@ export class ActionsService {
+ 
++  /** Avant de réserver l'action. Un fichier que l'action n'attend pas est ignoré. */
++  private async controlerFichier(id: string, utilisateur: UtilisateurAuthentifie, recu?: FichierRecu): Promise<FichierRecu | undefined> {
++    const action = await this.prisma.actionAssistant.findFirst({
++      where: { id, conversation: { utilisateurId: utilisateur.id }, statut: EN_ATTENTE },
++      select: { proposition: true },
++    });
++    const attendu = (action?.proposition as unknown as PropositionGardee | undefined)?.fichier;
++    if (!attendu) return undefined;
++    if (!recu) throw new BadRequestException('Choisissez le PDF pour confirmer.');
++    if (recu.buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
++      throw new BadRequestException('Ce fichier n’est pas un PDF. Choisissez un autre fichier.');
++    }
++    return recu;
++  }
++
+   /** Changement de statut atomique : un double clic ne peut pas exécuter deux fois. */
+@@ -143,5 +168,5 @@ const empreinte = ({ titre, lignes, version }: Proposition): string =>
+ export function versDto(action: ActionAssistant): ActionAssistantDto {
+-  const { titre, lignes, complement } = action.proposition as unknown as PropositionGardee;
++  const { titre, lignes, complement, fichier } = action.proposition as unknown as PropositionGardee;
+   const { id, statut, resultat, expireLe, creeeLe } = action;
+-  return { id, titre, lignes, complement, statut, resultat, expireLe, creeLe: creeeLe };
++  return { id, titre, lignes, complement, ...(fichier && { fichier }), statut, resultat, expireLe, creeLe: creeeLe };
+ }
+```
+
+#### Modifié : `src/modules/assistant/services/conversation.service.ts`
+
+```diff
+@@ -126,3 +126,3 @@ export class ConversationService {
+     if (remplace) await this.actions.remplacer(remplace, utilisateur);
+-    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, { ...complement, demandes: [], actuels: undefined });
++    const id = await this.ouvrir(utilisateur, texteReponse(complement), conversationId, { ...complement, demandes: [], erreurs: undefined, recherches: {}, actuels: undefined });
+     return { id, complete: { outil, complement } };
+@@ -130,2 +130,8 @@ export class ConversationService {
+ 
++  /** Refus parmi les valeurs déjà choisies, sans rien écrire dans la conversation. */
++  async controler(utilisateur: UtilisateurAuthentifie, nom: string, bruts: unknown): Promise<{ erreurs: Record<string, string> }> {
++    const outil = this.executeur.trouver(nom, utilisateur);
++    return { erreurs: await this.complements.controler(outil, garderValeurs(bruts, outil), utilisateur) };
++  }
++
+   /** Vrai quand on réessaie après une panne : la même question attend encore, sans rien à l'écran. */
+@@ -348,5 +354,6 @@ export class ConversationService {
+     const complement = await this.complements.demander(outil, valeurs, demander, utilisateur);
+-    return complement.demandes.length > 0
+-      ? { contenu: AFFICHE, erreur: false, complement }
+-      : { contenu: `Rien ne manque : appelle ${nom} avec ces valeurs.`, erreur: true };
++    if (complement.demandes.length > 0) return { contenu: AFFICHE, erreur: false, complement };
++    if (outil.document) return { contenu: AFFICHE_DOCUMENT, erreur: false, document: await this.montrer(outil, complement.valeurs, utilisateur) };
++    // Les identifiants trouvés remplacent les noms : sans eux, le modèle rappellerait l'outil avec un nom.
++    return { contenu: `Rien ne manque : appelle ${nom} avec ${JSON.stringify(complement.valeurs)}.`, erreur: true };
+   }
+@@ -488,3 +495,3 @@ export class ConversationService {
+     if (complement.demandes.length > 0) {
+-      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, 'Indiquez ce qui change.'])));
++      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, complement.erreurs?.[champ] ?? 'Indiquez ce qui change.'])));
+     }
+```
+
+#### Modifié : `src/modules/assistant/services/conversation.service.spec.ts`
+
+```diff
+@@ -326,3 +326,3 @@ describe('Demande à compléter', () => {
+     const { evenements } = await demander(admin, 'Journal');
+-    expect(modele.demandes[2].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: 'Rien ne manque : appelle resumer_journal avec ces valeurs.' });
++    expect(modele.demandes[2].etapes[0].resultats[0]).toMatchObject({ erreur: true, contenu: 'Rien ne manque : appelle resumer_journal avec {"du":"2020-01","au":"2020-01"}.' });
+     expect(evenements.filter(({ type }) => type === 'complement')).toHaveLength(1);
+```
+
+#### Modifié : `src/modules/assistant/assistant.controller.ts`
+
+```diff
+@@ -1,4 +1,7 @@
+-import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, Patch, Post, Res } from '@nestjs/common';
+-import { ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
++import { Body, Controller, Delete, Get, HttpCode, Logger, Param, ParseUUIDPipe, Patch, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
++import { FileInterceptor } from '@nestjs/platform-express';
++import { memoryStorage } from 'multer';
++import { ApiBody, ApiConsumes, ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+ import type { Response } from 'express';
++import { STORAGE_SETTINGS } from '../../common/settings/storage.settings.js';
+ import type { AuthContext } from '../auth/auth.types.js';
+@@ -9,5 +12,5 @@ import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
+ import {
+-  ActionAssistantDto, AppelElementDto, CapaciteDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
++  ActionAssistantDto, AppelElementDto, CapaciteDto, ControleComplementDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
+   ElementDto, ModifierConversationDto, PageConversationsDto, QuestionDto, RechercheConversationsDto,
+-  ReponseComplementDto,
++  RefusComplementDto, ReponseComplementDto,
+ } from './dtos/assistant.dto.js';
+@@ -64,2 +67,12 @@ export class AssistantController {
+ 
++  /** Entre deux groupes de champs. Rien n'est gardé ni envoyé au modèle. */
++  @Post('complements/controle')
++  @HttpCode(200)
++  @SansNotification()
++  @ApiOperation({ summary: 'Contrôler les choix d’un groupe de champs' })
++  @ApiOkResponse({ type: RefusComplementDto })
++  controler(@Body() { outil, valeurs }: ControleComplementDto, @AuthCourante() { utilisateur }: AuthContext): Promise<RefusComplementDto> {
++    return this.conversations.controler(utilisateur, outil, valeurs);
++  }
++
+   private async diffuser(
+@@ -188,3 +201,3 @@ export class AssistantController {
+ 
+-  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. */
++  /** Les notifications viennent du cas d'usage exécuté, pas de cette route. Le PDF éventuel va au stockage, jamais au modèle. */
+   @Post('actions/:id/confirmation')
+@@ -193,2 +206,5 @@ export class AssistantController {
+   @ApiOperation({ summary: 'Confirmer et exécuter une action proposée' })
++  @ApiConsumes('multipart/form-data')
++  @ApiBody({ required: false, schema: { type: 'object', properties: { fichier: { type: 'string', format: 'binary' } } } })
++  @UseInterceptors(FileInterceptor('fichier', { storage: memoryStorage(), limits: { fileSize: STORAGE_SETTINGS.maxPdfSize } }))
+   @ApiOkResponse({ type: ActionAssistantDto })
+@@ -197,4 +213,5 @@ export class AssistantController {
+     @AuthCourante() { utilisateur }: AuthContext,
++    @UploadedFile() fichier?: Express.Multer.File,
+   ): Promise<ActionAssistantDto> {
+-    return this.actions.confirmer(id, utilisateur);
++    return this.actions.confirmer(id, utilisateur, fichier);
+   }
+```
+
+#### Modifié : `src/modules/assistant/assistant.controller.spec.ts`
+
+```diff
+@@ -20,5 +20,5 @@ describe('Flux HTTP', () => {
+       providers: [
+-        { provide: ActionsService, useValue: {} },
++        { provide: ActionsService, useValue: { confirmer: async (action: string, _u: unknown, fichier?: { buffer: Buffer }) => ({ id: action, titre: fichier?.buffer.toString() ?? 'sans fichier' }) } },
+         { provide: ElementsService, useValue: {} },
+-        { provide: ConversationService, useValue: { completer: (_u: unknown, _i: string, outil: string) => completer(outil), ouvrir: (_u: unknown, question: string) => ouvrir(question), modifier: async (_u: unknown, _i: string, changement: unknown) => changement, repondre: (_u: unknown, _i: string, e: never, s: never) => repondre(e, s) } },
++        { provide: ConversationService, useValue: { controler: async (_u: unknown, outil: string, valeurs: object) => ({ erreurs: { outil, ...valeurs } }), completer: (_u: unknown, _i: string, outil: string) => completer(outil), ouvrir: (_u: unknown, question: string) => ouvrir(question), modifier: async (_u: unknown, _i: string, changement: unknown) => changement, repondre: (_u: unknown, _i: string, e: never, s: never) => repondre(e, s) } },
+       ],
+@@ -69,2 +69,19 @@ describe('Flux HTTP', () => {
+   });
++  it('contrôle un groupe de champs, listes comprises, sans rien créer', async () => {
++    const controler = (corps: unknown) =>
++      fetch(url.replace('messages', 'complements/controle'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
++    const r = await controler({ outil: 'creer_prestataire', valeurs: { prestations: ['A', 'B'] } });
++    expect([r.status, await r.json()]).toEqual([200, { erreurs: { outil: 'creer_prestataire', prestations: ['A', 'B'] } }]);
++    expect((await controler({ outil: 'x', valeurs: 'x' })).status).toBe(400);
++  });
++  it('confirme avec ou sans fichier, et refuse un fichier trop lourd', async () => {
++    const confirmer = (taille?: number) => {
++      const body = new FormData();
++      if (taille) body.append('fichier', new Blob(['%PDF-'.padEnd(taille, ' ')]), 'c.pdf');
++      return fetch(url.replace('messages', `actions/${id}/confirmation`), { method: 'POST', ...(taille && { body }) });
++    };
++    expect(await (await confirmer()).json()).toEqual({ id, titre: 'sans fichier' });
++    expect(await (await confirmer(5)).json()).toEqual({ id, titre: '%PDF-' });
++    expect((await confirmer(10 * 1024 * 1024 + 1)).status).toBe(413);
++  });
+   it('n’appelle pas le modèle si la page se ferme pendant l’enregistrement', async () => {
+```
+
+#### Modifié : `src/modules/assistant/assistant.module.ts`
+
+```diff
+@@ -3,2 +3,3 @@ import { AuditModule } from '../../infrastructure/audit/audit.module.js';
+ import { PrismaModule } from '../../infrastructure/prisma/prisma.module.js';
++import { StorageModule } from '../../infrastructure/storage/storage.module.js';
+ import { AgentCategoryModule } from '../agent-category/agent-category.module.js';
+@@ -20,2 +21,3 @@ import { OutilsAttestations } from './outils/attestations.outils.js';
+ import { OutilsConsultation } from './outils/consultation.outils.js';
++import { OutilsPrestataires } from './outils/prestataires.outils.js';
+ import { OutilsReferentiels } from './outils/referentiels.outils.js';
+@@ -31,3 +33,3 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
+     AuditModule, PrismaModule, AuthModule, AgentCategoryModule, AttestationModule, BeneficiaryModule, JournalModule,
+-    LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule,
++    LieuModule, OrganizationalStructureModule, PrestationModule, ProviderCategoryModule, ProviderModule, StatistiquesModule, StorageModule,
+   ],
+@@ -39,5 +41,6 @@ import { ExecuteurOutilsService, OUTILS } from './services/executeur-outils.serv
+     OutilsAttestations,
++    OutilsPrestataires,
+     {
+       provide: OUTILS,
+-      inject: [OutilsConsultation, OutilsAttestations, OutilsReferentiels],
++      inject: [OutilsConsultation, OutilsAttestations, OutilsPrestataires, OutilsReferentiels],
+       useFactory: (...sources: { outils: readonly Outil[] }[]) => sources.flatMap(({ outils }) => outils),
+```
+
+#### Modifié : `src/modules/provider/provider.module.ts`
+
+```diff
+@@ -21,3 +21,3 @@ import { UpdateProviderConventionUseCase } from './use-cases/provider-convention
+   ],
+-  exports: [ProviderRepository, ReadProviderUseCase],
++  exports: [ProviderRepository, ReadProviderUseCase, SaveProviderUseCase, UpdateProviderUseCase, UpdateProviderConventionUseCase],
+ })
+```
+
+#### Modifié : `scripts/faux-gemini.mjs`
+
+```diff
+@@ -71,2 +71,6 @@ function conclure({ name, result, is_error: erreur }) {
+   if (name === 'lister_motifs_refus') return dire(`Motifs utilisés :\n${lu.motifs.map(({ libelle, utilisations }) => `- ${libelle} : ${utilisations}`).join('\n')}`);
++  if (name === 'rechercher_prestataires') {
++    const noms = lu.elements.map(({ nom, ville, finConvention }) => `- ${nom}, ${ville}, convention jusqu’au ${finConvention.split('-').reverse().join('/')}`);
++    return dire(`${lu.total} prestataire(s) trouvé(s) :\n${noms.slice(0, 10).join('\n')}`);
++  }
+   if (Array.isArray(lu.elements)) return dire(`${lu.total} résultat(s) trouvé(s), ${lu.elements.length} lu(s).`);
+@@ -148,2 +152,42 @@ function agirSurAttestation(question, outils) {
+ 
++/** « ajoute la radiologie à X », « retire la radiologie de X », « prolonge la convention de X jusqu'au … ». */
++function agirSurPrestataire(question, outils) {
++  const phrase = question.trim().replace(/[.?!]+$/, '');
++  const dit = (motif) => phrase.match(motif)?.[1]?.trim();
++  const preparer = (action, valeurs) =>
++    outils.has('preparer_action')
++      ? appeler('preparer_action', { action, valeurs: Object.entries(valeurs).flatMap(([parametre, valeur]) => [valeur ?? []].flat().map((une) => ({ parametre, valeur: une }))) })
++      : appeler('signaler_limite', { outil: action, demande: 'modifier un prestataire' });
++  /** Le modèle calcule lui-même la date écrite en français. */
++  const jour = (motif) => dit(motif)?.split('/').reverse().join('-');
++  if (/^(ajoute|cr[ée]e)\w*\s+(le|un)\s+prestataire/i.test(phrase)) {
++    return preparer('creer_prestataire', {
++      nom: dit(/prestataire\s+([^,]+)/i),
++      statut: /priv[ée]/i.test(phrase) ? 'PRIVE' : /public/i.test(phrase) ? 'PUBLIC' : undefined,
++      categorieID: dit(/cat[ée]gorie\s+([^,]+)/i), lieuID: dit(/,\s+à\s+([^,]+)/i),
++      nif: dit(/NIF\s+([^,]+)/), stat: dit(/STAT\s+([^,]+)/), adresse: dit(/adresse\s+([^,]+)/i),
++      dateDebutConvention: jour(/\bdu\s+(\d\d\/\d\d\/\d{4})/), dateFinConvention: jour(/\bau\s+(\d\d\/\d\d\/\d{4})/),
++      prestations: dit(/prestations\s*:?\s+(.+)$/i)?.split(/\s*(?:,|\bet\b)\s*/),
++    });
++  }
++  if (/^remplace\w*.*convention/i.test(phrase)) return preparer('remplacer_convention', { prestataireID: dit(/convention\s+(?:de la |du |de |d.)(.+)$/i) });
++  const fin = jour(/jusqu.au\s+(\d\d\/\d\d\/\d{4})/i);
++  const ecart = phrase.match(/^(ajoute|retire)\w*\s+(?:la |le |les |l.)?(.+?)\s+(?:à la |à |au |de la |du |de )prestataire\s+(.+?)(?:\s+et prolonge.*)?$/i);
++  if (ecart) {
++    const [, verbe, noms, prestataireID] = ecart;
++    const parametre = /^a/i.test(verbe) ? 'prestationsAjoutees' : 'prestationsRetirees';
++    return preparer('modifier_prestataire', { prestataireID, [parametre]: noms.split(/\s*(?:,|\bet\b)\s*(?:la |le |les |l.)?/), dateFinConvention: fin });
++  }
++  if (/^prolonge/i.test(phrase)) return preparer('modifier_prestataire', { prestataireID: dit(/prestataire\s+(.+?)\s+jusqu/i), dateFinConvention: fin });
++  if (/^(modifie|corrige|change)\w*.*prestataire/i.test(phrase)) {
++    return preparer('modifier_prestataire', { prestataireID: dit(/prestataire\s+([^,]+)/i), nif: dit(/NIF\s+([^,]+)/), adresse: dit(/adresse\s+([^,]+)/i) });
++  }
++  if (/^(montre|affiche|ouvre)\w*.*(prestataire|convention)/i.test(phrase)) {
++    return completer(outils, 'afficher_prestataire', phrase.match(/(?:prestataire|convention de(?: la)?)\s+(.+)$/i) ? { prestataireID: dit(/(?:prestataire|convention de(?: la)?)\s+(.+)$/i) } : {}, 'afficher un prestataire');
++  }
++  const etat = [[/expir[ée]e/i, 'EXPIREE'], [/expire|renouveler/i, 'A_RENOUVELER']].find(([mot]) => /convention/i.test(phrase) && mot.test(phrase))?.[1];
++  if (etat) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: null, prestation: null, convention: etat }, 'chercher un prestataire');
++  return null;
++}
++
+ /** Données jointes par l'application après un choix fait à l'écran. */
+@@ -158,3 +202,4 @@ function choisir({ input, tools = [] }) {
+ 
+-  const demandee = resultat || jointes ? null : agirSurAttestation(questions.at(-1) ?? '', outils);
++  const derniereQuestion = questions.at(-1) ?? '';
++  const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
+   if (demandee) return demandee;
+@@ -207,3 +252,3 @@ function choisir({ input, tools = [] }) {
+   if (/^(cherche|trouve)\w* (un|une) (personne|agent)\W*$/.test(derniere)) return completer(outils, 'rechercher_personnes', {}, 'chercher une personne');
+-  if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null }, 'chercher un prestataire');
++  if (/prestataire|clinique/.test(derniere)) return siPermis(outils, 'rechercher_prestataires', { nom: null, ville: cherche, prestation: null, convention: null }, 'chercher un prestataire');
+   if (/personne|agent/.test(derniere)) return siPermis(outils, 'rechercher_personnes', { recherche: cherche }, 'chercher une personne');
+```
+
+### Étape 6d : actions du prototype
 
 Prototype d’avant l’élargissement du périmètre : il sera adapté à la mécanique de la 6a.
 
@@ -9220,13 +10943,13 @@ it("keeps the usual French message and the sign-out on a refusal", async () => {
 ```ts
 import { AppError } from "../../../shared/domain/errors";
 
-export type FieldValues = Record<string, string | number>;
+export type FieldValues = Record<string, string | number | string[]>;
 /** Message of each refused field. */
 export type FieldErrors = Record<string, string>;
 
 /** One thing the user can give to complete a request. */
 export interface CompletionField {
-	kind: "period" | "date" | "text" | "choice" | "person" | "provider" | "attestation";
+	kind: "period" | "date" | "text" | "choice" | "list" | "person" | "provider" | "attestation";
 	/** Argument of the function; a period fills `du` and `au`. */
 	name: string;
 	label: string;
@@ -9247,6 +10970,12 @@ export interface CompletionField {
 	suggestions?: string[];
 	/** States of the attestations to choose from; none: all. */
 	states?: AttestationState[];
+	/** Fields with the same group are asked together, one group after the other. */
+	group?: string;
+	/** The user may add to a `list` a name missing from its options. */
+	canAdd?: boolean;
+	/** What a `list` holds today. */
+	ticked?: string[];
 }
 
 export interface Option {
@@ -9257,7 +10986,7 @@ export interface Option {
 export type AttestationState = "pending" | "approved" | "refused" | "used" | "expired";
 
 /** A document shown with its buttons; only its reference is kept in the conversation. */
-export type AssistantDocument = { type: "attestation"; id: number } | { type: "journal"; from: string; to: string };
+export type AssistantDocument = { type: "attestation"; id: number } | { type: "provider"; id: number } | { type: "journal"; from: string; to: string };
 
 export interface AttestationSummary {
 	id: number;
@@ -9280,6 +11009,25 @@ export interface AttestationFile extends AttestationSummary {
 	usedOn: string | null;
 	refusalReason: string | null;
 	refusalDetails: string | null;
+}
+
+/** Current file of a provider. */
+export interface ProviderFile {
+	id: number;
+	name: string;
+	status: "PRIVE" | "PUBLIC";
+	category: string;
+	city: string;
+	address: string;
+	nif: string;
+	stat: string;
+	/** First and last day of the convention. */
+	from: string;
+	to: string;
+	renewal: string | null;
+	termination: string | null;
+	benefits: string[];
+	note: string | null;
 }
 
 /** A request to complete, described by the server from the function it needs. */
@@ -9315,6 +11063,8 @@ export interface AssistantAction {
 	/** What was done, or why it was not. */
 	result: string | null;
 	expiresAt: string;
+	/** PDF to join to the confirmation; it never goes to the model. `maxSize` in bytes. */
+	file?: { label: string; maxSize: number };
 	/** Choices to open again to change it. */
 	completion: Completion;
 }
@@ -9425,8 +11175,10 @@ export interface AssistantRepository {
 		onEvent: (event: AssistantEvent) => void,
 		signal: AbortSignal,
 	): Promise<void>;
+	/** Refused values among those already given; nothing is kept nor sent to the assistant. */
+	check(completion: Completion): Promise<FieldErrors>;
 	/** Runs or cancels a prepared action; the result says whether it was done. */
-	decide(id: string, confirmed: boolean): Promise<AssistantAction>;
+	decide(id: string, confirmed: boolean, file?: File): Promise<AssistantAction>;
 	searchPeople(text: string): Promise<Match[]>;
 	searchProviders(text: string): Promise<Match[]>;
 	/** Latest request first. */
@@ -9436,6 +11188,8 @@ export interface AssistantRepository {
 	readAttestation(id: number): Promise<AttestationFile>;
 	attestationPreview(id: number): Promise<Blob>;
 	attestationPdf(id: number): Promise<Blob>;
+	readProvider(id: number): Promise<ProviderFile>;
+	providerConvention(id: number): Promise<Blob>;
 	/** Number of actions of the period. */
 	countJournal(from: string, to: string): Promise<number>;
 	journalPdf(from: string, to: string): Promise<Blob>;
@@ -9474,8 +11228,8 @@ export function createAssistantUseCases(repository: AssistantRepository): Assist
 
 ```ts
 import type { components } from "../../../shared/infrastructure/api/schema";
-import { ApiError, openApiClient, postEventStream, unwrapOpenApiResponse } from "../../../shared/infrastructure/http/api";
-import { InvalidFieldsError, type ActionStatus, type AssistantAction, type AssistantDocument, type AssistantEvent, type AssistantRepository, type AttestationFile, type AttestationState, type AttestationSummary, type ChatItem, type Completion, type CompletionField, type Match } from "../domain";
+import { ApiError, imageFormData, multipartBody, openApiClient, postEventStream, unwrapOpenApiResponse } from "../../../shared/infrastructure/http/api";
+import { InvalidFieldsError, type ActionStatus, type AssistantAction, type AssistantDocument, type AssistantEvent, type AssistantRepository, type AttestationFile, type AttestationState, type AttestationSummary, type ChatItem, type Completion, type CompletionField, type FieldErrors, type Match, type ProviderFile } from "../domain";
 
 type ResumeDto = components["schemas"]["ConversationResumeDto"];
 type ConversationDto = components["schemas"]["ConversationDto"];
@@ -9502,6 +11256,7 @@ const KINDS: Record<ComplementDto["champs"][number]["type"], CompletionField["ki
 	periode: "period",
 	texte: "text",
 	choix: "choice",
+	liste: "list",
 	personne: "person",
 	prestataire: "provider",
 	date: "date",
@@ -9527,7 +11282,7 @@ const toCompletion = ({ outil, titre, genre, champs, demandes, valeurs, libelles
 	tool: outil,
 	kind: genre === "action" ? "action" : "read",
 	title: titre,
-	fields: champs.map(({ type, nom, libelle, question, obligatoire, options = [], depend, min, max, longueur, long, vidable, suggestions, etats }) => ({
+	fields: champs.map(({ type, nom, libelle, question, obligatoire, options = [], depend, min, max, longueur, long, vidable, suggestions, etats, groupe, ajout, coches }) => ({
 		kind: KINDS[type],
 		name: nom,
 		label: libelle,
@@ -9542,6 +11297,9 @@ const toCompletion = ({ outil, titre, genre, champs, demandes, valeurs, libelles
 		clearable: vidable,
 		suggestions,
 		states: etats?.map((etat) => STATES[etat]),
+		group: groupe,
+		canAdd: ajout,
+		ticked: coches,
 	})),
 	asked: demandes,
 	values: valeurs,
@@ -9551,10 +11309,12 @@ const toCompletion = ({ outil, titre, genre, champs, demandes, valeurs, libelles
 	current: actuels,
 });
 
-const toDocument = ({ type, attestation = 0, du = "", au = "" }: DocumentDto): AssistantDocument =>
-	type === "journal" ? { type, from: du, to: au } : { type, id: attestation };
+const toDocument = ({ type, attestation = 0, prestataire = 0, du = "", au = "" }: DocumentDto): AssistantDocument => {
+	if (type === "journal") return { type, from: du, to: au };
+	return type === "prestataire" ? { type: "provider", id: prestataire } : { type, id: attestation };
+};
 
-const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement }: ActionDto): AssistantAction => ({
+const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement, fichier }: ActionDto): AssistantAction => ({
 	id,
 	title: titre,
 	lines: lignes.map(({ champ, avant, apres }) => ({ field: champ, before: avant ?? null, after: apres ?? "—" })),
@@ -9562,6 +11322,7 @@ const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement }:
 	result: resultat,
 	expiresAt: expireLe,
 	completion: toCompletion(complement),
+	...(fichier && { file: { label: fichier.libelle, maxSize: fichier.tailleMax } }),
 });
 
 /** `null` for an event this version of the page does not know: it is ignored. */
@@ -9623,7 +11384,7 @@ async function read<T>(tool: string, args: Record<string, string | number>): Pro
 const readList = async <T>(tool: string, args: Record<string, string | number>) => (await read<{ elements: T[] }>(tool, args)).elements;
 
 /** `GET` of a file, straight to the browser. */
-const file = (path: "/attestations/{id}/preview" | "/attestations/{id}/pdf", id: number) =>
+const file = (path: "/attestations/{id}/preview" | "/attestations/{id}/pdf" | "/providers/{id}/convention", id: number) =>
 	unwrapOpenApiResponse<Blob>(openApiClient.GET(path, { params: { path: { id } }, parseAs: "blob" }), "GET", path);
 
 const toPerson = ({ idp, nom, prenom, matricule, type }: { idp: string; nom: string; prenom: string; matricule: number; type: string }): Match => ({
@@ -9681,6 +11442,39 @@ const toFile = (dto: DossierDto): AttestationFile => ({
 	refusalDetails: dto.explicationRefus,
 });
 
+interface FicheDto {
+	id: number;
+	nom: string;
+	statut: ProviderFile["status"];
+	categorie: string;
+	ville: string;
+	adresse: string;
+	nif: string;
+	stat: string;
+	debutConvention: string;
+	finConvention: string;
+	echeanceRenouvellement: string | null;
+	echeanceResiliation: string | null;
+	prestations: string[];
+	observation: string | null;
+}
+const toProviderFile = (dto: FicheDto): ProviderFile => ({
+	id: dto.id,
+	name: dto.nom,
+	status: dto.statut,
+	category: dto.categorie,
+	city: dto.ville,
+	address: dto.adresse,
+	nif: dto.nif,
+	stat: dto.stat,
+	from: dto.debutConvention,
+	to: dto.finConvention,
+	renewal: dto.echeanceRenouvellement,
+	termination: dto.echeanceResiliation,
+	benefits: dto.prestations,
+	note: dto.observation,
+});
+
 /** Refused choices, when the body of a 400 names them. */
 function toFieldsError(error: unknown): unknown {
 	const fields = error instanceof ApiError && error.status === 400 ? (error.data as { champs?: Record<string, string> } | null)?.champs : undefined;
@@ -9704,9 +11498,15 @@ export function createAssistantRepository(): AssistantRepository {
 				throw toFieldsError(error);
 			}
 		},
-		decide: async (id, confirmed) => {
+		check: async ({ tool, values }) => {
+			const path = "/assistant/complements/controle";
+			const request = openApiClient.POST(path, { body: { outil: tool, valeurs: values } });
+			return (await unwrapOpenApiResponse<{ erreurs: FieldErrors }>(request, "POST", path)).erreurs;
+		},
+		decide: async (id, confirmed, file) => {
 			const path = confirmed ? "/assistant/actions/{id}/confirmation" : "/assistant/actions/{id}/annulation";
-			return toAction(await unwrapOpenApiResponse<ActionDto>(openApiClient.POST(path, { params: { path: { id } } }), "POST", path));
+			const body = file && { body: multipartBody<never>(imageFormData({}, file, "fichier")) };
+			return toAction(await unwrapOpenApiResponse<ActionDto>(openApiClient.POST(path, { params: { path: { id } }, ...body }), "POST", path));
 		},
 		searchPeople: async (text) => (await readList<Parameters<typeof toPerson>[0]>("rechercher_personnes", { recherche: text })).map(toPerson),
 		searchProviders: async (text) => (await readList<Parameters<typeof toProvider>[0]>("rechercher_prestataires", { nom: text })).map(toProvider),
@@ -9718,6 +11518,8 @@ export function createAssistantRepository(): AssistantRepository {
 		readAttestation: async (id) => toFile(await read<DossierDto>("lire_attestation", { attestation: id })),
 		attestationPreview: (id) => file("/attestations/{id}/preview", id),
 		attestationPdf: (id) => file("/attestations/{id}/pdf", id),
+		readProvider: async (id) => toProviderFile(await read<FicheDto>("lire_prestataire", { prestataireID: id })),
+		providerConvention: (id) => file("/providers/{id}/convention", id),
 		countJournal: async (du, au) => (await read<{ total: number }>("lire_journal", { du, au, page: 1 })).total,
 		journalPdf: (du, au) => {
 			const path = "/journal/pdf";
@@ -10016,6 +11818,9 @@ const PARAM = "conversation";
 const RELEASE_DELAY_MS = 400;
 const RELEASE_ATTEMPTS = 6;
 
+/** Read by screen readers. */
+const SHOWN = { attestation: " Attestation affichée.", provider: " Fiche du prestataire affichée.", journal: " Journal des actions affiché." };
+
 /** Statuses of an address that leads to no conversation of this user. */
 const isUnknown = (error: unknown) => error instanceof AppError && (error.status === 404 || error.status === 400);
 
@@ -10150,7 +11955,7 @@ export function useChat() {
 				answer += fields.filter(({ name }) => asked.includes(name)).map(({ question }) => ` ${question}`).join("");
 			}
 			if (event.type === "action") answer += ` ${event.action.title} : à confirmer.`;
-			if (event.type === "document") answer += event.document.type === "journal" ? " Journal des actions affiché." : " Attestation affichée.";
+			if (event.type === "document") answer += SHOWN[event.document.type];
 			if (event.type === "end") ended = true;
 			setTool(event.type === "tool" ? event.name : null);
 			setItems((all) => addEvent(all, event));
@@ -10198,11 +12003,11 @@ export function useChat() {
 	};
 
 	/** Confirms or cancels an action. Resolves to what went wrong, `null` once its card tells the outcome. */
-	const decide = async (id: string, confirmed: boolean): Promise<string | null> => {
+	const decide = async (id: string, confirmed: boolean, file?: File): Promise<string | null> => {
 		const conversation = openId.current;
 		setAnnouncement(""); // The outcome is read from the card, which takes the focus.
 		try {
-			const action = await useCases.decide(id, confirmed);
+			const action = await useCases.decide(id, confirmed, file);
 			setItems((all) => updateAction(all, action));
 			// Lists read before are out of date on every page.
 			if (action.status === "done") void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[1] !== CONVERSATIONS_KEY[1] });
@@ -10528,7 +12333,7 @@ export function ChatItems({ items, busy, onAsk, onComplete, onDecide }: {
 	busy: boolean;
 	onAsk: (question: string) => void;
 	onComplete: (completion: Completion, replacedId?: string) => Promise<FieldErrors | null>;
-	onDecide: (id: string, confirmed: boolean) => Promise<string | null>;
+	onDecide: (id: string, confirmed: boolean, file?: File) => Promise<string | null>;
 }) {
 	const last = lastRequest(items);
 	const askAgain = () => {
@@ -11016,6 +12821,7 @@ const MISSING: Record<CompletionField["kind"], string> = {
 	period: "Choisissez une période.",
 	text: "Écrivez une réponse.",
 	choice: "Choisissez une valeur.",
+	list: "Choisissez au moins une valeur.",
 	person: "Choisissez une personne.",
 	provider: "Choisissez un prestataire.",
 	date: "Choisissez une date.",
@@ -11029,14 +12835,16 @@ export const changesSeveral = ({ current = {} }: Completion) => Object.keys(curr
 export const isChanged = ({ current = {}, values }: Completion) => Object.keys(current).some((name) => name in values);
 
 const isFilled = (completion: Completion, field: CompletionField) =>
-	argumentsOf(field).some((name) => completion.values[name] !== undefined && (field.clearable || completion.values[name] !== ""));
+	argumentsOf(field).some((name) => completion.values[name] !== undefined && (field.clearable || String(completion.values[name]) !== ""));
+
+const isEmptied = ({ values }: Completion, { kind, name }: CompletionField) => kind === "list" && Array.isArray(values[name]) && values[name].length === 0;
 
 /** Same rules as the server, checked first to answer at once. */
 export function completionErrors(completion: Completion): FieldErrors {
 	const errors: FieldErrors = {};
 	for (const field of completion.fields) {
 		if (!isFilled(completion, field)) {
-			if (field.required) errors[field.name] = MISSING[field.kind];
+			if (field.required || isEmptied(completion, field)) errors[field.name] = MISSING[field.kind];
 			else if (completion.current && field.name in completion.current && !changesSeveral(completion)) errors[field.name] = "Indiquez ce qui change.";
 			continue;
 		}
@@ -11126,6 +12934,13 @@ it("changes one field and keeps the others", () => {
 	expect(changeField(start, period, { values: {}, label: null })).toMatchObject({ values: { idpBeneficiaire: "12-A" }, labels: { idpBeneficiaire: "Rabe" } });
 });
 
+it("keeps one value at least in a list, even an optional one", () => {
+	const list = field("list", "prestations", false);
+	const errors = (values: Completion["values"]) => completionErrors(completion({ fields: [list], values }));
+	expect(errors({ prestations: [] })).toEqual({ prestations: "Choisissez au moins une valeur." });
+	expect([errors({}), errors({ prestations: ["Radiologie"] })]).toEqual([{}, {}]);
+});
+
 it("writes a period like the server", () => {
 	expect(periodLabel("2026-12", "2026-12")).toBe("décembre 2026");
 	expect(periodLabel("2026-10", "2026-12")).toBe("octobre à décembre 2026");
@@ -11211,6 +13026,17 @@ it("reads an action to confirm, and the page of a reserved request", () => {
 	expect(toEvent({ type: "limite", titre: "T", message: "M" })).toEqual({ type: "notice", notice: { kind: "limit", title: "T", message: "M", retry: false } });
 });
 
+it("reads a file to join, a provider to show, and a list asked with its group", () => {
+	const withFile = { ...action("1", ""), fichier: { libelle: "Convention signée (PDF)", tailleMax: 10 } };
+	expect(toEvent({ type: "action", action: withFile })).toMatchObject({ action: { file: { label: "Convention signée (PDF)", maxSize: 10 } } });
+	expect(toEvent({ type: "action", action: action("1", "") })).not.toHaveProperty("action.file");
+	expect(toEvent({ type: "document", document: { type: "prestataire", prestataire: 7 } })).toEqual({ type: "document", document: { type: "provider", id: 7 } });
+	const list = { type: "liste" as const, nom: "prestations", libelle: "Prestations", question: "?", obligatoire: true, groupe: "Prestations", ajout: true, coches: ["A"] };
+	expect(toEvent({ type: "complement", complement: { ...complement, champs: [list] } })).toMatchObject({
+		completion: { fields: [{ kind: "list", group: "Prestations", canAdd: true, ticked: ["A"] }] },
+	});
+});
+
 it("puts each action back at its place in the conversation", () => {
 	const message = (role: "UTILISATEUR" | "ASSISTANT", texte: string, creeLe: string) => ({ role, texte, creeLe, complement: null, document: null });
 	const items = toItems({
@@ -11269,13 +13095,11 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import type { Completion, CompletionField, FieldErrors } from "../../domain";
 import { changeField, changesSeveral, completionErrors, isChanged, type FieldChange } from "../utils/completion";
+import { stepsOf } from "../utils/steps";
 import { CompletionControl, MANY_OPTIONS } from "./CompletionControl";
+import { StepsCard } from "./StepsCard";
 
-/**
- * What the assistant understood, and the means to give what is missing. When a single thing
- * is missing, one click is enough. Once answered, each choice can still be changed: this asks again.
- */
-export function CompletionCard({ completion, waiting, busy, onSubmit, onClose }: {
+export interface CompletionCardProps {
 	completion: Completion;
 	/** The assistant waits for this card: what is missing is shown at once. */
 	waiting: boolean;
@@ -11284,9 +13108,20 @@ export function CompletionCard({ completion, waiting, busy, onSubmit, onClose }:
 	onSubmit: (completion: Completion) => Promise<FieldErrors | null>;
 	/** Set when the card was opened to change something: closes it without changing anything. */
 	onClose?: () => void;
-}) {
+}
+
+/** A long request is asked step by step, the others at once. */
+export const CompletionCard = (props: CompletionCardProps) => (stepsOf(props.completion).length > 0 ? <StepsCard {...props} /> : <SingleCard {...props} />);
+
+/**
+ * What the assistant understood, and the means to give what is missing. When a single thing
+ * is missing, one click is enough. Once answered, each choice can still be changed: this asks again.
+ */
+function SingleCard({ completion, waiting, busy, onSubmit, onClose }: CompletionCardProps) {
 	const [draft, setDraft] = useState(completion);
-	const [opened, setOpened] = useState<string[]>([]);
+	/** A refused value of a file is shown at once, with its reason. */
+	const [opened, setOpened] = useState<string[]>(() => (waiting && changesSeveral(completion) ? Object.keys(completion.errors) : []));
+	const arrival = useRef(opened);
 	const [errors, setErrors] = useState<FieldErrors>(completion.errors);
 	/** The user is choosing the two months: nothing is sent before the button. */
 	const [manual, setManual] = useState(false);
@@ -11299,7 +13134,7 @@ export function CompletionCard({ completion, waiting, busy, onSubmit, onClose }:
 		opened.includes(name) || (waiting && completion.asked.includes(name) && !(several && (name in completion.values || (completion.current && name in completion.current))));
 	const open = draft.fields.filter(isOpen);
 	const single = open.length === 1 && !several ? open[0] : null;
-	const needsButton = !single || manual || !single.required || single.kind === "text" || single.kind === "date" || single.options.length > MANY_OPTIONS;
+	const needsButton = !single || manual || !single.required || single.kind === "text" || single.kind === "list" || single.kind === "date" || single.options.length > MANY_OPTIONS;
 
 	/** Opened by a button that has just disappeared. */
 	const openedByUser = onClose !== undefined;
@@ -11309,9 +13144,10 @@ export function CompletionCard({ completion, waiting, busy, onSubmit, onClose }:
 
 	/** The "Modifier" button has just disappeared: the focus goes to what it opened. */
 	useEffect(() => {
-		if (!openedField) return;
+		// A card that arrives by itself does not take the focus.
+		if (!openedField || opened === arrival.current) return;
 		card.current?.querySelector<HTMLElement>(`[data-field="${openedField}"] :is(button, input, select, textarea)`)?.focus();
-	}, [openedField]);
+	}, [opened, openedField]);
 
 	/** What has just appeared (months, messages, button) must not stay under the edge. */
 	useEffect(() => {
@@ -11420,6 +13256,7 @@ import { periodShortcut } from "../../../../shared/presentation/ui/periodShortcu
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import { errorMessage } from "../../../../shared/presentation/utils/errors";
 import { formatDate } from "../../../../shared/presentation/utils/format";
+import { PrestationsField } from "../../../providers/presentation/components/PrestationsField";
 import type { Completion, CompletionField } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
 import { periodLabel, type FieldChange } from "../utils/completion";
@@ -11435,6 +13272,8 @@ export interface ControlProps {
 	completion: Completion;
 	error?: string;
 	disabled: boolean;
+	/** Shows the name of the field instead of its question, among other fields. */
+	labelled?: boolean;
 	/** `final` when the choice is complete in one click. */
 	onChange: (change: FieldChange, final: boolean) => void;
 }
@@ -11444,14 +13283,17 @@ const EMPTY: FieldChange = { values: {}, label: null };
 
 /** The way to give one missing value, chosen from its kind. */
 export function CompletionControl(props: ControlProps) {
-	const { field, error } = props;
+	const { field, error, labelled } = props;
 	const id = useId();
+	const heading = labelled ? <>{field.label}{field.required && <span className="text-cem-red"> *</span>}</> : field.question;
 	return (
 		<fieldset data-field={field.name} disabled={props.disabled} aria-describedby={error ? id : undefined} className="mt-3.5 min-w-0">
-			<legend className="mb-2 font-semibold">
-				{field.question}
-				{!field.required && <span className="font-normal text-cem-muted"> (facultatif)</span>}
-			</legend>
+			{field.kind !== "list" && (
+				<legend className={labelled ? "label" : "mb-2 font-semibold"}>
+					{heading}
+					{!field.required && <span className="font-normal text-cem-muted"> (facultatif)</span>}
+				</legend>
+			)}
 			<Control {...props} />
 			{error && <p id={id} role="alert" className="mt-1.5 text-xs font-semibold text-red-600">{error}</p>}
 		</fieldset>
@@ -11463,6 +13305,7 @@ function Control(props: ControlProps) {
 	const value = String(completion.values[field.name] ?? "");
 	if (field.kind === "period") return <PeriodPicker {...props} />;
 	if (field.kind === "person" || field.kind === "provider" || field.kind === "attestation") return <SearchPicker {...props} kind={field.kind} />;
+	if (field.kind === "list") return <ListPicker {...props} />;
 	if (field.kind === "text") return <TextInput {...props} />;
 	if (field.kind === "date") {
 		return (
@@ -11482,6 +13325,32 @@ function Control(props: ControlProps) {
 		);
 	}
 	return field.dependsOn ? <DependentChoice {...props} provider={completion.values[field.dependsOn]} /> : <OptionPicker {...props} />;
+}
+
+/** Several names, with the tick boxes of the Prestataires page. Only the user can add a new one. */
+function ListPicker({ field, completion, error, onChange }: ControlProps) {
+	const { name, options, ticked = [], canAdd = false } = field;
+	const given = completion.values[name];
+	const names = Array.isArray(given) ? given : ticked;
+	const known = options.map(({ label }, id) => ({ id, nom: label }));
+	const value = {
+		ids: options.flatMap((option, id) => (names.includes(option.value) ? [id] : [])),
+		added: names.filter((one) => !options.some((option) => option.value === one)),
+	};
+	return (
+		<PrestationsField
+			label="Prestations couvertes"
+			prestations={known}
+			value={value}
+			canAdd={canAdd}
+			initialQuery={completion.searches[name]}
+			invalid={Boolean(error)}
+			onChange={({ ids, added }) => {
+				const chosen = [...ids.map((id) => options[id].value), ...added].sort((a, b) => a.localeCompare(b, "fr"));
+				onChange({ values: { [name]: chosen }, label: chosen.join(", ") || "aucune" }, false);
+			}}
+		/>
+	);
 }
 
 /** Free text, on several lines when it can be long, with the answers already given. */
@@ -11508,7 +13377,7 @@ function TextInput({ field, completion, error, onChange }: ControlProps) {
 }
 
 /** Options read again when the provider changes. */
-function DependentChoice({ provider, ...props }: ControlProps & { provider?: string | number }) {
+function DependentChoice({ provider, ...props }: ControlProps & { provider?: Completion["values"][string] }) {
 	const useCases = useUseCases(AssistantUseCasesContext, "CompletionControl");
 	const { field, completion } = props;
 	const { data, error, isFetching } = useQuery({
@@ -11714,9 +13583,16 @@ Les autres fichiers modifiés sont déjà dans leur version finale ci-dessus.
 ```tsx
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../../shared/presentation/ui/Button";
+import { ImageDropField } from "../../../../shared/presentation/ui/form";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import type { ActionStatus, AssistantAction, Completion, FieldErrors } from "../../domain";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+import { pdfError, sizeLimit } from "../utils/pdfFile";
 import { AttestationPreview } from "./AttestationPreview";
 import { CompletionCard } from "./CompletionCard";
+import { PdfPreview } from "./PdfPreview";
+
+const LINK = "mt-1 min-h-9 text-[13px] underline enabled:hover:text-cem-red-dark disabled:text-cem-muted";
 
 const STATUS: Record<ActionStatus | "expired", { label: string; style: string }> = {
 	pending: { label: "À confirmer", style: "text-cem-muted" },
@@ -11743,9 +13619,12 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 	/** The assistant is answering: the choices cannot be sent. */
 	busy: boolean;
 	/** Resolves to what went wrong. */
-	onDecide: (id: string, confirmed: boolean) => Promise<string | null>;
+	onDecide: (id: string, confirmed: boolean, file?: File) => Promise<string | null>;
 	onChange: (completion: Completion, replacedId: string) => Promise<FieldErrors | null>;
 }) {
+	const useCases = useUseCases(AssistantUseCasesContext, "ActionCard");
+	const [pdf, setPdf] = useState<File | null>(null);
+	const [pdfRefusal, setPdfRefusal] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -11754,16 +13633,27 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 	const status = action.status === "pending" && expired ? "expired" : action.status;
 	/** Read before deciding; afterwards, a refusal deletes the PDF. */
 	const attestation = status === "pending" ? Number(action.completion.values.attestation ?? 0) : 0;
+	/** The convention about to be replaced. */
+	const replaced = status === "pending" && action.completion.tool === "remplacer_convention" ? Number(action.completion.values.prestataireID) : 0;
+	const fileMissing = action.file !== undefined && pdf === null;
 	const changeable = status === "pending" || status === "expired" || status === "failed";
 
 	const decide = async (confirmed: boolean) => {
 		setSending(true);
 		setError(null);
-		const failure = await onDecide(action.id, confirmed);
+		const failure = await onDecide(action.id, confirmed, confirmed && pdf ? pdf : undefined);
 		setError(failure);
 		setSending(false);
 		// The buttons have disappeared: the focus goes to what replaces them.
 		if (!failure) window.requestAnimationFrame(() => outcome.current?.focus());
+	};
+
+	const choose = async (file: File | null) => {
+		if (!file || !action.file) return;
+		const refusal = await pdfError(file, action.file.maxSize);
+		setPdfRefusal(refusal);
+		setPdf(refusal ? null : file);
+		setError(null);
 	};
 
 	if (editing && changeable) {
@@ -11806,17 +13696,25 @@ export function ActionCard({ action, busy, onDecide, onChange }: {
 				))}
 			</dl>
 			{attestation > 0 && (
-				<AttestationPreview id={attestation} title={`Attestation ${action.completion.labels.attestation ?? ""}`} className="mt-1 min-h-9 text-[13px] underline enabled:hover:text-cem-red-dark disabled:text-cem-muted">Voir l’attestation</AttestationPreview>
+				<AttestationPreview id={attestation} title={`Attestation ${action.completion.labels.attestation ?? ""}`} className={LINK}>Voir l’attestation</AttestationPreview>
+			)}
+			{replaced > 0 && <PdfPreview title="Convention actuelle" load={() => useCases.providerConvention(replaced)} className={LINK}>Voir la convention actuelle</PdfPreview>}
+			{action.file && status === "pending" && (
+				<div className="mt-3">
+					<ImageDropField label={action.file.label} required kind="pdf" accept="application/pdf,.pdf" file={pdf} error={pdfRefusal} disabled={sending} hint={`${sizeLimit(action.file.maxSize)}. Déposez le PDF ici ou choisissez-le.`} onFile={(file) => void choose(file)} />
+					{pdf && <PdfPreview title={pdf.name} load={async () => pdf} className={LINK}>Voir le fichier choisi</PdfPreview>}
+					<p className="mt-1 text-xs text-cem-muted">Le fichier part avec « Confirmer ». Il n’est pas envoyé à Gemini.</p>
+				</div>
 			)}
 			{action.result && <p ref={outcome} tabIndex={-1} role="status" className="mt-2 border-t border-cem-line pt-3 focus:outline-none">{action.result}</p>}
 			{status === "expired" && <p className="mt-2 border-t border-cem-line pt-3">Cette proposition n’est plus valable après 10 minutes. Rien n’a été fait.</p>}
 			{error && <p role="alert" className="mt-2 font-semibold text-red-600">{error}</p>}
 			{changeable && (
 				<div className="mt-3 flex flex-wrap items-center gap-3">
-					{status === "pending" && <Button variant="primary" disabled={sending} onClick={() => void decide(true)}>{sending ? "En cours…" : "Confirmer"}</Button>}
+					{status === "pending" && <Button variant="primary" disabled={sending || fileMissing} onClick={() => void decide(true)}>{sending ? "En cours…" : "Confirmer"}</Button>}
 					<Button disabled={sending || busy} onClick={() => setEditing(true)}>{status === "pending" ? "Modifier" : "Refaire la demande"}</Button>
 					{status === "pending" && <Button disabled={sending} onClick={() => void decide(false)}>Annuler</Button>}
-					{status === "pending" && <p className="text-xs text-cem-muted">Rien n’est fait avant votre confirmation.</p>}
+					{status === "pending" && <p className="text-xs text-cem-muted">{fileMissing ? "Choisissez le PDF pour confirmer." : "Rien n’est fait avant votre confirmation."}</p>}
 				</div>
 			)}
 		</section>
@@ -11887,17 +13785,27 @@ import { Button } from "../../../../shared/presentation/ui/Button";
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import { errorMessage } from "../../../../shared/presentation/utils/errors";
 import { printPdf, saveFile } from "../../../../shared/presentation/utils/files";
+import { conventionState } from "../../../providers/presentation/utils/convention";
 import type { AssistantDocument } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
 import { ATTESTATION_STATES, fileLines } from "../utils/attestations";
 import { periodLabel } from "../utils/completion";
+import { conventionFileName, providerLines } from "../utils/providers";
 import { AttestationPreview } from "./AttestationPreview";
+import { PdfPreview } from "./PdfPreview";
+
+const CONVENTION_STATES = {
+	EN_COURS: { label: "Convention : en cours", style: "text-emerald-700" },
+	A_RENOUVELER: { label: "Convention : expire bientôt", style: "text-amber-800" },
+	EXPIREE: { label: "Convention : expirée", style: "text-cem-red-dark" },
+};
 
 const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 text-sm font-semibold text-cem-ink enabled:hover:border-cem-anthracite disabled:text-cem-muted";
 
 /** A document shown with its buttons. It is read again each time: the conversation only keeps its reference. */
 export function DocumentCard({ document, latest }: { document: AssistantDocument; latest: boolean }) {
-	return document.type === "journal" ? <JournalCard {...document} /> : <AttestationCard id={document.id} latest={latest} />;
+	if (document.type === "journal") return <JournalCard {...document} />;
+	return document.type === "provider" ? <ProviderCard id={document.id} latest={latest} /> : <AttestationCard id={document.id} latest={latest} />;
 }
 
 /** Runs one export at a time and tells what went wrong. */
@@ -11933,37 +13841,67 @@ function Card({ title, status, error, children }: { title: string; status?: Reac
 
 const FilesNote = () => <p className="mt-3 text-xs text-cem-muted">Les fichiers vont dans votre navigateur. Ils ne sont pas envoyés à Gemini.</p>;
 
+const Lines = ({ lines }: { lines: { field: string; value: string }[] }) => (
+	<dl className="mt-3">
+		{lines.map(({ field, value }) => (
+			<div key={field} className="grid gap-x-4 border-t border-cem-line py-2 sm:grid-cols-[2fr_3fr]">
+				<dt className="text-cem-muted">{field}</dt>
+				<dd className="min-w-0 break-words">{value}</dd>
+			</div>
+		))}
+	</dl>
+);
+
+/** Shown until the document is read, or when it cannot be. */
+const Unread = ({ title, error, onRetry }: { title: string; error: Error | null; onRetry: () => void }) => (
+	<Card title={title} error={error && errorMessage(error)}>
+		{error ? <Button className="mt-3" onClick={onRetry}>Réessayer</Button> : <p role="status" className="mt-2 text-cem-muted">Lecture…</p>}
+	</Card>
+);
+
+/** End of a card that gets taller once read: its buttons must not stay under the edge. */
+function useEndInView(latest: boolean, loaded: boolean) {
+	const end = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (latest && loaded) end.current?.scrollIntoView({ block: "nearest" });
+	}, [latest, loaded]);
+	return end;
+}
+
+function ProviderCard({ id, latest }: { id: number; latest: boolean }) {
+	const useCases = useUseCases(AssistantUseCasesContext, "DocumentCard");
+	const { data, error, refetch } = useQuery({ queryKey: ["assistant", "provider", id], queryFn: () => useCases.readProvider(id), staleTime: 0, retry: false });
+	const files = useExport();
+	const end = useEndInView(latest, data !== undefined);
+	if (!data) return <Unread title="Prestataire" error={error} onRetry={() => void refetch()} />;
+	const { label, style } = CONVENTION_STATES[conventionState({ dateFinConvention: data.to })];
+	const load = () => useCases.providerConvention(id);
+	return (
+		<Card title={data.name} status={<span className={`shrink-0 text-xs font-semibold ${style}`}>{label}</span>} error={files.error}>
+			<Lines lines={providerLines(data)} />
+			<div className="mt-3 flex flex-wrap gap-3">
+				<PdfPreview title={`Convention de ${data.name}`} load={load} className={BUTTON}>Voir la convention</PdfPreview>
+				<Button disabled={files.busy} onClick={() => void files.run(async () => saveFile(await load(), conventionFileName(data.name)))}>Télécharger la convention</Button>
+			</div>
+			<FilesNote />
+			<div ref={end} />
+		</Card>
+	);
+}
+
 function AttestationCard({ id, latest }: { id: number; latest: boolean }) {
 	const useCases = useUseCases(AssistantUseCasesContext, "DocumentCard");
 	const { data, error, refetch } = useQuery({ queryKey: ["assistant", "attestation", id], queryFn: () => useCases.readAttestation(id), staleTime: 0, retry: false });
 	const files = useExport();
-	/** Taller than when it appeared: its buttons must not stay under the edge. */
-	const end = useRef<HTMLDivElement>(null);
-	const loaded = data !== undefined;
-	useEffect(() => {
-		if (latest && loaded) end.current?.scrollIntoView({ block: "nearest" });
-	}, [latest, loaded]);
-	if (!data) {
-		return (
-			<Card title="Attestation" error={error && errorMessage(error)}>
-				{error ? <Button className="mt-3" onClick={() => void refetch()}>Réessayer</Button> : <p role="status" className="mt-2 text-cem-muted">Lecture…</p>}
-			</Card>
-		);
-	}
+	const end = useEndInView(latest, data !== undefined);
+	if (!data) return <Unread title="Attestation" error={error} onRetry={() => void refetch()} />;
 	const { reference, state } = data;
 	const { label, style, exportable } = ATTESTATION_STATES[state];
 	const title = `Attestation ${reference}`;
 	const name = `attestation-${reference.replace(/\s/g, "")}.pdf`;
 	return (
 		<Card title={title} status={<span className={`shrink-0 text-xs font-semibold ${style}`}>{label}</span>} error={files.error}>
-			<dl className="mt-3">
-				{fileLines(data).map(({ field, value }) => (
-					<div key={field} className="grid gap-x-4 border-t border-cem-line py-2 sm:grid-cols-[2fr_3fr]">
-						<dt className="text-cem-muted">{field}</dt>
-						<dd className="min-w-0 break-words">{value}</dd>
-					</div>
-				))}
-			</dl>
+			<Lines lines={fileLines(data)} />
 			{state === "refused" ? (
 				<p className="mt-2 text-xs text-cem-muted">Le PDF d’une attestation refusée est supprimé.</p>
 			) : (
@@ -12198,6 +14136,407 @@ export function printPdf(pdf: Blob): void {
 -import { EXPORT_ONLY_VALIDATED, canExport, printPdf as printAttestationPdf, referenceFor, savePdf } from "../utils/attestationFiles";
 +import { EXPORT_ONLY_VALIDATED, canExport, referenceFor, savePdf } from "../utils/attestationFiles";
 +import { printPdf as printAttestationPdf } from "../../../../shared/presentation/utils/files";
+```
+
+### Étape 6c : prestataires
+
+Les autres fichiers modifiés de l’assistant sont déjà dans leur version finale ci-dessus.
+
+#### Nouveau : `src/features/assistant/presentation/components/StepsCard.tsx`
+
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { Button } from "../../../../shared/presentation/ui/Button";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
+import { errorMessage } from "../../../../shared/presentation/utils/errors";
+import type { CompletionField, FieldErrors } from "../../domain";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+import { changeField, completionErrors, type FieldChange } from "../utils/completion";
+import { incompleteSteps, stepsLeft, stepsOf, stepSummary, stepWithError } from "../utils/steps";
+import type { CompletionCardProps } from "./CompletionCard";
+import { CompletionControl } from "./CompletionControl";
+
+/** Short answers stand side by side. */
+const isShort = ({ kind, maxLength = 100 }: CompletionField) => kind === "date" || (kind === "text" && maxLength <= 100);
+
+/** A long request, asked one group of fields at a time; what is already given stays on one line. */
+export function StepsCard({ completion, waiting, busy, onSubmit, onClose }: CompletionCardProps) {
+	const useCases = useUseCases(AssistantUseCasesContext, "StepsCard");
+	const steps = stepsOf(completion);
+	const [draft, setDraft] = useState(completion);
+	/** Groups the assistant still asks for, in order. */
+	const [left, setLeft] = useState(() => (onClose ? [] : stepsLeft(steps, completion)));
+	/** Group the user went back to. */
+	const [reopened, setReopened] = useState<string | null>(null);
+	const [errors, setErrors] = useState<FieldErrors>(completion.errors);
+	const [checking, setChecking] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	const card = useRef<HTMLElement>(null);
+	const locked = busy || checking;
+
+	const active = reopened ?? (waiting && !onClose ? left[0] : undefined);
+	const step = steps.find(({ name }) => name === active);
+
+	/** The button just used has disappeared; a card that arrives by itself does not take the focus. */
+	const arrival = useRef(active);
+	useEffect(() => {
+		if (!active || active === arrival.current) return;
+		arrival.current = undefined;
+		card.current?.querySelector<HTMLElement>("[data-field] :is(button, input, select, textarea)")?.focus();
+		card.current?.scrollIntoView({ block: "nearest" });
+	}, [active]);
+
+	const showErrors = (refused: FieldErrors) => {
+		setErrors(refused);
+		const first = stepWithError(steps, refused);
+		if (first && first !== active) setReopened(first);
+	};
+
+	const submit = async () => {
+		const invalid = completionErrors(draft);
+		if (Object.keys(invalid).length > 0) return showErrors(invalid);
+		const refused = await onSubmit(draft);
+		if (refused) return showErrors(refused);
+		// The new choices have their own card below; this one shows its own again.
+		setDraft(completion);
+		setReopened(null);
+	};
+
+	const next = async () => {
+		if (locked) return;
+		setFailure(null);
+		if (!step) return submit();
+		const invalid = Object.entries(completionErrors(draft)).filter(([name]) => step.fields.some((field) => field.name === name));
+		if (invalid.length > 0) return setErrors(Object.fromEntries(invalid));
+		const remaining = (waiting && !onClose ? left : incompleteSteps(steps, draft)).filter((name) => name !== step.name);
+		if (remaining.length === 0) return submit();
+		// A number already taken is told now, not once everything is filled.
+		setChecking(true);
+		try {
+			const refused = await useCases.check(draft);
+			if (Object.keys(refused).length > 0) return showErrors(refused);
+			setErrors({});
+			setLeft(remaining);
+			setReopened(waiting && !onClose ? null : remaining[0]);
+		} catch (error) {
+			setFailure(errorMessage(error, "Pas de réponse du serveur. Cliquez de nouveau sur « Continuer »."));
+		} finally {
+			setChecking(false);
+		}
+	};
+
+	const change = (field: CompletionField, value: FieldChange) => {
+		setDraft((previous) => changeField(previous, field, value));
+		setErrors((all) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== field.name)));
+	};
+	const cancel = () => {
+		if (onClose) return onClose();
+		setDraft(completion);
+		setReopened(null);
+		setErrors({});
+		setFailure(null);
+	};
+
+	return (
+		<section ref={card} aria-label={draft.title} className="max-w-full rounded-lg border border-cem-line bg-white p-4 text-sm text-cem-ink sm:max-w-[90%]">
+			<h3 className="font-semibold">{draft.title}</h3>
+			{steps.map((other) => {
+				const [first, ...rest] = stepSummary(other, draft);
+				if (other === step || !first) return null;
+				return (
+					<div key={other.name} className="mt-2.5 flex min-h-11 items-center gap-2 rounded-lg bg-cem-surface py-1 pl-3 pr-1">
+						<p className="min-w-0 flex-1 break-words">
+							<span className="sr-only">{other.name} : </span>
+							{other === steps[0] ? <strong className="font-semibold">{first}</strong> : first}
+							{rest.length > 0 && `, ${rest.join(", ")}`}
+						</p>
+						<button type="button" disabled={locked} onClick={() => setReopened(other.name)} className="min-h-9 shrink-0 rounded px-2.5 text-[13px] underline hover:text-cem-red-dark disabled:text-cem-muted">
+							Modifier<span className="sr-only"> : {other.name}</span>
+						</button>
+					</div>
+				);
+			})}
+			{(step || onClose) && (
+				<form noValidate onSubmit={(event) => { event.preventDefault(); void next(); }}>
+					{step && (
+						<>
+							<h4 className="mt-4 font-semibold">{step.name} <span className="font-normal text-cem-muted">· étape {steps.indexOf(step) + 1} sur {steps.length}</span></h4>
+							<div className="grid gap-x-4 sm:grid-cols-2">
+								{step.fields.map((field) => (
+									<div key={field.name} className={`min-w-0 ${isShort(field) ? "" : "sm:col-span-2"}`}>
+										<CompletionControl field={field} completion={draft} error={errors[field.name]} disabled={locked} labelled onChange={(value) => change(field, value)} />
+									</div>
+								))}
+							</div>
+						</>
+					)}
+					{failure && <p role="alert" className="mt-3 font-semibold text-red-600">{failure}</p>}
+					<div className="mt-4 flex flex-wrap items-center gap-3">
+						<Button type="submit" variant="primary" disabled={locked}>{checking ? "Vérification…" : "Continuer"}</Button>
+						{(onClose || reopened) && <Button disabled={locked} onClick={cancel}>Annuler</Button>}
+						{waiting && !onClose && <p className="text-xs text-cem-muted">Vous pouvez aussi écrire votre réponse ci-dessous.</p>}
+					</div>
+				</form>
+			)}
+		</section>
+	);
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/components/PdfPreview.tsx`
+
+```tsx
+import { useEffect, useRef, useState } from "react";
+import { ErrorBlock } from "../../../../shared/presentation/ui/Feedback";
+import { Modal } from "../../../../shared/presentation/ui/Modal";
+import { errorMessage } from "../../../../shared/presentation/utils/errors";
+
+/** Button that shows a PDF in the page. It goes to the browser only. */
+export function PdfPreview({ title, load, className, children }: { title: string; load: () => Promise<Blob>; className: string; children: string }) {
+	const [loading, setLoading] = useState(false);
+	const [pdf, setPdf] = useState<{ url: string; error?: string } | null>(null);
+	const shown = useRef("");
+	const release = () => URL.revokeObjectURL(shown.current);
+	useEffect(() => release, []);
+
+	const open = async () => {
+		setLoading(true);
+		try {
+			const content = await load();
+			// A chosen file may carry any type: the browser would download it instead of showing it.
+			shown.current = URL.createObjectURL(new Blob([content], { type: "application/pdf" }));
+			setPdf({ url: shown.current });
+		} catch (error) {
+			setPdf({ url: "", error: errorMessage(error, "Impossible de charger la convention.") });
+		} finally {
+			setLoading(false);
+		}
+	};
+	const close = () => {
+		release();
+		setPdf(null);
+	};
+	return (
+		<>
+			<button type="button" className={className} disabled={loading} onClick={() => void open()}>{loading ? "Ouverture…" : children}</button>
+			{pdf && (
+				<Modal open title={title} onClose={close}>
+					<div className="flex h-[65vh] items-center justify-center overflow-hidden rounded-lg bg-cem-surface">
+						{pdf.error ? <ErrorBlock message={pdf.error} /> : <iframe title={title} src={pdf.url} className="h-full w-full border-0" />}
+					</div>
+				</Modal>
+			)}
+		</>
+	);
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/steps.ts`
+
+```ts
+import { formatDate } from "../../../../shared/presentation/utils/format";
+import type { Completion, CompletionField, FieldErrors } from "../../domain";
+import { completionErrors } from "./completion";
+
+/** Fields asked together: the long requests are filled one group at a time. */
+export interface Step {
+	name: string;
+	fields: CompletionField[];
+}
+
+/** Groups in the order of the fields; empty when the request is short enough to be asked at once. */
+export function stepsOf({ fields }: Completion): Step[] {
+	const names = [...new Set(fields.flatMap(({ group }) => group ?? []))];
+	return names.map((name) => ({ name, fields: fields.filter(({ group }) => group === name) }));
+}
+
+const holds = ({ fields }: Step, names: string[]) => fields.some(({ name }) => names.includes(name));
+
+/** Groups with something to give, or with a refused value. */
+export const stepsLeft = (steps: Step[], completion: Completion): string[] =>
+	steps.filter((step) => holds(step, completion.asked)).map(({ name }) => name);
+
+/** Groups that cannot be sent as they are. */
+export function incompleteSteps(steps: Step[], completion: Completion): string[] {
+	const missing = Object.keys(completionErrors(completion));
+	return steps.filter((step) => holds(step, missing)).map(({ name }) => name);
+}
+
+export const stepWithError = (steps: Step[], errors: FieldErrors): string | undefined => steps.find((step) => holds(step, Object.keys(errors)))?.name;
+
+/** What is known of a group, on one line: « NIF 400…, Lot 12 », « du 01/01/2027 au 31/12/2027 ». */
+export function stepSummary({ fields }: Step, { values, labels }: Completion): string[] {
+	const known = fields.filter(({ name }) => labels[name]);
+	const dates = known.filter(({ kind }) => kind === "date");
+	return known.flatMap((field) => {
+		const { name, label, kind } = field;
+		if (kind === "date" && dates.length === 2) {
+			return field === dates[0] ? [`du ${formatDate(String(values[name]))} au ${formatDate(String(values[dates[1].name]))}`] : [];
+		}
+		// An acronym such as NIF says what the number is.
+		return [kind === "date" || label === label.toUpperCase() ? `${label} ${labels[name]}` : labels[name]];
+	});
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/steps.test.ts`
+
+```ts
+import { describe, expect, it } from "vitest";
+import type { Completion, CompletionField } from "../../domain";
+import { incompleteSteps, stepsLeft, stepsOf, stepSummary, stepWithError } from "./steps";
+
+const field = (kind: CompletionField["kind"], name: string, label: string, group?: string, required = true): CompletionField =>
+	({ kind, name, label, question: "?", required, options: [], group });
+const completion = (over: Partial<Completion> = {}): Completion => ({
+	tool: "t", kind: "action", title: "T", asked: [], values: {}, labels: {}, searches: {}, errors: {},
+	fields: [
+		field("text", "nom", "Nom", "Identité"), field("text", "nif", "NIF", "Coordonnées"), field("text", "adresse", "Adresse", "Coordonnées"),
+		field("date", "debut", "Début", "Convention"), field("date", "fin", "Fin", "Convention"), field("text", "note", "Note", "Prestations", false),
+	],
+	...over,
+});
+
+describe("steps of a long request", () => {
+	it("follow the order of the fields; a short request has none", () => {
+		expect(stepsOf(completion()).map(({ name, fields }) => [name, fields.length])).toEqual([["Identité", 1], ["Coordonnées", 2], ["Convention", 2], ["Prestations", 1]]);
+		expect(stepsOf(completion({ fields: [field("text", "nom", "Nom")] }))).toEqual([]);
+	});
+
+	it("start where something is asked", () => {
+		const known = completion({ asked: ["nif", "note"], values: { nom: "A", adresse: "B", debut: "2027-01-01", fin: "2027-12-31" } });
+		expect(stepsLeft(stepsOf(known), known)).toEqual(["Coordonnées", "Prestations"]);
+		expect(incompleteSteps(stepsOf(known), known)).toEqual(["Coordonnées"]);
+		expect(stepWithError(stepsOf(known), { fin: "x", nif: "y" })).toBe("Coordonnées");
+		expect(stepWithError(stepsOf(known), {})).toBeUndefined();
+	});
+
+	it("are summed up on one line once given", () => {
+		const given = completion({
+			values: { nif: "400", adresse: "Lot 12", debut: "2027-01-01", fin: "2027-12-31" },
+			labels: { nif: "400", adresse: "Lot 12", debut: "01/01/2027", fin: "31/12/2027" },
+		});
+		expect(stepsOf(given).map((step) => stepSummary(step, given))).toEqual([[], ["NIF 400", "Lot 12"], ["du 01/01/2027 au 31/12/2027"], []]);
+		const half = completion({ values: { fin: "2027-12-31" }, labels: { fin: "31/12/2027" } });
+		expect(stepSummary(stepsOf(half)[2], half)).toEqual(["Fin 31/12/2027"]);
+	});
+});
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/pdfFile.ts`
+
+```ts
+const megabytes = (size: number) => `${Math.floor(size / 1024 / 1024)} Mo`;
+
+export const sizeLimit = (maxSize: number) => `${megabytes(maxSize)} au plus`;
+
+/** Same rules as the server, read from the content: the name alone proves nothing. `null` when the file can be sent. */
+export async function pdfError(file: File, maxSize: number): Promise<string | null> {
+	if (file.size > maxSize) return `« ${file.name} » dépasse ${megabytes(maxSize)}. Choisissez un fichier plus petit.`;
+	const start = await file.slice(0, 5).text().catch(() => "");
+	return start === "%PDF-" ? null : `« ${file.name} » n’est pas un PDF. Choisissez un autre fichier.`;
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/pdfFile.test.ts`
+
+```ts
+import { expect, it } from "vitest";
+import { pdfError, sizeLimit } from "./pdfFile";
+
+const MAX = 10 * 1024 * 1024;
+
+it("reads the content, not the name", async () => {
+	expect(await pdfError(new File(["%PDF-1.7 …"], "convention.pdf"), MAX)).toBeNull();
+	expect(await pdfError(new File(["PK…"], "scan.pdf"), MAX)).toBe("« scan.pdf » n’est pas un PDF. Choisissez un autre fichier.");
+	expect(await pdfError(new File([], "vide.pdf"), MAX)).toMatch(/n’est pas un PDF/);
+});
+
+it("refuses a file the server would refuse", async () => {
+	expect(await pdfError(new File(["%PDF-", new Uint8Array(MAX)], "lourd.pdf"), MAX)).toBe("« lourd.pdf » dépasse 10 Mo. Choisissez un fichier plus petit.");
+	expect(sizeLimit(MAX)).toBe("10 Mo au plus");
+});
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/providers.ts`
+
+```ts
+import { formatDate } from "../../../../shared/presentation/utils/format";
+import type { ProviderFile } from "../../domain";
+
+/** Lines of the provider's file, in the order of its page. */
+export function providerLines(file: ProviderFile): { field: string; value: string }[] {
+	const lines: [string, string | null][] = [
+		["Statut", file.status === "PUBLIC" ? "Public" : "Privé"],
+		["Catégorie", file.category],
+		["Lieu", file.city],
+		["Adresse", file.address],
+		["NIF", file.nif],
+		["STAT", file.stat],
+		["Convention", `Du ${formatDate(file.from)} au ${formatDate(file.to)}`],
+		["Échéance de renouvellement", file.renewal],
+		["Échéance de résiliation", file.termination],
+		["Prestations", file.benefits.join(", ")],
+		["Observation", file.note],
+	];
+	return lines.map(([field, value]) => ({ field, value: value || "Aucune" }));
+}
+
+/** Same name as on the Prestataires page. */
+export const conventionFileName = (provider: string) => `convention-${provider.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase()}.pdf`;
+```
+
+#### Nouveau : `src/features/assistant/presentation/utils/providers.test.ts`
+
+```ts
+import { expect, it } from "vitest";
+import { conventionFileName, providerLines } from "./providers";
+
+it("shows the whole file, and says what is empty", () => {
+	const lines = providerLines({
+		id: 1, name: "Clinique Modèle", status: "PRIVE", category: "Clinique", city: "Antsirabe", address: "Lot 12", nif: "1", stat: "2",
+		from: "2027-01-01", to: "2027-12-31", renewal: null, termination: "Deux mois", benefits: ["Échographie", "Radiologie"], note: null,
+	});
+	expect(Object.fromEntries(lines.map(({ field, value }) => [field, value]))).toMatchObject({
+		Statut: "Privé", Convention: "Du 01/01/2027 au 31/12/2027", "Échéance de renouvellement": "Aucune", "Échéance de résiliation": "Deux mois",
+		Prestations: "Échographie, Radiologie", Observation: "Aucune",
+	});
+});
+
+it("names the downloaded convention like the Prestataires page", () => {
+	expect(conventionFileName("Clinique d’Été (Sud)")).toBe("convention-clinique-d-été-sud-.pdf");
+});
+```
+
+#### Modifié : `src/features/providers/presentation/components/PrestationsField.tsx`
+
+```diff
+@@ -16,2 +16,5 @@ export function PrestationsField({
+ 	changedFrom,
++	label = "Actes / Prestations couverts",
++	initialQuery = "",
++	invalid,
+ }: {
+@@ -24,5 +27,9 @@ export function PrestationsField({
+ 	changedFrom?: string;
++	label?: string;
++	/** Name to look for at once. */
++	initialQuery?: string;
++	invalid?: boolean;
+ }) {
+ 	const id = useId();
+-	const [query, setQuery] = useState("");
++	const [query, setQuery] = useState(initialQuery);
+ 	const changed = changedFrom !== undefined;
+@@ -60,3 +67,3 @@ export function PrestationsField({
+ 					<span>
+-						Actes / Prestations couverts<span className="text-cem-red"> *</span>
++						{label}<span className="text-cem-red"> *</span>
+ 						{changed && <span className="ml-1.5 rounded-full bg-blue-50 px-1.5 py-px text-[11px] font-semibold text-blue-700">modifié</span>}
+@@ -76,2 +83,3 @@ export function PrestationsField({
+ 						placeholder={canAdd ? "Rechercher ou ajouter une prestation" : "Rechercher une prestation"}
++						aria-invalid={invalid || undefined}
+ 						maxLength={PRESTATION_MAX_LENGTH}
 ```
 
 ### Étape 7 : éléments interactifs

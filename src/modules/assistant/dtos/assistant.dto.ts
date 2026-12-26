@@ -1,11 +1,18 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, type ApiPropertyOptions } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean, IsInt, IsNotEmpty, IsObject, IsString, IsUUID, IsOptional, MaxLength, Min, ValidateIf,
 } from 'class-validator';
 import { StatutActionAssistant } from '../../../generated/prisma/enums.js';
-import { TYPES_CHAMP, type TypeChamp } from '../domain/complement.js';
+import { TYPES_CHAMP, type TypeChamp, type Valeurs } from '../domain/complement.js';
+import { TYPES_DOCUMENT, type DocumentAffiche } from '../domain/document.js';
 import { ETATS, type EtatAffiche } from '../domain/etat-affiche.js';
+
+/** Valeurs données par champ ; un champ « liste » en a plusieurs. */
+const VALEURS: ApiPropertyOptions = {
+  type: 'object',
+  additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }, { type: 'array', items: { type: 'string' } }] },
+};
 
 export class QuestionDto {
   @ApiPropertyOptional({ format: 'uuid', description: 'Absent : nouvelle conversation.' })
@@ -87,6 +94,15 @@ export class ChampAfficheDto {
 
   @ApiPropertyOptional({ enum: ETATS, isArray: true, description: 'États acceptés d’une attestation ; absent : tous.' })
   etats?: readonly EtatAffiche[];
+
+  @ApiPropertyOptional({ description: 'Champs demandés ensemble ; les groupes se suivent.' })
+  groupe?: string;
+
+  @ApiPropertyOptional({ description: 'Vrai si un nom absent d’une liste peut y être ajouté.' })
+  ajout?: boolean;
+
+  @ApiPropertyOptional({ type: [String], description: 'Éléments cochés au départ d’une liste à modifier.' })
+  coches?: string[];
 }
 
 /** Demande à compléter, ou complétée quand `demandes` est vide. */
@@ -106,8 +122,8 @@ export class ComplementDto {
   @ApiProperty({ type: [String], description: 'Champs à demander.' })
   demandes!: string[];
 
-  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
-  valeurs!: Record<string, string | number>;
+  @ApiProperty(VALEURS)
+  valeurs!: Valeurs;
 
   @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Texte de chaque champ connu.' })
   libelles!: Record<string, string>;
@@ -125,19 +141,31 @@ export class ComplementDto {
   actuels?: Record<string, string>;
 }
 
-/** Ce que l’écran affiche avec ses boutons : une attestation, ou le journal d’une période. */
+/** Ce que l’écran affiche avec ses boutons : une attestation, un prestataire, ou le journal d’une période. */
 export class DocumentAfficheDto {
-  @ApiProperty({ enum: ['attestation', 'journal'] })
-  type!: 'attestation' | 'journal';
+  @ApiProperty({ enum: TYPES_DOCUMENT })
+  type!: DocumentAffiche['type'];
 
   @ApiPropertyOptional()
   attestation?: number;
+
+  @ApiPropertyOptional()
+  prestataire?: number;
 
   @ApiPropertyOptional()
   du?: string;
 
   @ApiPropertyOptional()
   au?: string;
+}
+
+/** PDF à joindre à la confirmation. */
+export class FichierAttenduDto {
+  @ApiProperty()
+  libelle!: string;
+
+  @ApiProperty({ description: 'En octets.' })
+  tailleMax!: number;
 }
 
 export class ActionAssistantDto {
@@ -152,6 +180,9 @@ export class ActionAssistantDto {
 
   @ApiProperty({ type: ComplementDto, description: 'Choix à rouvrir pour modifier la proposition.' })
   complement!: ComplementDto;
+
+  @ApiPropertyOptional({ type: FichierAttenduDto })
+  fichier?: FichierAttenduDto;
 
   @ApiProperty({ enum: StatutActionAssistant, enumName: 'StatutActionAssistant' })
   statut!: StatutActionAssistant;
@@ -205,14 +236,31 @@ export class ReponseComplementDto {
   @MaxLength(64)
   outil!: string;
 
-  @ApiProperty({ type: 'object', additionalProperties: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
+  @ApiProperty(VALEURS)
   @IsObject()
-  valeurs!: Record<string, string | number>;
+  valeurs!: Valeurs;
 
   @ApiPropertyOptional({ format: 'uuid', description: 'Proposition que ces choix remplacent.' })
   @IsOptional()
   @IsUUID()
   remplace?: string;
+}
+
+/** Choix d’un groupe de champs, à contrôler avant de passer au suivant. */
+export class ControleComplementDto {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(64)
+  outil!: string;
+
+  @ApiProperty(VALEURS)
+  @IsObject()
+  valeurs!: Valeurs;
+}
+
+export class RefusComplementDto {
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Raison du refus par champ ; vide si tout convient.' })
+  erreurs!: Record<string, string>;
 }
 
 export class DonneesElementDto {

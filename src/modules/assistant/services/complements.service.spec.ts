@@ -64,7 +64,7 @@ describe('Ce qui manque', () => {
   it('propose les facultatifs demandés, avec les valeurs qui existent', async () => {
     const complement = await demander('rechercher_prestataires', { prestation: 'echographie' }, ['ville', 'inconnu']);
     expect(complement).toMatchObject({ demandes: ['ville'], valeurs: { prestation: 'Échographie' } });
-    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie']]);
+    expect(complement.champs.map(({ options }) => options?.map(({ libelle }) => libelle))).toEqual([undefined, ['Antsirabé'], ['Échographie', 'Radiologie'], ['En cours', 'Expire bientôt', 'Expirée']]);
     expect((await demander('rechercher_attestations', {}, ['du'])).demandes).toEqual(['periode']);
   });
 

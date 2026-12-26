@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d à venir.
 
 ## 1. Vue d'ensemble
 
@@ -613,6 +613,79 @@ Joué à l'écran avec la vraie API et le faux Gemini : les six actions, l'annul
 **Reste non vérifié :** un compte qui n'a pas certains droits et la notification reçue sur un autre compte, à l'écran (à jouer par vous) ; l'impression ; le vrai Gemini (étape 8) ; un vrai lecteur d'écran, Firefox et Safari.
 
 **Données d'essai laissées dans la base de développement :** attestations 2026 - 190 (refusée, service « ESSAI 6b ») et 2026 - 191 (validée et utilisée, service « ESSAI 6b bis »), au nom de RASOA Hanta. L'observation d'essai de RASOA Tiana a été effacée.
+
+#### Plan d'attaque de la 6c : prestataires (plan et esquisses validés le 26/12/2026)
+
+**But.** Faire depuis l'assistant ce que fait la page Prestataires, avec la carte de confirmation déjà en place.
+
+| Action | Ce que l'assistant demande | Ce que la carte signale avant « Confirmer » |
+|---|---|---|
+| Créer | 10 informations obligatoires, 3 facultatives et le PDF de la convention | NIF ou STAT déjà pris ; fin de convention avant le début ; nouvelles prestations ajoutées à la liste commune |
+| Modifier | Prestataire, puis ce qui change | Ancienne et nouvelle valeur ; prestations ajoutées et retirées ; les attestations déjà créées ne changent pas |
+| Remplacer la convention | Prestataire, PDF | L'ancien PDF est supprimé ; les dates de la convention ne changent pas toutes seules |
+
+**Consultations ajoutées :** la fiche d'un prestataire, avec « Voir la convention » et « Télécharger » ; la recherche par état de la convention (en cours, expire dans les 60 jours, expirée), comme dans la page.
+
+| # | Point | Comment on l'attaque | Preuve |
+|---|---|---|---|
+| 0 | Esquisses d'abord | Images 35 à 40 dans `memoire-fd/docs/chatbot/esquisses` : coordonnées et NIF déjà pris, choisir les prestations, carte avec le PDF, modifier, fiche d'un prestataire, remplacer la convention avec un mauvais fichier | Votre accord avant de coder |
+| 1 | Beaucoup d'informations | Quatre petits groupes, l'un après l'autre : identité (nom, statut, catégorie, lieu) ; coordonnées (NIF, STAT, adresse) ; convention (début, fin, échéances) ; prestations et observation. Ce qui est déjà dit dans la phrase n'est pas redemandé, et on peut revenir en arrière | Phrase vide, phrase partielle, phrase complète |
+| 2 | Plusieurs prestations | Cases à cocher avec recherche, comme la page. Une valeur peut maintenant être une liste | Une, plusieurs, aucune (refusé) |
+| 3 | « Ajoute la radiologie à la clinique X » | L'API remplace toute la liste. L'assistant part donc des prestations actuelles, cochées, et y ajoute ou retire. Le modèle dit seulement ce qui change, jamais la liste complète | Test : les autres prestations restent |
+| 4 | Prestation absente de la liste commune | « Ajouter » seulement avec le droit `prestations.creer`. La carte l'écrit, pour repérer une faute de frappe | Avec et sans le droit |
+| 5 | PDF de la convention | Choisi sur la carte, gardé dans le navigateur, envoyé avec « Confirmer ». Jamais vers Gemini, ni dans la conversation | Rien dans la demande au modèle |
+| 6 | Mauvais fichier | Type, taille (10 Mo par défaut) et contenu vérifiés avant de réserver l'action : la carte reste utilisable avec un autre fichier | Faux PDF, fichier trop gros |
+| 7 | Rechargement, échec | Après un rechargement, le PDF est redemandé. Si l'enregistrement échoue, le fichier reçu est supprimé | Dossier de stockage comparé avant et après |
+| 8 | Contrôles avant la carte | NIF, STAT, dates, lieu et catégorie, avec le message sous le champ | Même refus qu'avec la page |
+| 9 | Concurrence | Fiche ou convention changée par quelqu'un d'autre avant le clic : rien n'est fait, la carte dit pourquoi | Deux onglets |
+| 10 | Traces et pages | Journal avec « (assistant) », notifications habituelles, liste des prestataires relue | Lignes vues dans le Journal |
+
+**Droits.** Ceux de la page (`prestataires.creer` ou `prestataires.modifier`), plus la consultation des prestataires, lieux, catégories de prestataire et prestations (D8).
+
+**Dans l'existant.** Le module des prestataires exporte trois opérations sans les changer. La route de confirmation de l'assistant accepte un fichier facultatif. Ni paquet ni migration prévus.
+
+**Anticipé pour la 6d :** l'envoi d'un fichier avec « Confirmer » et les groupes successifs serviront à la photo et à la création d'un agent.
+
+**Données d'essai.** Un prestataire « ESSAI Clinique 6c », une prestation « ESSAI Radio 6c » et des PDF que je fabrique. Ils restent dans la base de développement, car la suppression passe par une demande.
+
+**Limites prévues**
+
+- Un lieu ou une catégorie qui n'existe pas se crée d'abord, avec les actions de la 6a, comme dans l'application.
+- Un NIF ou un STAT pris par un prestataire en attente de suppression n'est refusé qu'à la confirmation.
+- Une convention déjà remplacée ne se récupère pas, comme dans la page.
+
+**Risque principal :** le modèle se trompe sur un NIF, un STAT ou une date. Tout est relu sur la carte, et l'étape 8 mesure les erreurs du vrai Gemini.
+
+**Défauts de l'application trouvés en lisant :** E38 et E39 dans `erreurs-decouvertes.md`. Ils ne bloquent pas la 6c.
+
+**Terminé quand** les trois actions sont faites à l'écran, tracées, annulées, et refusées sans le droit.
+
+#### Résultat de la 6c, le 26/12/2026 (validée le 26/12/2026)
+
+Les trois actions, la fiche d'un prestataire avec sa convention, et la recherche par état de convention. Backend : 431 tests réussis sur 431. Frontend : 133 sur 133. Types, lint et compilation sans erreur. Ni paquet ni migration.
+
+| Point | Résultat |
+|---|---|
+| 1. Beaucoup d'informations | Quatre groupes à la suite. Ce qui est dit dans la phrase n'est pas redemandé ; chaque groupe rempli tient sur une ligne, avec « Modifier » |
+| 2. NIF, STAT et dates | Refusés dès « Continuer », sous le champ, avec le nom du prestataire qui a déjà ce numéro |
+| 3. Prestations | Même liste à cocher que la page. Pour « ajoute la radiologie », le modèle donne seulement ce qui change ; le reste est gardé |
+| 4. Nom mal écrit | « dialyze » n'est pas créé en silence : la liste s'ouvre sur ce nom, et seul un clic l'ajoute, avec le droit d'ajouter une prestation |
+| 5. PDF | Contrôlé dans la page et sur le serveur, d'après son contenu : mauvais fichier et fichier trop lourd refusés. Il part avec « Confirmer », jamais à Gemini |
+| 6. Fichiers sur le disque | Un de plus après la création, le même nombre après le remplacement : l'ancien est supprimé. Rien ne reste quand l'action échoue |
+| 7. Concurrence | Deux cartes ouvertes pour la même convention : la seconde ne fait rien et dit pourquoi |
+| 8. Traces | Les trois actions sont dans le journal, avec « (assistant) » |
+
+Joué à l'écran avec la vraie API et le faux Gemini : les trois actions, l'annulation, le rechargement, et la première étape à 375 pixels de large.
+
+**Corrigé pendant l'essai :** un bouton « Annuler » apparaissait après un refus dans l'étape en cours ; une prestation retenue n'était plus affichée quand on refermait la liste.
+
+**Écarts avec les esquisses :** la zone du PDF est celle de la page Prestataires, donc avec ses textes ; dans les lignes de résumé, « Privé » et « Clinique » gardent leur majuscule.
+
+**À savoir :** « Modifier » depuis une carte crée une nouvelle carte ; le PDF est alors à choisir de nouveau.
+
+**Reste non vérifié :** un compte qui n'a pas certains droits, à l'écran (couvert par les tests) ; la notification reçue sur un autre compte ; l'enregistrement du fichier par « Télécharger la convention » ; le vrai Gemini (étape 8) ; un vrai lecteur d'écran, Firefox et Safari.
+
+**Données d'essai laissées dans la base de développement :** prestataire « ESSAI Clinique 6c » et prestation « ESSAI Radio 6c ».
 
 ### Étape 7 : éléments interactifs
 

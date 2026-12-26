@@ -6,6 +6,7 @@ import { ACTION_METIER_METADATA } from '../../../infrastructure/journalisation/a
 import { PERMISSIONS_METADATA } from '../../securite/authorization/require-permissions.decorator.js';
 import type { Outil, OutilAction } from '../domain/outil.js';
 import { OutilsAttestations } from './attestations.outils.js';
+import { OutilsPrestataires } from './prestataires.outils.js';
 import { OutilsReferentiels } from './referentiels.outils.js';
 
 /**
@@ -20,7 +21,6 @@ const EXCLUES: [RegExp, string][] = [
   [/ \/notifications\//, 'marquer comme lu : se fait en ouvrant le panneau'],
 ];
 const A_VENIR: [RegExp, string][] = [
-  [/ \/providers(\/|$)/, '6c'],
   [/ \/(agents|agent-families)(\/|$)/, '6d'],
 ];
 
@@ -33,7 +33,7 @@ interface Route {
 const MODULES = join(process.cwd(), 'src', 'modules');
 const routes: Route[] = [];
 const absent = null as never;
-const outils = [OutilsReferentiels, OutilsAttestations].flatMap(
+const outils = [OutilsReferentiels, OutilsAttestations, OutilsPrestataires].flatMap(
   (Classe) => new (Classe as unknown as new (...a: never[]) => { outils: readonly Outil[] })(...Array<never>(21).fill(absent)).outils,
 );
 const actions = outils.filter((outil): outil is OutilAction<never> => outil.genre === 'action');
@@ -69,7 +69,7 @@ it('classe chaque route d’écriture : faite, à venir ou exclue', () => {
 });
 
 it('reprend les droits et le libellé de journal de la route', () => {
-  expect(actions).toHaveLength(21);
+  expect(actions).toHaveLength(24);
   for (const { nom, route, permissions, libelleJournal } of actions) {
     const reelle = routes.find(({ cle }) => cle === route);
     expect([nom, reelle?.droits, reelle?.journal]).toEqual([nom, permissions, libelleJournal]);
