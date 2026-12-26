@@ -328,8 +328,8 @@ Supprimer une conversation supprime ses messages, ses actions et ses éléments.
 
 **Limites connues des éléments.**
 
-- Dans un navigateur qui n'isole pas les cadres dans un processus à part, une boucle sans fin gèle l'onglet. Il faut alors le fermer. L'élément ne se rouvre pas tout seul.
-- La CSP ne couvre pas WebRTC dans tous les navigateurs : un code écrit exprès pour fuir pourrait l'essayer. Je ne l'ai pas testé. C'est une raison de plus de rester sur des données factices avec l'offre gratuite.
+- Firefox n'isole pas les cadres dans un processus à part : une boucle sans fin y gèle l'onglet. Il faut alors le fermer. L'élément ne se rouvre pas tout seul.
+- WebRTC est testé et bloqué dans Chrome, Edge et Firefox. Dans Chrome et Edge, un élément écrit exprès pour nuire peut encore faire chercher le nom d'un site avant que le navigateur refuse d'y aller (voir l'étape 7 de [DEMARCHE.md](DEMARCHE.md)). C'est une raison de plus de rester sur des données factices avec l'offre gratuite.
 
 ## 5. Étapes
 

@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Plan de l'étape 7 à venir.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026.
 
 ## 1. Vue d'ensemble
 
@@ -771,17 +771,90 @@ Essayé à l'écran avec la vraie API et le faux Gemini : les dix actions, un re
 
 ### Étape 7 : éléments interactifs
 
-**But.** L'assistant crée des formulaires, listes et graphiques, dans un cadre isolé.
+#### Plan d'attaque de l'étape 7 (validé le 26/12/2026, esquisses 47 à 50 aussi)
+
+**But.** L'assistant écrit lui-même un petit écran (liste à filtrer, comparateur, formulaire, graphique) et l'ouvre à côté de la conversation.
+
+**Quand s'en sert-il ?** Pour manipuler plusieurs données à la fois. Pour compléter une demande ou confirmer une action, les cartes des étapes 5 bis et 6 restent la règle : elles sont plus sûres et ne coûtent rien à Gemini.
+
+**Déjà en place.** Sur le serveur : la table, l'enregistrement d'un élément et les trois routes (ouvrir, lire, préparer). La description de l'outil `creer_element` est écrite, mais pas proposée au modèle. Dans la page, rien : le cadre, le pont et le panneau n'existent que dans le prototype.
+
+**Ce que l'élément peut faire**
+
+| Fonction | Effet | Limite |
+|---|---|---|
+| Lire | Reçoit les données d'une consultation | Droits de la personne ; 30 lectures par ouverture |
+| Préparer | Fait apparaître une carte dans la conversation | Après un clic ; ne confirme jamais |
+| Répondre | Envoie un message dans la conversation | Après un clic |
 
 | # | Point | Comment on l'attaque | Preuve |
 |---|---|---|---|
-| 1 | Isolement d'abord | Écrire l'élément hostile **avant** les beaux exemples | Aucune donnée ne sort du cadre |
-| 2 | Pont | Trois fonctions seulement : lire, préparer, répondre. Un clic est exigé pour les deux dernières | Test de chaque appel mal formé |
-| 3 | Règle `frame-src` | L'ajouter dans `index.html`, puis revérifier les PDF existants | Conventions, attestations et journal toujours affichés et imprimés |
-| 4 | Ouverture au modèle | Ajouter `creer_element` à la liste d'outils en dernier | Trois exemples joués sur la base de développement |
-| 5 | Autres navigateurs | Essayer Firefox, non testé jusqu'ici | Résultat noté dans le plan |
+| 0 | Esquisses d'abord | Les images 08 à 12 datent d'avant l'étape 6. Quatre nouvelles, 47 à 50 : refuser depuis la liste, avec le motif demandé ; liste à jour après la confirmation ; élément en panne ; téléphone avec retour à l'élément | Votre accord avant le code |
+| 1 | Isolement d'abord | Écrire l'élément hostile **avant** les beaux exemples : réseau, API, cookies, stockage, page parente, nouvelle fenêtre, formulaire, changement d'adresse, WebRTC | Un serveur témoin ne reçoit rien |
+| 2 | Pont | Trois fonctions seulement. Une seule demande par clic : un clic sur « Filtrer » ne doit pas permettre d'en envoyer dix | Un test par appel mal formé, sans clic, ou en rafale |
+| 3 | Demande incomplète | Changement par rapport au prototype, qui refusait. S'il manque une valeur, la conversation affiche la carte pour compléter, comme à l'étape 6 | Refuser une attestation depuis une ligne : le motif est demandé |
+| 4 | Données à jour | Nouveau. Après « Confirmer », l'élément est prévenu et relit ses données ; le filtre saisi reste | La ligne validée disparaît de la liste |
+| 5 | Règle `frame-src` | L'ajouter dans `index.html`, pour qu'un élément ne mène pas son cadre vers un autre site, puis revérifier les PDF | Conventions, attestations et journal toujours affichés ; impression lancée |
+| 6 | Panneau | À côté de la conversation sur ordinateur, en plein écran sur téléphone. Il se ferme quand une carte apparaît sur téléphone, avec un bouton pour y revenir. Rien ne se rouvre seul au rechargement | Ordinateur et 375 px |
+| 7 | Panne et boucle sans fin | Message clair, « Demander une correction » ; un élément qui ne répond plus après 5 secondes est arrêté | Un élément cassé, un élément qui boucle |
+| 8 | Modifier un élément | « Ajoute la ville » : l'élément ouvert part avec la question, et une nouvelle version s'ouvre. L'ancienne reste dans la conversation | Deux versions, chacune se rouvre |
+| 9 | Apparence | Styles de l'application fournis au cadre, avec des couleurs de graphique lisibles, y compris par une personne daltonienne | Contrôle des couleurs, clavier |
+| 10 | Ouverture au modèle | En dernier : proposer `creer_element` et compléter la consigne. Le faux Gemini renvoie les exemples | Trois exemples sur la base de développement |
+| 11 | Navigateurs | Chrome, Edge et Firefox, installés sur ce poste. Safari n'est pas testable ici | Résultat noté pour chacun |
 
-**Terminé quand** les trois exemples marchent, que l'élément hostile est contenu et que les PDF marchent toujours.
+**Trois exemples**
+
+1. « Aide-moi à traiter les attestations en attente » : liste à filtrer, avec « Valider » et « Refuser » par ligne.
+2. « Compare les prestataires » : graphique, avec choix de la mesure et de la période.
+3. « Prépare une demande d'attestation » : formulaire où les prestations suivent le prestataire.
+
+**Droits.** Aucun nouveau. Un élément rouvert plus tard relit ses données avec les droits du moment. On n'ouvre que ses propres éléments.
+
+**Ce qui part à Gemini.** Le code de l'élément ouvert, à chaque question posée tant qu'il est ouvert. Les données lues par l'élément vont du serveur au navigateur, sans passer par Gemini. En revanche, un message envoyé avec « Répondre » part à Gemini, comme toute question.
+
+**Dans l'existant.** Une ligne dans `index.html`. Ni paquet ni migration prévus.
+
+**Limites prévues**
+
+- La qualité des éléments écrits par le vrai Gemini reste inconnue jusqu'à l'étape 8 : ici, les exemples sont écrits à la main.
+- Un élément est long à écrire. Le délai de 60 secondes par réponse et la taille permise seront à vérifier à l'étape 8.
+- Un élément ne reçoit ni image ni PDF : un fichier se joint sur la carte de confirmation.
+- Le modèle pourrait écrire un nom ou un chiffre en dur dans un élément. La consigne l'interdit, rien ne peut le garantir ; la grille de l'étape 8 le mesure.
+
+**Risque principal :** WebRTC, une voie de communication que la coupure du réseau ne couvre pas forcément dans tous les navigateurs. Il est testé au point 1, avant tout le reste. S'il laisse passer quelque chose que je ne sais pas bloquer, je m'arrête et je vous demande avant d'ouvrir la fonction au modèle.
+
+**Anticipé pour l'étape 8 :** il faudra une clé Gemini neuve, que vous placerez vous-même dans `.devcontainer/.env`. Rien à fournir pour l'étape 7.
+
+**Terminé quand** les trois exemples marchent, que l'élément hostile est contenu dans les trois navigateurs et que les PDF marchent toujours.
+
+#### Résultat de l'étape 7, le 26/12/2026 (validée le 26/12/2026)
+
+Backend : 466 tests réussis sur 466. Frontend : 149 sur 149. Types, lint et compilation sans erreur. Ni paquet ni migration.
+
+| Point | Résultat |
+|---|---|
+| 1. Isolement | 84 tentatives dans Chrome 159, Edge 159 et Firefox 162 : aucune requête, aucun paquet WebRTC, aucune connexion anticipée reçus par le serveur témoin. Cookies, stockage et page parente inaccessibles. Une voie reste dans Chrome et Edge : voir plus bas |
+| 2. Pont | Trois fonctions. Une demande par clic : la suivante attend 5 secondes, ou un clic dans la page. Une rafale ne passe pas (test) |
+| 3. Demande incomplète | « Refuser » sur une ligne : la conversation demande le motif, puis montre la carte |
+| 4. Données à jour | Après « Confirmer », la ligne disparaît et le filtre reste |
+| 5. `frame-src` | Convention affichée depuis l'assistant. Un PDF en `blob:` n'est refusé par aucun des trois navigateurs |
+| 6. Panneau | À côté sur ordinateur, plein écran à 375 px, barre « Revenir à … ». Rien ne se rouvre au rechargement, et l'ordre est gardé |
+| 7. Panne et boucle | Bandeau et « Demander une correction ». Boucle arrêtée après 5 secondes dans Chrome et Edge ; Firefox : voir plus bas |
+| 8. Nouvelle version | « Ajoute la date de demande » : seconde version ouverte, la première reste à rouvrir |
+| 9. Apparence | Trois couleurs contrôlées pour les daltoniens ; la valeur est écrite à côté de chaque barre |
+| 10. Modèle | `creer_element` proposé ; les exemples du faux Gemini sont dans `scripts/elements-essai/` |
+
+**Le prototype fuyait.** Son cadre laissait passer WebRTC dans les trois navigateurs, et des connexions anticipées dans Chrome et Edge. Le cadre a été réécrit : seul le code du pont démarre, il retire ces fonctions, puis lance le code de l'élément.
+
+**Ce qui n'est pas bloqué**
+
+- Chrome et Edge : quand un élément essaie de partir vers un autre site, le navigateur cherche l'adresse de ce site **avant** de refuser. Un code écrit exprès pour nuire pourrait cacher quelques mots dans ce nom. Quinze réglages essayés, aucun ne l'empêche. Le remède serait de servir les éléments depuis une seconde adresse. Sans effet avec le faux Gemini ; **à décider avant de brancher le vrai modèle, étape 8.**
+- Firefox : une boucle sans fin fige la page. Il faut fermer ou recharger l'onglet.
+- Un attribut `onclick` écrit par le modèle est refusé, avec la raison, pour qu'il corrige aussitôt.
+
+**Pas essayé :** Safari ; l'impression réelle, qui ouvre une fenêtre du système ; à l'écran, un compte sans droit (vérifié par les tests) et le formulaire de demande jusqu'à la carte (vérifié avec de vraies frappes dans Chrome et Firefox, serveur simulé).
+
+**Données d'essai :** l'attestation fictive 2026-900599 a été refusée.
 
 ### Étape 8 : Gemini réel et ouverture
 

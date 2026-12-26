@@ -11,7 +11,7 @@ import { RequiertPermissions } from '../securite/authorization/require-permissio
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
 import {
   ActionAssistantDto, AppelElementDto, CapaciteDto, ControleComplementDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
-  ElementDto, ModifierConversationDto, PageConversationsDto, QuestionDto, RechercheConversationsDto,
+  ElementDto, ModifierConversationDto, PageConversationsDto, PropositionDto, QuestionDto, RechercheConversationsDto,
   RefusComplementDto, ReponseComplementDto,
 } from './dtos/assistant.dto.js';
 import { ERREURS, ErreurAssistant } from './domain/erreurs.js';
@@ -190,12 +190,12 @@ export class AssistantController {
   @HttpCode(200)
   @SansNotification()
   @ApiOperation({ summary: 'Préparer une action demandée par un élément interactif' })
-  @ApiOkResponse({ type: ActionAssistantDto })
+  @ApiOkResponse({ type: PropositionDto })
   preparer(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() { outil, arguments: bruts }: AppelElementDto,
     @AuthCourante() { utilisateur }: AuthContext,
-  ): Promise<ActionAssistantDto> {
+  ): Promise<PropositionDto> {
     return this.conversations.preparer(utilisateur, id, outil, bruts);
   }
 

@@ -1,0 +1,36 @@
+<form id="f">
+<label>Bénéficiaire<input id="personne" list="personnes" required placeholder="Tapez au moins 3 lettres" autocomplete="off"><datalist id="personnes"></datalist></label>
+<div class="ligne"><label>Prestataire<select id="prestataire" required><option value="">Choisir</option></select></label>
+<label>Prestation<select id="prestation" required><option value="">Choisir</option></select></label></div>
+<label>Date de prise en charge<input id="date" type="date"></label>
+<p class="discret" id="etat" role="status">Rien n’est envoyé avant votre confirmation.</p>
+<button class="principal">Préparer la demande</button>
+</form>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const { elements: prestataires } = await assistant.lire('rechercher_prestataires');
+$('prestataire').append(...prestataires.map((p) => new Option(p.nom, p.id)));
+$('prestataire').addEventListener('change', () => {
+  const choisi = prestataires.find(({ id }) => id === Number($('prestataire').value));
+  $('prestation').replaceChildren(new Option('Choisir', ''), ...(choisi?.prestations ?? []).map((p) => new Option(p.nom, p.id)));
+});
+let personnes = [], minuterie;
+const nommer = (p) => `${p.nom} ${p.prenom} (${p.idp})`;
+$('personne').addEventListener('input', () => {
+  clearTimeout(minuterie);
+  minuterie = setTimeout(async () => {
+    const recherche = $('personne').value;
+    if (recherche.length < 3 || personnes.some((p) => nommer(p) === recherche)) return;
+    personnes = (await assistant.lire('rechercher_personnes', { recherche })).elements;
+    $('personnes').replaceChildren(...personnes.map((p) => new Option('', nommer(p))));
+  }, 400);
+});
+$('f').addEventListener('submit', async () => {
+  const personne = personnes.find((p) => nommer(p) === $('personne').value);
+  if (!personne) { $('etat').textContent = 'Choisissez une personne de la liste.'; return; }
+  try {
+    await assistant.preparer('demander_attestation', { idpBeneficiaire: personne.idp, prestataireID: Number($('prestataire').value), prestationID: Number($('prestation').value), ...($('date').value && { datePEC: $('date').value }) });
+    $('etat').textContent = 'Vérifiez la carte dans la conversation, puis confirmez.';
+  } catch (e) { $('etat').textContent = e.message; }
+});
+</script>

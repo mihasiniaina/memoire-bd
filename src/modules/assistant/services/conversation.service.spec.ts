@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { IsOptional, IsString } from 'class-validator';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -62,6 +62,7 @@ let prisma: PrismaClient;
 let modele: FauxModele;
 let conversations: ConversationService;
 let actions: ActionsService;
+let elements: ElementsService;
 let executions = 0;
 /** Version de la fiche lue par l'action d'essai. */
 let version = new Date(0);
@@ -122,7 +123,7 @@ beforeAll(async () => {
     executer: async () => `Fait ${++executions} fois.`,
   });
   const fiche = consultation<NomDto>({
-    nom: 'fiche_essai', titre: 'Fiche d’essai', description: '', dto: NomDto, parametres: { type: 'object' }, permissions: ['lieux.creer'],
+    nom: 'fiche_essai', titre: 'Fiche d’essai', description: '', dto: NomDto, parametres: { type: 'object', properties: {}, required: [], additionalProperties: false }, permissions: ['lieux.creer'],
     champs: [{ type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?' }],
     executer: async ({ nom }) => {
       if (nom === 'Absent') throw new NotFoundException('Fiche introuvable.');
@@ -140,7 +141,8 @@ beforeAll(async () => {
   modele = new FauxModele();
   const executeur = new ExecuteurOutilsService([...lecture.outils, fiche, essai, decision]);
   actions = new ActionsService(service, executeur, { setAction: () => undefined } as never);
-  conversations = new ConversationService(service, modele, executeur, actions, new ElementsService(service, executeur), new ComplementsService(executeur));
+  elements = new ElementsService(service, executeur);
+  conversations = new ConversationService(service, modele, executeur, actions, elements, new ComplementsService(executeur));
 }, 60_000);
 
 beforeEach(() => {
@@ -208,7 +210,7 @@ describe('Limites et précisions', () => {
   it('ne montre au modèle que les outils permis, et explique le droit manquant', async () => {
     modele.scenario = [appel('statistiques_attestations', { du: '2026-12', au: '2026-12' })];
     const { evenements, conversationId } = await demander(lecteur, 'Statistiques ?');
-    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'lire_notifications', 'completer_demande', 'demander_precision', 'signaler_limite']);
+    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'lire_notifications', 'completer_demande', 'demander_precision', 'signaler_limite', 'creer_element']);
     expect(modele.demandes[0].consigne).toMatch(/Outils interdits à cet utilisateur : .*statistiques_attestations/);
     expect(evenements).toEqual([{ type: 'limite', titre: 'Accès refusé', message: expect.stringContaining('demande un droit que vous n’avez pas : « ') }]);
     // L'explication reste lisible quand on rouvre la conversation.
@@ -223,7 +225,7 @@ describe('Limites et précisions', () => {
     expect(modele.demandes[0].outils).toContain('preparer_action');
     expect(modele.demandes[0].outils).not.toContain('action_essai');
     expect(modele.demandes[1].outils).not.toContain('preparer_action');
-    expect(modele.demandes[0].consigne).not.toContain('creer_element'); // étape 7
+    expect(modele.demandes[1].outils).toContain('creer_element');
   });
 
   it('renvoie vers la page pour les rôles et les suppressions, avec le lien si elle est accessible', async () => {
@@ -398,8 +400,65 @@ describe('Décision définitive', () => {
     const [carte] = await completer(admin, conversationId, 'decision_essai', { nom: 'A' });
     expect(carte).toMatchObject({ type: 'complement', complement: { demandes: ['note'], actuels: { note: 'Ancienne' } } });
     expect((await conversations.lire(admin, conversationId)).messages.at(-1)).toMatchObject({ texte: '', complement: { demandes: ['note'] } });
-    await expect(conversations.preparer(admin, conversationId, 'decision_essai', { nom: 'A' })).rejects.toMatchObject({ response: { champs: { note: 'Indiquez ce qui change.' } } });
     expect(await completer(admin, conversationId, 'decision_essai', { nom: 'A', note: '' })).toMatchObject([{ type: 'action' }]);
+  });
+});
+
+describe('Élément interactif', () => {
+  const creer = (html: unknown, titre: unknown = 'Liste'): Reponse => ({ ...texte(''), appels: [{ id: 'e', nom: 'creer_element', arguments: { titre, html } }] });
+  const ouvrir = async () => {
+    modele.scenario = [creer('<p>1</p>')];
+    const { conversationId, evenements } = await demander(admin, 'Aide-moi à trier');
+    return { conversationId, evenements, id: (evenements.at(-1) as Extract<Evenement, { type: 'element' }>).element.id };
+  };
+
+  it('s’ouvre sans second appel, se relit, et part au modèle seulement s’il est ouvert', async () => {
+    const { conversationId, evenements, id } = await ouvrir();
+    const annonce = '« Liste » est ouvert à côté de la conversation.';
+    expect(evenements).toEqual([{ type: 'texte', texte: annonce }, { type: 'element', element: { id, titre: 'Liste', creeLe: expect.any(Date) } }]);
+    expect(modele.demandes).toHaveLength(1);
+    expect(await conversations.lire(admin, conversationId)).toMatchObject({ messages: [{}, { texte: annonce }], elements: [{ id }] });
+    modele.scenario = [texte('Oui.'), creer('<p>2</p>')];
+    await demander(admin, 'Merci', conversationId);
+    expect(modele.demandes[1].messages.join('\n')).not.toContain('<p>1</p>');
+    await conversations.ouvrir(admin, 'Ajoute la ville', conversationId);
+    await conversations.repondre(admin, conversationId, () => undefined, new AbortController().signal, { elementOuvert: id });
+    expect(modele.demandes[2].messages.at(-1)).toContain('[Élément ouvert à l’écran : « Liste »]\n<p>1</p>');
+    expect((await conversations.lire(admin, conversationId)).elements).toHaveLength(2);
+    expect((await elements.lire(id, admin)).html).toBe('<p>1</p>');
+    await expect(elements.lire(id, lecteur)).rejects.toThrow('Élément introuvable.');
+  });
+
+  it('rend au modèle un élément vide, trop long ou avec un attribut que le cadre refuse', async () => {
+    modele.scenario = [creer(''), creer('x'.repeat(40_001)), creer('<button class="a" onclick="f()">x</button>'), creer('<p>condition = 1</p>')];
+    const { evenements, conversationId } = await demander(admin, 'Aide-moi');
+    expect(evenements.filter(({ type }) => type === 'element')).toHaveLength(1);
+    expect(modele.demandes.slice(1).map(({ etapes }, i) => etapes[i].resultats[0].contenu)).toEqual([
+      expect.stringContaining('obligatoires'), expect.stringContaining('trop long'), expect.stringContaining('addEventListener'),
+    ]);
+    expect((await conversations.lire(admin, conversationId)).elements).toHaveLength(1);
+  });
+
+  it('prépare une carte, ou demande ce qui manque et le garde, sans jamais exécuter', async () => {
+    const { conversationId } = await ouvrir();
+    const avant = executions;
+    expect(await conversations.preparer(admin, conversationId, 'action_essai', { nom: 'A' })).toMatchObject({ action: { statut: 'EN_ATTENTE' }, complement: undefined });
+    const { action: rien, complement } = await conversations.preparer(admin, conversationId, 'decision_essai', { nom: 'A' });
+    expect([rien, complement]).toMatchObject([undefined, { demandes: ['note'] }]);
+    expect((await conversations.lire(admin, conversationId)).messages.at(-1)).toMatchObject({ texte: '', complement: { demandes: ['note'] } });
+    expect(executions).toBe(avant);
+  });
+
+  it('refuse une lecture comme action, un droit absent, la conversation d’un autre ou occupée', async () => {
+    const { conversationId } = await ouvrir();
+    await expect(conversations.preparer(admin, conversationId, 'fiche_essai', { nom: '1' })).rejects.toThrow('n’est pas une action');
+    await expect(conversations.preparer(lecteur, conversationId, 'action_essai', { nom: 'A' })).rejects.toThrow('introuvable');
+    modele.scenario = [texte('Oui.')];
+    const autre = (await demander(lecteur, 'Bonjour')).conversationId;
+    await expect(conversations.preparer(lecteur, autre, 'action_essai', { nom: 'A' })).rejects.toThrow(ForbiddenException);
+    await expect(elements.donnees('action_essai', { nom: 'A' }, admin)).rejects.toThrow('ne lit pas de données');
+    await conversations.ouvrir(admin, 'Encore', conversationId);
+    await expect(conversations.preparer(admin, conversationId, 'action_essai', { nom: 'A' })).rejects.toThrow('répond déjà');
   });
 });
 

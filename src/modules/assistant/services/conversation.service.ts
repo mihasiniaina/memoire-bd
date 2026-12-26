@@ -6,15 +6,16 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js'
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
 import {
   COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse, type Complement,
-  ValeurRefusee, type Valeurs,
+  type Valeurs,
 } from '../domain/complement.js';
 import { redigerConsigne } from '../domain/consigne.js';
 import { lireDocument, texteDocument, type DocumentAffiche } from '../domain/document.js';
+import { CREER_ELEMENT } from '../domain/element.js';
 import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
 import { HORS_CHAMP, SIGNALER_LIMITE, limiteChamp, limiteDroit, limiteFonction, limiteReservee, type Limite } from '../domain/limite.js';
 import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
 import { DEMANDER_PRECISION, lirePrecisions, texteDesPrecisions, type Precision } from '../domain/precision.js';
-import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, MessageAssistantDto, ModifierConversationDto, PageConversationsDto } from '../dtos/assistant.dto.js';
+import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, MessageAssistantDto, ModifierConversationDto, PageConversationsDto, PropositionDto } from '../dtos/assistant.dto.js';
 import {
   ModeleLangage,
   type AppelOutil,
@@ -185,7 +186,7 @@ export class ConversationService {
       const preparation = preparerAction(permis.filter((outil) => outil.genre === 'action'));
       const demande: DemandeModele = {
         consigne: redigerConsigne(utilisateur.nom, dateAujourdhuiAntananarivo(), interdits),
-        outils: [...lectures, ...(preparation ? [preparation] : []), COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
+        outils: [...lectures, ...(preparation ? [preparation] : []), COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE, CREER_ELEMENT],
         messages: await this.historique(conversationId),
         etapes: [],
       };
@@ -255,6 +256,10 @@ export class ConversationService {
           }
           if (element) {
             expliques++;
+            // Écrit dans la conversation : fermé, l'élément n'est plus envoyé au modèle, qui doit savoir qu'il existe.
+            const annonce = `« ${element.titre} » est ouvert à côté de la conversation.`;
+            emettre({ type: 'texte', texte: bilan.texte ? `\n\n${annonce}` : annonce });
+            bilan.texte = joindre(bilan.texte, annonce);
             emettre({ type: 'element', element });
           }
           if (document) {
@@ -324,6 +329,9 @@ export class ConversationService {
         : { contenu: 'Questions refusées : 1 à 3 questions, chacune avec au moins 2 choix différents.', erreur: true };
     }
     try {
+      if (nom === CREER_ELEMENT.nom) {
+        return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts) };
+      }
       if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
       const outil = this.executeur.trouver(nom, utilisateur);
       if (estIncomplet(outil, bruts)) {
@@ -486,16 +494,19 @@ export class ConversationService {
     };
   }
 
-  /** Action demandée par un élément interactif : la carte à confirmer, comme pour le modèle. */
-  async preparer(utilisateur: UtilisateurAuthentifie, id: string, nom: string, bruts: unknown): Promise<ActionAssistantDto> {
+  /** Action demandée par un élément interactif : la carte à confirmer ou les moyens de compléter, comme pour le modèle. */
+  async preparer(utilisateur: UtilisateurAuthentifie, id: string, nom: string, bruts: unknown): Promise<PropositionDto> {
     await this.trouver(utilisateur, id);
     const outil = this.executeur.trouver(nom, utilisateur);
     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
-    const complement = await this.complements.verifier(outil, garderValeurs(bruts, outil), utilisateur);
-    if (complement.demandes.length > 0) {
-      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, complement.erreurs?.[champ] ?? 'Indiquez ce qui change.'])));
+    if (this.enCours.has(id)) throw new ConflictException('L’assistant répond déjà dans cette conversation.');
+    const { action, complement } = await this.preparerOuDemander(outil, garderValeurs(bruts, outil), id, utilisateur);
+    if (complement) {
+      await this.prisma.messageAssistant.create({
+        data: { conversationId: id, role: 'ASSISTANT', texte: texteDemande(complement), complement: enJson(complement) },
+      });
     }
-    return this.actions.proposer(outil, complement, id, utilisateur);
+    return { action, complement };
   }
 
   async supprimer(utilisateur: UtilisateurAuthentifie, id: string): Promise<void> {

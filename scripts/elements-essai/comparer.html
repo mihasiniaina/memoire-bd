@@ -1,0 +1,32 @@
+<div class="ligne"><label>Mesure<select id="mesure"><option value="demandees">Attestations demandées</option><option value="utilisees">Attestations utilisées</option><option value="refusees">Attestations refusées</option></select></label>
+<label>Du<input id="du" type="month"></label><label>Au<input id="au" type="month"></label></div>
+<p class="discret" id="etat" role="status"></p>
+<div id="barres"></div>
+<style>.rang{display:grid;grid-template-columns:minmax(90px,170px) 1fr 44px;gap:10px;align-items:center;margin:8px 0}.barre{height:18px;border-radius:0 4px 4px 0;background:var(--serie-1)}</style>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const mois = new Date().toISOString().slice(0, 7);
+$('du').value = `${mois.slice(0, 4)}-01`; $('au').value = mois;
+let prestataires = [];
+const afficher = () => {
+  const mesure = $('mesure').value;
+  const vus = [...prestataires].sort((a, b) => b[mesure] - a[mesure]);
+  const max = Math.max(1, ...vus.map((p) => p[mesure]));
+  $('etat').textContent = `${vus.length} prestataires sur la période`;
+  $('barres').replaceChildren(...vus.map((p) => {
+    const rang = document.createElement('div'); rang.className = 'rang';
+    const nom = document.createElement('span'); nom.textContent = p.nom;
+    const place = document.createElement('span'); const barre = document.createElement('div'); barre.className = 'barre';
+    barre.style.width = `${(p[mesure] / max) * 100}%`; place.append(barre);
+    const nombre = document.createElement('span'); nombre.textContent = p[mesure];
+    rang.append(nom, place, nombre); return rang;
+  }));
+};
+const lire = async () => {
+  try { ({ prestataires } = await assistant.lire('statistiques_attestations', { du: $('du').value, au: $('au').value })); afficher(); } catch (e) { $('etat').textContent = e.message; }
+};
+$('mesure').addEventListener('change', afficher);
+$('du').addEventListener('change', lire); $('au').addEventListener('change', lire);
+assistant.quandChange(lire);
+await lire();
+</script>

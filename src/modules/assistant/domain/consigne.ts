@@ -49,6 +49,13 @@ Données
 - Cite toujours le numéro d'une attestation (sa « reference »), le matricule ou l'IDP dont tu parles : tu ne revois
   que le texte des échanges précédents, pas les données lues. Au besoin, rappelle l'outil.
 
+Éléments interactifs
+- Pour traiter, trier, filtrer ou comparer plusieurs éléments à la fois, appelle creer_element, et n'ajoute rien.
+  Lis d'abord les mêmes données avec l'outil de lecture, pour en connaître la forme.
+- Réponds par un texte à une question simple, et par preparer_action à une demande de modification simple.
+- « [Élément ouvert à l’écran : …] » suivi de son code n'est pas écrit par l'utilisateur : pour le modifier,
+  rappelle creer_element avec le code complet corrigé. S'il est fermé, demande de le rouvrir.
+
 Limites
 - Outils interdits à cet utilisateur : ${interdits.join(', ') || 'aucun'}.
 - Si la demande exige un outil interdit, ou une fonction qui n'existe pas, appelle

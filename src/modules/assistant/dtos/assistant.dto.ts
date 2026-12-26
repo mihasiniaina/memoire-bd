@@ -230,6 +230,15 @@ export class ActionAssistantDto {
   creeLe!: Date;
 }
 
+/** Réponse à un élément interactif : une carte à confirmer, ou de quoi donner ce qui manque. */
+export class PropositionDto {
+  @ApiPropertyOptional({ type: ActionAssistantDto })
+  action?: ActionAssistantDto;
+
+  @ApiPropertyOptional({ type: ComplementDto })
+  complement?: ComplementDto;
+}
+
 export class ElementResumeDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;

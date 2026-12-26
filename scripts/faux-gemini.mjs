@@ -9,7 +9,9 @@
  *   ASSISTANT_ACTIF=true GEMINI_API_KEY=factice GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3999
  *
  * Pannes : « simule » suivi de minute, jour, service, clé, coupée, illisible, boucle ou lent.
+ * Les éléments interactifs de `elements-essai` sont écrits à la main, dans la forme demandée au modèle.
  */
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { setTimeout as attendre } from 'node:timers/promises';
 
@@ -258,7 +260,34 @@ function agirSurAgent(question, outils) {
 /** Données jointes par l'application après un choix fait à l'écran. */
 const JOINTES = /\n\n\[Données lues par l’application avec (\w+)\]\n([^]*)$/;
 
-function choisir({ input, tools = [] }) {
+/** Code de l'élément ouvert, joint à la question par l'application. */
+const OUVERT = /\n\n\[Élément ouvert à l’écran : « (.*) »\]\n([^]*)$/;
+const ELEMENTS = [
+  [/aide-moi a traiter les attestations/, 'traiter', 'Attestations en attente'],
+  [/compare les prestataires/, 'comparer', 'Comparaison des prestataires'],
+  [/prepare une demande d.attestation/, 'demander', 'Demande d’attestation'],
+  [/choisir un prestataire/, 'detail', 'Prestataires'],
+  [/element en panne/, 'panne', 'Élément en panne'],
+  [/element sans fin/, 'boucle', 'Élément sans fin'],
+];
+
+function creerElement(question, ouvert, outils) {
+  if (!outils.has('creer_element')) return null;
+  const creer = (titre, html) => appeler('creer_element', { titre, html });
+  const lireElement = (nom) => readFileSync(new URL(`./elements-essai/${nom}.html`, import.meta.url), 'utf8');
+  if (/corrige l.element/.test(question)) return creer(ouvert?.[1] ?? 'Élément corrigé', '<p>Élément corrigé.</p>');
+  const connu = ELEMENTS.find(([motif]) => motif.test(question));
+  if (connu) return creer(connu[2], lireElement(connu[1]));
+  if (/ajoute la date de demande/.test(question)) {
+    if (!ouvert) return dire('Ouvrez d’abord l’élément à modifier : cliquez sur son nom dans la conversation.');
+    return creer(ouvert[1], ouvert[2].replace('<th>Date</th>', '<th>Date</th><th>Demandée le</th>').replace(', cellule(boutons)', ", cellule(new Date(a.demandeeLe).toLocaleDateString('fr-FR')), cellule(boutons)"));
+  }
+  return null;
+}
+
+function choisir({ input: recu, tools = [] }) {
+  const ouvert = recu.filter(({ type }) => type === 'user_input').map(lire).at(-1)?.match(OUVERT);
+  const input = recu.map((etape) => (etape.type === 'user_input' ? { ...etape, content: [{ type: 'text', text: lire(etape).replace(OUVERT, '') }] } : etape));
   const outils = new Set(tools.map(({ name }) => name));
   const questions = input.filter(({ type }) => type === 'user_input').map(lire);
   const jointes = questions.at(-1)?.match(JOINTES);
@@ -267,6 +296,8 @@ function choisir({ input, tools = [] }) {
 
   const derniereQuestion = questions.at(-1) ?? '';
   const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurAgent(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
+  const element = resultat || jointes ? null : creerElement(derniere, ouvert, outils);
+  if (element) return element;
   if (demandee) return demandee;
   const panne = derniere.match(/simule\w*\s+.*?\b(minute|jour|service|cle|coupee|illisible|boucle|lent)/)?.[1];
   if (panne === 'boucle') return appeler('resumer_journal', { du: '2026-12', au: '2026-12' });

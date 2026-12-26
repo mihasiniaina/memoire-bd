@@ -22,6 +22,8 @@ export class ElementsService {
       throw new BadRequestException('Le titre et le HTML sont obligatoires.');
     }
     if (html.length > HTML_MAX) throw new BadRequestException(`HTML trop long : ${HTML_MAX} caractères au plus.`);
+    // Le cadre refuse ce code : le dire au modèle tout de suite évite d'ouvrir un élément sans effet.
+    if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(html)) throw new BadRequestException('Attribut onclick, oninput ou semblable interdit : utilise addEventListener.');
     return this.prisma.elementAssistant.create({
       data: { conversationId, titre: titre.trim().slice(0, 120), html },
       select: RESUME,

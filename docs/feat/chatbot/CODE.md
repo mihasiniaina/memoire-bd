@@ -1,6 +1,6 @@
 # Assistant : code à implémenter
 
-Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Les étapes 1 à 5 bis et les livraisons 6a à 6d sont dans `src/` ; le reste n'y est pas encore.
+Code du [plan](PLAN.md), étape par étape. Il vient d'un prototype fait hors du dépôt, compilé et testé avec les modules réels : voir « Ce qui a été vérifié » dans le plan. Tout est maintenant dans `src/`.
 
 ## Backend (`memoire-bd`)
 
@@ -12107,6 +12107,418 @@ it('refuse sans le droit, en le nommant', () => {
    if (demandee) return demandee;
 ```
 
+### Étape 7 : éléments interactifs
+
+Code tel qu’il est dans `src/`, en différence avec la livraison 6d.
+
+#### Modifié : `src/modules/assistant/domain/element.ts`
+
+```diff
+@@ -11,6 +11,6 @@ export const CREER_ELEMENT = {
+   nom: 'creer_element',
+-  description: `Crée un élément interactif et l'ouvre à côté de la conversation. À utiliser quand une manipulation aide plus qu'un texte : formulaire pour demander des informations, choix à cliquer, tableau à trier ou filtrer, graphique, simulateur, document à corriger. Pour modifier l'élément ouvert, renvoie son HTML complet corrigé.
++  description: `Crée un élément interactif et l'ouvre à côté de la conversation. À utiliser pour manipuler plusieurs données à la fois : liste à trier ou filtrer, comparaison, graphique, formulaire où un choix en change un autre. Pas pour une seule valeur manquante ni pour une action simple : l'application affiche déjà de quoi compléter et confirmer. Pour modifier l'élément ouvert, renvoie son HTML complet corrigé.
+ 
+-HTML : le contenu de <body> seulement, avec <style> et <script> si besoin. Aucune adresse externe : le réseau est coupé (graphiques en SVG ou en CSS). Le cadre mesure de 350 à 700 pixels de large : prévois le téléphone. Pas de alert, confirm, prompt ni de lien.
+-Styles déjà fournis : h1, h2, table, label, input, select, textarea, button ; classes « principal » (bouton rouge), « carte », « ligne » (éléments côte à côte), « discret » (texte gris).
++HTML : le contenu de <body> seulement, avec <style> et <script> si besoin. Aucune adresse externe : le réseau est coupé (graphiques en SVG ou en CSS). Le cadre mesure de 350 à 700 pixels de large : prévois le téléphone, où chaque ligne d'un tableau de plus de trois colonnes devient un bloc. Pas de alert, confirm, prompt, lien, link ni iframe. Pas d'attribut onclick ou semblable : addEventListener.
++Styles déjà fournis : h1, h2, table, label, input, select, textarea, button ; classes « principal » (bouton rouge), « carte », « ligne » (éléments côte à côte), « discret » (texte gris), « erreur ». Couleurs de graphique : var(--serie-1), var(--serie-2), var(--serie-3), avec la valeur écrite à côté.
+ 
+@@ -18,5 +18,6 @@ Dans <script type="module">, l'objet global assistant donne :
+ - await assistant.lire(outil, arguments) : résultat d'un outil de lecture permis, liste complète. Appelle d'abord cet outil toi-même pour connaître la forme du résultat. 30 lectures au plus : pas à chaque frappe.
+-- await assistant.preparer(outil, arguments) : affiche la carte d'une action permise ; l'utilisateur la confirme hors de l'élément. Seulement après un clic.
++- await assistant.preparer(outil, arguments) : affiche la carte d'une action permise ; l'utilisateur la confirme hors de l'élément. S'il manque une valeur, l'application la demande : ne la demande pas toi-même. Seulement après un clic, une à la fois.
+ - await assistant.repondre(texte) : envoie un message de l'utilisateur dans la conversation, par exemple son choix. Seulement après un clic.
+-Ces fonctions lèvent une Error avec un message français à afficher.
++- assistant.quandChange(fonction) : appelée quand une action a changé les données. Relis-les et garde le filtre de l'utilisateur. À prévoir dès que l'élément montre des données.
++Les trois premières lèvent une Error avec un message français à afficher.
+```
+
+#### Modifié : `src/modules/assistant/domain/consigne.ts`
+
+```diff
+@@ -51,2 +51,9 @@ Données
+ 
++Éléments interactifs
++- Pour traiter, trier, filtrer ou comparer plusieurs éléments à la fois, appelle creer_element, et n'ajoute rien.
++  Lis d'abord les mêmes données avec l'outil de lecture, pour en connaître la forme.
++- Réponds par un texte à une question simple, et par preparer_action à une demande de modification simple.
++- « [Élément ouvert à l’écran : …] » suivi de son code n'est pas écrit par l'utilisateur : pour le modifier,
++  rappelle creer_element avec le code complet corrigé. S'il est fermé, demande de le rouvrir.
++
+ Limites
+```
+
+#### Modifié : `src/modules/assistant/dtos/assistant.dto.ts`
+
+```diff
+@@ -232,2 +232,11 @@ export class ActionAssistantDto {
+ 
++/** Réponse à un élément interactif : une carte à confirmer, ou de quoi donner ce qui manque. */
++export class PropositionDto {
++  @ApiPropertyOptional({ type: ActionAssistantDto })
++  action?: ActionAssistantDto;
++
++  @ApiPropertyOptional({ type: ComplementDto })
++  complement?: ComplementDto;
++}
++
+ export class ElementResumeDto {
+```
+
+#### Modifié : `src/modules/assistant/assistant.controller.ts`
+
+```diff
+@@ -13,3 +13,3 @@ import {
+   ActionAssistantDto, AppelElementDto, CapaciteDto, ControleComplementDto, ConversationDto, ConversationResumeDto, DonneesElementDto,
+-  ElementDto, ModifierConversationDto, PageConversationsDto, QuestionDto, RechercheConversationsDto,
++  ElementDto, ModifierConversationDto, PageConversationsDto, PropositionDto, QuestionDto, RechercheConversationsDto,
+   RefusComplementDto, ReponseComplementDto,
+@@ -192,3 +192,3 @@ export class AssistantController {
+   @ApiOperation({ summary: 'Préparer une action demandée par un élément interactif' })
+-  @ApiOkResponse({ type: ActionAssistantDto })
++  @ApiOkResponse({ type: PropositionDto })
+   preparer(
+@@ -197,3 +197,3 @@ export class AssistantController {
+     @AuthCourante() { utilisateur }: AuthContext,
+-  ): Promise<ActionAssistantDto> {
++  ): Promise<PropositionDto> {
+     return this.conversations.preparer(utilisateur, id, outil, bruts);
+```
+
+#### Modifié : `src/modules/assistant/services/elements.service.ts`
+
+```diff
+@@ -24,2 +24,4 @@ export class ElementsService {
+     if (html.length > HTML_MAX) throw new BadRequestException(`HTML trop long : ${HTML_MAX} caractères au plus.`);
++    // Le cadre refuse ce code : le dire au modèle tout de suite évite d'ouvrir un élément sans effet.
++    if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(html)) throw new BadRequestException('Attribut onclick, oninput ou semblable interdit : utilise addEventListener.');
+     return this.prisma.elementAssistant.create({
+```
+
+#### Modifié : `src/modules/assistant/services/conversation.service.ts`
+
+```diff
+@@ -8,3 +8,3 @@ import {
+   COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, preparerAction, texteDemande, texteReponse, type Complement,
+-  ValeurRefusee, type Valeurs,
++  type Valeurs,
+ } from '../domain/complement.js';
+@@ -12,2 +12,3 @@ import { redigerConsigne } from '../domain/consigne.js';
+ import { lireDocument, texteDocument, type DocumentAffiche } from '../domain/document.js';
++import { CREER_ELEMENT } from '../domain/element.js';
+ import { ErreurAssistant, type CodeErreur, type ErreurLisible } from '../domain/erreurs.js';
+@@ -16,3 +17,3 @@ import type { Outil, OutilAction, OutilConsultation } from '../domain/outil.js';
+ import { DEMANDER_PRECISION, lirePrecisions, texteDesPrecisions, type Precision } from '../domain/precision.js';
+-import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, MessageAssistantDto, ModifierConversationDto, PageConversationsDto } from '../dtos/assistant.dto.js';
++import type { ActionAssistantDto, CapaciteDto, ConversationDto, ConversationResumeDto, ElementResumeDto, MessageAssistantDto, ModifierConversationDto, PageConversationsDto, PropositionDto } from '../dtos/assistant.dto.js';
+ import {
+@@ -187,3 +188,3 @@ export class ConversationService {
+         consigne: redigerConsigne(utilisateur.nom, dateAujourdhuiAntananarivo(), interdits),
+-        outils: [...lectures, ...(preparation ? [preparation] : []), COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE],
++        outils: [...lectures, ...(preparation ? [preparation] : []), COMPLETER_DEMANDE, DEMANDER_PRECISION, SIGNALER_LIMITE, CREER_ELEMENT],
+         messages: await this.historique(conversationId),
+@@ -257,2 +258,6 @@ export class ConversationService {
+             expliques++;
++            // Écrit dans la conversation : fermé, l'élément n'est plus envoyé au modèle, qui doit savoir qu'il existe.
++            const annonce = `« ${element.titre} » est ouvert à côté de la conversation.`;
++            emettre({ type: 'texte', texte: bilan.texte ? `\n\n${annonce}` : annonce });
++            bilan.texte = joindre(bilan.texte, annonce);
+             emettre({ type: 'element', element });
+@@ -326,2 +331,5 @@ export class ConversationService {
+     try {
++      if (nom === CREER_ELEMENT.nom) {
++        return { contenu: 'Élément ouvert à côté de la conversation.', erreur: false, element: await this.elements.creer(conversationId, bruts) };
++      }
+       if (nom === COMPLETER_DEMANDE.nom || nom === PREPARER_ACTION) return await this.completerDemande(bruts, conversationId, utilisateur);
+@@ -488,4 +496,4 @@ export class ConversationService {
+ 
+-  /** Action demandée par un élément interactif : la carte à confirmer, comme pour le modèle. */
+-  async preparer(utilisateur: UtilisateurAuthentifie, id: string, nom: string, bruts: unknown): Promise<ActionAssistantDto> {
++  /** Action demandée par un élément interactif : la carte à confirmer ou les moyens de compléter, comme pour le modèle. */
++  async preparer(utilisateur: UtilisateurAuthentifie, id: string, nom: string, bruts: unknown): Promise<PropositionDto> {
+     await this.trouver(utilisateur, id);
+@@ -493,7 +501,10 @@ export class ConversationService {
+     if (outil.genre !== 'action') throw new BadRequestException('Cette fonction n’est pas une action.');
+-    const complement = await this.complements.verifier(outil, garderValeurs(bruts, outil), utilisateur);
+-    if (complement.demandes.length > 0) {
+-      throw new ValeurRefusee(Object.fromEntries(complement.demandes.map((champ) => [champ, complement.erreurs?.[champ] ?? 'Indiquez ce qui change.'])));
++    if (this.enCours.has(id)) throw new ConflictException('L’assistant répond déjà dans cette conversation.');
++    const { action, complement } = await this.preparerOuDemander(outil, garderValeurs(bruts, outil), id, utilisateur);
++    if (complement) {
++      await this.prisma.messageAssistant.create({
++        data: { conversationId: id, role: 'ASSISTANT', texte: texteDemande(complement), complement: enJson(complement) },
++      });
+     }
+-    return this.actions.proposer(outil, complement, id, utilisateur);
++    return { action, complement };
+   }
+```
+
+#### Modifié : `src/modules/assistant/services/conversation.service.spec.ts`
+
+```diff
+@@ -2,3 +2,3 @@ import { PGlite } from '@electric-sql/pglite';
+ import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+-import { NotFoundException } from '@nestjs/common';
++import { ForbiddenException, NotFoundException } from '@nestjs/common';
+ import { IsOptional, IsString } from 'class-validator';
+@@ -64,2 +64,3 @@ let conversations: ConversationService;
+ let actions: ActionsService;
++let elements: ElementsService;
+ let executions = 0;
+@@ -124,3 +125,3 @@ beforeAll(async () => {
+   const fiche = consultation<NomDto>({
+-    nom: 'fiche_essai', titre: 'Fiche d’essai', description: '', dto: NomDto, parametres: { type: 'object' }, permissions: ['lieux.creer'],
++    nom: 'fiche_essai', titre: 'Fiche d’essai', description: '', dto: NomDto, parametres: { type: 'object', properties: {}, required: [], additionalProperties: false }, permissions: ['lieux.creer'],
+     champs: [{ type: 'texte', nom: 'nom', libelle: 'Nom', question: 'Quel nom ?' }],
+@@ -142,3 +143,4 @@ beforeAll(async () => {
+   actions = new ActionsService(service, executeur, { setAction: () => undefined } as never);
+-  conversations = new ConversationService(service, modele, executeur, actions, new ElementsService(service, executeur), new ComplementsService(executeur));
++  elements = new ElementsService(service, executeur);
++  conversations = new ConversationService(service, modele, executeur, actions, elements, new ComplementsService(executeur));
+ }, 60_000);
+@@ -210,3 +212,3 @@ describe('Limites et précisions', () => {
+     const { evenements, conversationId } = await demander(lecteur, 'Statistiques ?');
+-    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'lire_notifications', 'completer_demande', 'demander_precision', 'signaler_limite']);
++    expect(modele.demandes[0].outils).toEqual(['resumer_journal', 'lire_journal', 'lire_notifications', 'completer_demande', 'demander_precision', 'signaler_limite', 'creer_element']);
+     expect(modele.demandes[0].consigne).toMatch(/Outils interdits à cet utilisateur : .*statistiques_attestations/);
+@@ -225,3 +227,3 @@ describe('Limites et précisions', () => {
+     expect(modele.demandes[1].outils).not.toContain('preparer_action');
+-    expect(modele.demandes[0].consigne).not.toContain('creer_element'); // étape 7
++    expect(modele.demandes[1].outils).toContain('creer_element');
+   });
+@@ -400,3 +402,2 @@ describe('Décision définitive', () => {
+     expect((await conversations.lire(admin, conversationId)).messages.at(-1)).toMatchObject({ texte: '', complement: { demandes: ['note'] } });
+-    await expect(conversations.preparer(admin, conversationId, 'decision_essai', { nom: 'A' })).rejects.toMatchObject({ response: { champs: { note: 'Indiquez ce qui change.' } } });
+     expect(await completer(admin, conversationId, 'decision_essai', { nom: 'A', note: '' })).toMatchObject([{ type: 'action' }]);
+@@ -405,2 +406,60 @@ describe('Décision définitive', () => {
+ 
++describe('Élément interactif', () => {
++  const creer = (html: unknown, titre: unknown = 'Liste'): Reponse => ({ ...texte(''), appels: [{ id: 'e', nom: 'creer_element', arguments: { titre, html } }] });
++  const ouvrir = async () => {
++    modele.scenario = [creer('<p>1</p>')];
++    const { conversationId, evenements } = await demander(admin, 'Aide-moi à trier');
++    return { conversationId, evenements, id: (evenements.at(-1) as Extract<Evenement, { type: 'element' }>).element.id };
++  };
++
++  it('s’ouvre sans second appel, se relit, et part au modèle seulement s’il est ouvert', async () => {
++    const { conversationId, evenements, id } = await ouvrir();
++    const annonce = '« Liste » est ouvert à côté de la conversation.';
++    expect(evenements).toEqual([{ type: 'texte', texte: annonce }, { type: 'element', element: { id, titre: 'Liste', creeLe: expect.any(Date) } }]);
++    expect(modele.demandes).toHaveLength(1);
++    expect(await conversations.lire(admin, conversationId)).toMatchObject({ messages: [{}, { texte: annonce }], elements: [{ id }] });
++    modele.scenario = [texte('Oui.'), creer('<p>2</p>')];
++    await demander(admin, 'Merci', conversationId);
++    expect(modele.demandes[1].messages.join('\n')).not.toContain('<p>1</p>');
++    await conversations.ouvrir(admin, 'Ajoute la ville', conversationId);
++    await conversations.repondre(admin, conversationId, () => undefined, new AbortController().signal, { elementOuvert: id });
++    expect(modele.demandes[2].messages.at(-1)).toContain('[Élément ouvert à l’écran : « Liste »]\n<p>1</p>');
++    expect((await conversations.lire(admin, conversationId)).elements).toHaveLength(2);
++    expect((await elements.lire(id, admin)).html).toBe('<p>1</p>');
++    await expect(elements.lire(id, lecteur)).rejects.toThrow('Élément introuvable.');
++  });
++
++  it('rend au modèle un élément vide, trop long ou avec un attribut que le cadre refuse', async () => {
++    modele.scenario = [creer(''), creer('x'.repeat(40_001)), creer('<button class="a" onclick="f()">x</button>'), creer('<p>condition = 1</p>')];
++    const { evenements, conversationId } = await demander(admin, 'Aide-moi');
++    expect(evenements.filter(({ type }) => type === 'element')).toHaveLength(1);
++    expect(modele.demandes.slice(1).map(({ etapes }, i) => etapes[i].resultats[0].contenu)).toEqual([
++      expect.stringContaining('obligatoires'), expect.stringContaining('trop long'), expect.stringContaining('addEventListener'),
++    ]);
++    expect((await conversations.lire(admin, conversationId)).elements).toHaveLength(1);
++  });
++
++  it('prépare une carte, ou demande ce qui manque et le garde, sans jamais exécuter', async () => {
++    const { conversationId } = await ouvrir();
++    const avant = executions;
++    expect(await conversations.preparer(admin, conversationId, 'action_essai', { nom: 'A' })).toMatchObject({ action: { statut: 'EN_ATTENTE' }, complement: undefined });
++    const { action: rien, complement } = await conversations.preparer(admin, conversationId, 'decision_essai', { nom: 'A' });
++    expect([rien, complement]).toMatchObject([undefined, { demandes: ['note'] }]);
++    expect((await conversations.lire(admin, conversationId)).messages.at(-1)).toMatchObject({ texte: '', complement: { demandes: ['note'] } });
++    expect(executions).toBe(avant);
++  });
++
++  it('refuse une lecture comme action, un droit absent, la conversation d’un autre ou occupée', async () => {
++    const { conversationId } = await ouvrir();
++    await expect(conversations.preparer(admin, conversationId, 'fiche_essai', { nom: '1' })).rejects.toThrow('n’est pas une action');
++    await expect(conversations.preparer(lecteur, conversationId, 'action_essai', { nom: 'A' })).rejects.toThrow('introuvable');
++    modele.scenario = [texte('Oui.')];
++    const autre = (await demander(lecteur, 'Bonjour')).conversationId;
++    await expect(conversations.preparer(lecteur, autre, 'action_essai', { nom: 'A' })).rejects.toThrow(ForbiddenException);
++    await expect(elements.donnees('action_essai', { nom: 'A' }, admin)).rejects.toThrow('ne lit pas de données');
++    await conversations.ouvrir(admin, 'Encore', conversationId);
++    await expect(conversations.preparer(admin, conversationId, 'action_essai', { nom: 'A' })).rejects.toThrow('répond déjà');
++  });
++});
++
+ describe('Demandes simultanées et reprises', () => {
+```
+
+#### Modifié : `scripts/faux-gemini.mjs`
+
+```diff
+@@ -11,3 +11,5 @@
+  * Pannes : « simule » suivi de minute, jour, service, clé, coupée, illisible, boucle ou lent.
++ * Les éléments interactifs de `elements-essai` sont écrits à la main, dans la forme demandée au modèle.
+  */
++import { readFileSync } from 'node:fs';
+ import http from 'node:http';
+@@ -260,3 +262,30 @@ const JOINTES = /\n\n\[Données lues par l’application avec (\w+)\]\n([^]*)$/;
+ 
+-function choisir({ input, tools = [] }) {
++/** Code de l'élément ouvert, joint à la question par l'application. */
++const OUVERT = /\n\n\[Élément ouvert à l’écran : « (.*) »\]\n([^]*)$/;
++const ELEMENTS = [
++  [/aide-moi a traiter les attestations/, 'traiter', 'Attestations en attente'],
++  [/compare les prestataires/, 'comparer', 'Comparaison des prestataires'],
++  [/prepare une demande d.attestation/, 'demander', 'Demande d’attestation'],
++  [/choisir un prestataire/, 'detail', 'Prestataires'],
++  [/element en panne/, 'panne', 'Élément en panne'],
++  [/element sans fin/, 'boucle', 'Élément sans fin'],
++];
++
++function creerElement(question, ouvert, outils) {
++  if (!outils.has('creer_element')) return null;
++  const creer = (titre, html) => appeler('creer_element', { titre, html });
++  const lireElement = (nom) => readFileSync(new URL(`./elements-essai/${nom}.html`, import.meta.url), 'utf8');
++  if (/corrige l.element/.test(question)) return creer(ouvert?.[1] ?? 'Élément corrigé', '<p>Élément corrigé.</p>');
++  const connu = ELEMENTS.find(([motif]) => motif.test(question));
++  if (connu) return creer(connu[2], lireElement(connu[1]));
++  if (/ajoute la date de demande/.test(question)) {
++    if (!ouvert) return dire('Ouvrez d’abord l’élément à modifier : cliquez sur son nom dans la conversation.');
++    return creer(ouvert[1], ouvert[2].replace('<th>Date</th>', '<th>Date</th><th>Demandée le</th>').replace(', cellule(boutons)', ", cellule(new Date(a.demandeeLe).toLocaleDateString('fr-FR')), cellule(boutons)"));
++  }
++  return null;
++}
++
++function choisir({ input: recu, tools = [] }) {
++  const ouvert = recu.filter(({ type }) => type === 'user_input').map(lire).at(-1)?.match(OUVERT);
++  const input = recu.map((etape) => (etape.type === 'user_input' ? { ...etape, content: [{ type: 'text', text: lire(etape).replace(OUVERT, '') }] } : etape));
+   const outils = new Set(tools.map(({ name }) => name));
+@@ -269,2 +298,4 @@ function choisir({ input, tools = [] }) {
+   const demandee = resultat || jointes ? null : (agirSurAttestation(derniereQuestion, outils) ?? agirSurAgent(derniereQuestion, outils) ?? agirSurPrestataire(derniereQuestion, outils));
++  const element = resultat || jointes ? null : creerElement(derniere, ouvert, outils);
++  if (element) return element;
+   if (demandee) return demandee;
+```
+
+#### Nouveau : `scripts/elements-essai/traiter.html`
+
+```html
+<label>Filtrer<input id="filtre" placeholder="Nom, prestataire ou prestation"></label>
+<p class="discret" id="compte" role="status">Chargement…</p>
+<table><thead><tr><th>N°</th><th>Bénéficiaire</th><th>Prestation</th><th>Date</th><th></th></tr></thead><tbody id="lignes"></tbody></table>
+<style>.boutons{display:flex;gap:6px;justify-content:flex-end}@media(max-width:620px){.boutons{flex-direction:column}}@media(max-width:480px){thead{display:none}tr{display:block;padding:12px 0;border-bottom:1px solid #e4e4e7}td{display:block;border:0;padding:2px 0}.boutons{flex-direction:row;justify-content:flex-start;margin-top:8px}}</style>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let elements = [];
+const cellule = (...contenu) => { const td = document.createElement('td'); td.append(...contenu); return td; };
+const bouton = (texte, action, a) => {
+  const b = document.createElement('button');
+  b.textContent = texte;
+  b.setAttribute('aria-label', `${texte} l’attestation ${a.reference}`);
+  b.addEventListener('click', () => assistant.preparer(action, { attestation: a.id }).catch((e) => { $('compte').textContent = e.message; }));
+  return b;
+};
+const afficher = () => {
+  const mot = $('filtre').value.toLowerCase();
+  const vues = elements.filter((a) => `${a.beneficiaire} ${a.prestataire} ${a.prestation}`.toLowerCase().includes(mot));
+  $('compte').textContent = `${vues.length} sur ${elements.length} en attente`;
+  $('lignes').replaceChildren(...vues.map((a) => {
+    const tr = document.createElement('tr');
+    const chez = document.createElement('div'); chez.className = 'discret'; chez.textContent = a.prestataire;
+    const boutons = document.createElement('div'); boutons.className = 'boutons';
+    boutons.append(bouton('Valider', 'valider_attestation', a), bouton('Refuser', 'refuser_attestation', a));
+    tr.append(cellule(a.reference), cellule(a.beneficiaire), cellule(a.prestation, chez), cellule(new Date(a.datePEC).toLocaleDateString('fr-FR')), cellule(boutons));
+    return tr;
+  }));
+};
+const lire = async () => { elements = (await assistant.lire('rechercher_attestations', { etat: 'EN_ATTENTE' })).elements; afficher(); };
+$('filtre').addEventListener('input', afficher);
+assistant.quandChange(lire);
+await lire();
+</script>
+```
+
+#### Nouveau : `scripts/elements-essai/comparer.html`
+
+```html
+<div class="ligne"><label>Mesure<select id="mesure"><option value="demandees">Attestations demandées</option><option value="utilisees">Attestations utilisées</option><option value="refusees">Attestations refusées</option></select></label>
+<label>Du<input id="du" type="month"></label><label>Au<input id="au" type="month"></label></div>
+<p class="discret" id="etat" role="status"></p>
+<div id="barres"></div>
+<style>.rang{display:grid;grid-template-columns:minmax(90px,170px) 1fr 44px;gap:10px;align-items:center;margin:8px 0}.barre{height:18px;border-radius:0 4px 4px 0;background:var(--serie-1)}</style>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const mois = new Date().toISOString().slice(0, 7);
+$('du').value = `${mois.slice(0, 4)}-01`; $('au').value = mois;
+let prestataires = [];
+const afficher = () => {
+  const mesure = $('mesure').value;
+  const vus = [...prestataires].sort((a, b) => b[mesure] - a[mesure]);
+  const max = Math.max(1, ...vus.map((p) => p[mesure]));
+  $('etat').textContent = `${vus.length} prestataires sur la période`;
+  $('barres').replaceChildren(...vus.map((p) => {
+    const rang = document.createElement('div'); rang.className = 'rang';
+    const nom = document.createElement('span'); nom.textContent = p.nom;
+    const place = document.createElement('span'); const barre = document.createElement('div'); barre.className = 'barre';
+    barre.style.width = `${(p[mesure] / max) * 100}%`; place.append(barre);
+    const nombre = document.createElement('span'); nombre.textContent = p[mesure];
+    rang.append(nom, place, nombre); return rang;
+  }));
+};
+const lire = async () => {
+  try { ({ prestataires } = await assistant.lire('statistiques_attestations', { du: $('du').value, au: $('au').value })); afficher(); } catch (e) { $('etat').textContent = e.message; }
+};
+$('mesure').addEventListener('change', afficher);
+$('du').addEventListener('change', lire); $('au').addEventListener('change', lire);
+assistant.quandChange(lire);
+await lire();
+</script>
+```
+
+#### Nouveau : `scripts/elements-essai/demander.html`
+
+```html
+<form id="f">
+<label>Bénéficiaire<input id="personne" list="personnes" required placeholder="Tapez au moins 3 lettres" autocomplete="off"><datalist id="personnes"></datalist></label>
+<div class="ligne"><label>Prestataire<select id="prestataire" required><option value="">Choisir</option></select></label>
+<label>Prestation<select id="prestation" required><option value="">Choisir</option></select></label></div>
+<label>Date de prise en charge<input id="date" type="date"></label>
+<p class="discret" id="etat" role="status">Rien n’est envoyé avant votre confirmation.</p>
+<button class="principal">Préparer la demande</button>
+</form>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const { elements: prestataires } = await assistant.lire('rechercher_prestataires');
+$('prestataire').append(...prestataires.map((p) => new Option(p.nom, p.id)));
+$('prestataire').addEventListener('change', () => {
+  const choisi = prestataires.find(({ id }) => id === Number($('prestataire').value));
+  $('prestation').replaceChildren(new Option('Choisir', ''), ...(choisi?.prestations ?? []).map((p) => new Option(p.nom, p.id)));
+});
+let personnes = [], minuterie;
+const nommer = (p) => `${p.nom} ${p.prenom} (${p.idp})`;
+$('personne').addEventListener('input', () => {
+  clearTimeout(minuterie);
+  minuterie = setTimeout(async () => {
+    const recherche = $('personne').value;
+    if (recherche.length < 3 || personnes.some((p) => nommer(p) === recherche)) return;
+    personnes = (await assistant.lire('rechercher_personnes', { recherche })).elements;
+    $('personnes').replaceChildren(...personnes.map((p) => new Option('', nommer(p))));
+  }, 400);
+});
+$('f').addEventListener('submit', async () => {
+  const personne = personnes.find((p) => nommer(p) === $('personne').value);
+  if (!personne) { $('etat').textContent = 'Choisissez une personne de la liste.'; return; }
+  try {
+    await assistant.preparer('demander_attestation', { idpBeneficiaire: personne.idp, prestataireID: Number($('prestataire').value), prestationID: Number($('prestation').value), ...($('date').value && { datePEC: $('date').value }) });
+    $('etat').textContent = 'Vérifiez la carte dans la conversation, puis confirmez.';
+  } catch (e) { $('etat').textContent = e.message; }
+});
+</script>
+```
+
 ### Tests du backend
 
 À répartir : ceux qui utilisent `ajouter_lieu` viennent à l’étape 6, ceux des éléments à l’étape 7.
@@ -12700,6 +13112,12 @@ export interface Notice {
 	page?: "accessControl" | "deletionRequests";
 }
 
+/** A small screen written by the assistant; its code only runs in an isolated frame. */
+export interface ElementSummary {
+	id: string;
+	title: string;
+}
+
 /** What the conversation shows, from top to bottom. */
 export type ChatItem =
 	| { type: "message"; role: "user" | "assistant"; text: string }
@@ -12708,6 +13126,7 @@ export type ChatItem =
 	| { type: "completion"; completion: Completion; answered: boolean }
 	| { type: "action"; action: AssistantAction }
 	| { type: "document"; document: AssistantDocument }
+	| { type: "element"; element: ElementSummary }
 	| { type: "notice"; notice: Notice };
 
 /** Something the assistant can do; locked when `missingRights` is not empty. */
@@ -12744,16 +13163,21 @@ export type AssistantEvent =
 	| { type: "completion"; completion: Completion }
 	| { type: "action"; action: AssistantAction }
 	| { type: "document"; document: AssistantDocument }
+	| { type: "element"; element: ElementSummary }
 	| { type: "notice"; notice: Notice }
 	| { type: "end" };
 
 export interface AssistantRepository {
-	/** Resolves when the server closes the answer; without an `end` event, the answer was cut. */
+	/**
+	 * Resolves when the server closes the answer; without an `end` event, the answer was cut.
+	 * `elementId`: element open on the screen, which the question may be about.
+	 */
 	ask(
 		question: string,
 		conversationId: string | null,
 		onEvent: (event: AssistantEvent) => void,
 		signal: AbortSignal,
+		elementId?: string,
 	): Promise<void>;
 	/**
 	 * Same answer as `ask`, from the choices of the user. `replacedId`: action these choices replace.
@@ -12770,6 +13194,12 @@ export interface AssistantRepository {
 	check(completion: Completion): Promise<FieldErrors>;
 	/** Runs or cancels a prepared action; the result says whether it was done. */
 	decide(id: string, confirmed: boolean, file?: File): Promise<AssistantAction>;
+	/** Code of an element of the user. */
+	readElement(id: string): Promise<string>;
+	/** Data asked by an element, with the rights of the user. */
+	readData(tool: string, args: Record<string, unknown>): Promise<unknown>;
+	/** Change asked by an element: a card to confirm, or what is still to give. */
+	prepare(conversationId: string, tool: string, args: Record<string, unknown>): Promise<ChatItem>;
 	searchPeople(text: string): Promise<Match[]>;
 	searchProviders(text: string): Promise<Match[]>;
 	/** Latest request first. */
@@ -12809,10 +13239,10 @@ export type AssistantUseCases = AssistantRepository;
 export function createAssistantUseCases(repository: AssistantRepository): AssistantUseCases {
 	return {
 		...repository,
-		ask: async (question, context, onEvent, signal) => {
+		ask: async (question, context, onEvent, signal, elementId) => {
 			const text = question.trim();
 			if (!text) return;
-			await repository.ask(text, context, onEvent, signal);
+			await repository.ask(text, context, onEvent, signal, elementId);
 		},
 	};
 }
@@ -12831,6 +13261,8 @@ type PageDto = components["schemas"]["PageConversationsDto"];
 type ComplementDto = components["schemas"]["ComplementDto"];
 type ActionDto = components["schemas"]["ActionAssistantDto"];
 type DocumentDto = components["schemas"]["DocumentAfficheDto"];
+type ElementResumeDto = components["schemas"]["ElementResumeDto"];
+type PropositionDto = components["schemas"]["PropositionDto"];
 type CapaciteDto = components["schemas"]["CapaciteDto"];
 
 /** Events as written by `ConversationService` in the backend. */
@@ -12842,6 +13274,7 @@ type EventDto =
 	| { type: "complement"; complement: ComplementDto }
 	| { type: "action"; action: ActionDto }
 	| { type: "document"; document: DocumentDto }
+	| { type: "element"; element: ElementResumeDto }
 	| { type: "limite"; titre: string; message: string; page?: keyof typeof PAGES }
 	| { type: "erreur"; code: string; titre: string; message: string; reessayer: boolean }
 	| { type: "fin" };
@@ -12924,6 +13357,8 @@ const toAction = ({ id, titre, lignes, statut, resultat, expireLe, complement, f
 	...(carteActuelle && { replacedCard: { type: carteActuelle.type === "agent" ? "agent" : "family", id: carteActuelle.id } }),
 });
 
+const toElement = ({ id, titre }: ElementResumeDto) => ({ id, title: titre });
+
 /** `null` for an event this version of the page does not know: it is ignored. */
 export function toEvent(dto: EventDto): AssistantEvent | null {
 	switch (dto.type) {
@@ -12941,6 +13376,8 @@ export function toEvent(dto: EventDto): AssistantEvent | null {
 			return { type: "action", action: toAction(dto.action) };
 		case "document":
 			return { type: "document", document: toDocument(dto.document) };
+		case "element":
+			return { type: "element", element: toElement(dto.element) };
 		case "erreur":
 			return { type: "notice", notice: { kind: "error", title: dto.titre, message: dto.message, retry: dto.reessayer } };
 		case "limite":
@@ -12955,14 +13392,17 @@ export function toEvent(dto: EventDto): AssistantEvent | null {
 const toSummary = ({ id, titre, activeLe, epinglee }: ResumeDto) => ({ id, title: titre, activeAt: activeLe, pinned: epinglee });
 
 /** A card replaces the text of an answered request; the assistant may have written something before its card. */
-export function toItems({ messages, actions }: Pick<ConversationDto, "messages" | "actions">): ChatItem[] {
-	const waiting = [...actions];
-	const actionsUntil = (date?: string): ChatItem[] => {
-		const next = waiting.findIndex(({ creeLe }) => date !== undefined && creeLe >= date);
-		return waiting.splice(0, next === -1 ? waiting.length : next).map((action) => ({ type: "action", action: toAction(action) }));
+export function toItems({ messages, actions, elements }: Pick<ConversationDto, "messages" | "actions" | "elements">): ChatItem[] {
+	const waiting = [
+		...actions.map((action) => ({ date: action.creeLe, item: { type: "action", action: toAction(action) } satisfies ChatItem })),
+		...elements.map((element) => ({ date: element.creeLe, item: { type: "element", element: toElement(element) } satisfies ChatItem })),
+	].sort((a, b) => a.date.localeCompare(b.date));
+	const cardsUntil = (end?: string): ChatItem[] => {
+		const next = waiting.findIndex(({ date }) => end !== undefined && date >= end);
+		return waiting.splice(0, next === -1 ? waiting.length : next).map(({ item }) => item);
 	};
 	const items = messages.flatMap(({ role, texte, complement, document, creeLe }): ChatItem[] => {
-		const before = actionsUntil(creeLe);
+		const before = cardsUntil(creeLe);
 		if (document) return [...before, { type: "document", document: toDocument(document) }];
 		const answered = role === "UTILISATEUR";
 		const message: ChatItem = { type: "message", role: answered ? "user" : "assistant", text: texte };
@@ -12970,11 +13410,11 @@ export function toItems({ messages, actions }: Pick<ConversationDto, "messages" 
 		const card: ChatItem = { type: "completion", completion: toCompletion(complement), answered };
 		return answered || !texte ? [...before, card] : [...before, message, card];
 	});
-	return [...items, ...actionsUntil()];
+	return [...items, ...cardsUntil()];
 }
 
 /** Runs a read function of the assistant for the page itself, with the rights of the user. */
-async function read<T>(tool: string, args: Record<string, string | number>): Promise<T> {
+async function read<T>(tool: string, args: Record<string, unknown>): Promise<T> {
 	const path = "/assistant/lectures";
 	const request = openApiClient.POST(path, { body: { outil: tool, arguments: args } });
 	const { resultat } = await unwrapOpenApiResponse<{ resultat: unknown }>(request, "POST", path);
@@ -13119,8 +13559,8 @@ export function createAssistantRepository(): AssistantRepository {
 		if (event) onEvent(event);
 	};
 	return {
-		ask: (question, conversationId, onEvent, signal) =>
-			postEventStream("/assistant/messages", { question, conversationId: conversationId ?? undefined }, forward(onEvent), signal),
+		ask: (question, conversationId, onEvent, signal, elementId) =>
+			postEventStream("/assistant/messages", { question, conversationId: conversationId ?? undefined, elementId }, forward(onEvent), signal),
 		complete: async ({ tool, values }, conversationId, replacedId, onEvent, signal) => {
 			try {
 				const body = { outil: tool, valeurs: values, conversationId, remplace: replacedId ?? undefined };
@@ -13138,6 +13578,17 @@ export function createAssistantRepository(): AssistantRepository {
 			const path = confirmed ? "/assistant/actions/{id}/confirmation" : "/assistant/actions/{id}/annulation";
 			const body = file && { body: multipartBody<never>(imageFormData({}, file, "fichier")) };
 			return toAction(await unwrapOpenApiResponse<ActionDto>(openApiClient.POST(path, { params: { path: { id } }, ...body }), "POST", path));
+		},
+		readElement: async (id) => {
+			const path = "/assistant/elements/{id}";
+			return (await unwrapOpenApiResponse<{ html: string }>(openApiClient.GET(path, { params: { path: { id } } }), "GET", path)).html;
+		},
+		readData: read,
+		prepare: async (conversationId, tool, args) => {
+			const path = "/assistant/conversations/{id}/propositions";
+			const request = openApiClient.POST(path, { params: { path: { id: conversationId } }, body: { outil: tool, arguments: args } });
+			const { action, complement } = await unwrapOpenApiResponse<PropositionDto>(request, "POST", path);
+			return action ? { type: "action", action: toAction(action) } : { type: "completion", completion: toCompletion(complement!), answered: false };
 		},
 		searchPeople: async (text) => (await readList<Parameters<typeof toPerson>[0]>("rechercher_personnes", { recherche: text })).map(toPerson),
 		searchProviders: async (text) => (await readList<Parameters<typeof toProvider>[0]>("rechercher_prestataires", { nom: text })).map(toProvider),
@@ -13287,6 +13738,7 @@ export function addEvent(items: ChatItem[], event: AssistantEvent): ChatItem[] {
 	if (event.type === "completion") return [...items, { type: "completion", completion: event.completion, answered: false }];
 	if (event.type === "action") return [...items, { type: "action", action: event.action }];
 	if (event.type === "document") return [...items, { type: "document", document: event.document }];
+	if (event.type === "element") return [...items, { type: "element", element: event.element }];
 	if (event.type === "notice") return [...items, { type: "notice", notice: event.notice }];
 	if (event.type !== "text") return items;
 	const last = items.at(-1);
@@ -13441,7 +13893,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppError } from "../../../../shared/domain/errors";
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
-import { InvalidFieldsError, type AssistantEvent, type ChatItem, type Completion, type FieldErrors } from "../../domain";
+import { InvalidFieldsError, type AssistantEvent, type ChatItem, type Completion, type ElementSummary, type FieldErrors } from "../../domain";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
 import { addCompletion, addEvent, addQuestion, addUnsentChoices, CUT, failureNotice, reopened, STOPPED, updateAction } from "../utils/chat";
 import { CONVERSATIONS_KEY } from "./useConversations";
@@ -13451,14 +13903,28 @@ const PARAM = "conversation";
 const RELEASE_DELAY_MS = 400;
 const RELEASE_ATTEMPTS = 6;
 
+export const BUSY = "L’assistant répond. Attendez la fin de sa réponse.";
+
 /** Read by screen readers. */
 const SHOWN = { attestation: " Attestation affichée.", provider: " Fiche du prestataire affichée.", agent: " Fiche de l’agent affichée.", journal: " Journal des actions affiché." };
 
 /** Statuses of an address that leads to no conversation of this user. */
 const isUnknown = (error: unknown) => error instanceof AppError && (error.status === 404 || error.status === 400);
 
-/** The open conversation, kept in the address so that reloading and going back work. */
-export function useChat() {
+/** What screen readers say when an answer or an element brings a card. */
+function spoken(event: AssistantEvent | ChatItem): string {
+	if (event.type === "completion") {
+		const { fields, asked } = event.completion;
+		return fields.filter(({ name }) => asked.includes(name)).map(({ question }) => ` ${question}`).join("");
+	}
+	return event.type === "action" ? ` ${event.action.title} : à confirmer.` : "";
+}
+
+/**
+ * The open conversation, kept in the address so that reloading and going back work.
+ * `onElement`: the assistant has just created one; `null`, the conversation is left.
+ */
+export function useChat(onElement: (element: ElementSummary | null) => void) {
 	const useCases = useUseCases(AssistantUseCasesContext, "useChat");
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -13500,6 +13966,7 @@ export function useChat() {
 
 	const show = async (id: string | null) => {
 		const signal = start();
+		if (id !== openId.current) onElement(null);
 		setOpen(id);
 		setItems([]);
 		setLoading(id !== null);
@@ -13583,11 +14050,8 @@ export function useChat() {
 			}
 			if (event.type === "text") answer += event.text;
 			if (event.type === "precision") answer += event.questions.map((asked) => ` ${asked.question}`).join("");
-			if (event.type === "completion") {
-				const { fields, asked } = event.completion;
-				answer += fields.filter(({ name }) => asked.includes(name)).map(({ question }) => ` ${question}`).join("");
-			}
-			if (event.type === "action") answer += ` ${event.action.title} : à confirmer.`;
+			answer += spoken(event);
+			if (event.type === "element") onElement(event.element);
 			if (event.type === "document") answer += SHOWN[event.document.type];
 			if (event.type === "end") ended = true;
 			setTool(event.type === "tool" ? event.name : null);
@@ -13609,11 +14073,11 @@ export function useChat() {
 		}
 	};
 
-	const ask = async (question: string) => {
+	const ask = async (question: string, elementId?: string) => {
 		const text = question.trim();
 		if (!text) return;
 		setItems((all) => addQuestion(all, text));
-		await run((onEvent, signal) => useCases.ask(text, openId.current, onEvent, signal));
+		await run((onEvent, signal) => useCases.ask(text, openId.current, onEvent, signal, elementId));
 	};
 
 	/** The card stays as it is until the server accepts the choices: refused ones are shown on it. */
@@ -13633,6 +14097,16 @@ export function useChat() {
 			};
 			void run((onEvent, signal) => useCases.complete(completion, id, replacedId, onEvent, signal), accept, fail).then(() => resolve({}));
 		});
+	};
+
+	/** Shows the card of a change asked by an element. Throws a message the element can show. */
+	const prepare = async (tool: string, args: Record<string, unknown>): Promise<void> => {
+		const id = openId.current;
+		if (!id || busy) throw new Error(BUSY);
+		const item = await useCases.prepare(id, tool, args);
+		if (openId.current !== id) return;
+		setItems((all) => [...all, item]);
+		setAnnouncement(spoken(item).trim());
 	};
 
 	/** Confirms or cancels an action. Resolves to what went wrong, `null` once its card tells the outcome. */
@@ -13684,8 +14158,9 @@ export function useChat() {
 		loading,
 		failure,
 		announcement,
-		ask: (question: string) => void ask(question),
+		ask: (question: string, elementId?: string) => void ask(question, elementId),
 		complete,
+		prepare,
 		decide,
 		stop,
 		open,
@@ -13781,7 +14256,11 @@ export function useListVisibility() {
 		if (!isDesktop()) setVisible(false);
 	};
 
-	return { visible, toggle, closeOnPhone };
+	/** An element needs the room of the list; the choice of the user comes back with `restore`. */
+	const makeRoom = () => setVisible(false);
+	const restore = () => setVisible(isDesktop() && !readHidden());
+
+	return { visible, toggle, closeOnPhone, makeRoom, restore };
 }
 ```
 
@@ -13952,21 +14431,24 @@ export function PrecisionCard({ questions, onAnswer }: { questions: Precision[];
 #### Nouveau : `src/features/assistant/presentation/components/ChatItems.tsx`
 
 ```tsx
-import type { ChatItem, Completion, FieldErrors } from "../../domain";
+import type { ChatItem, Completion, ElementSummary, FieldErrors } from "../../domain";
 import { lastRequest } from "../utils/chat";
 import { ActionCard } from "./ActionCard";
 import { CompletionCard } from "./CompletionCard";
 import { DocumentCard } from "./DocumentCard";
+import { ElementCard } from "./ElementCard";
 import { NoticeCard } from "./NoticeCard";
 import { PrecisionCard } from "./PrecisionCard";
 
 /** Questions, answers and notices, from top to bottom. */
-export function ChatItems({ items, busy, onAsk, onComplete, onDecide }: {
+export function ChatItems({ items, busy, openElementId, onAsk, onComplete, onDecide, onOpenElement }: {
 	items: ChatItem[];
 	busy: boolean;
+	openElementId?: string;
 	onAsk: (question: string) => void;
 	onComplete: (completion: Completion, replacedId?: string) => Promise<FieldErrors | null>;
 	onDecide: (id: string, confirmed: boolean, file?: File) => Promise<string | null>;
+	onOpenElement: (element: ElementSummary) => void;
 }) {
 	const last = lastRequest(items);
 	const askAgain = () => {
@@ -13994,6 +14476,7 @@ export function ChatItems({ items, busy, onAsk, onComplete, onDecide }: {
 			return <ActionCard key={item.action.id} action={item.action} busy={busy} onDecide={onDecide} onChange={onComplete} />;
 		}
 		if (item.type === "document") return <DocumentCard key={index} document={item.document} latest={index === items.length - 1} />;
+		if (item.type === "element") return <ElementCard key={item.element.id} element={item.element} open={item.element.id === openElementId} onOpen={onOpenElement} />;
 		if (item.type === "notice") {
 			return <NoticeCard key={index} notice={item.notice} onRetry={waiting && item.notice.retry && last ? askAgain : undefined} />;
 		}
@@ -14227,22 +14710,24 @@ export function ConversationList({
 ```tsx
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { LayoutTemplate, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import { isNotFoundError } from "../../../../shared/domain/errors";
 import { Button } from "../../../../shared/presentation/ui/Button";
 import { ErrorBlock, LoadingBlock } from "../../../../shared/presentation/ui/Feedback";
 import { PageHeader } from "../../../../shared/presentation/ui/PageHeader";
 import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
 import { errorMessage } from "../../../../shared/presentation/utils/errors";
-import type { Capability, Completion } from "../../domain";
+import type { Capability, Completion, ElementSummary } from "../../domain";
 import { ChatItems } from "../components/ChatItems";
 import { ConversationList } from "../components/ConversationList";
+import { ElementPanel } from "../components/ElementPanel";
 import { NoticeCard } from "../components/NoticeCard";
 import { QuestionForm } from "../components/QuestionForm";
 import { Welcome } from "../components/Welcome";
 import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
-import { useChat } from "../hooks/useChat";
+import { BUSY, useChat } from "../hooks/useChat";
 import { useConversations } from "../hooks/useConversations";
+import { useElement } from "../hooks/useElement";
 import { useListVisibility } from "../hooks/useListVisibility";
 import { isDesktop } from "../utils/isDesktop";
 
@@ -14271,9 +14756,20 @@ export function AssistantPage() {
 
 /** The conversation, beside the user's past conversations. */
 function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Capability[]; error: Error | null; onRetry: () => void }) {
-	const chat = useChat();
+	const useCases = useUseCases(AssistantUseCasesContext, "AssistantWorkspace");
+	const element = useElement();
 	const { query, setSearch, rename, pin, remove } = useConversations();
 	const list = useListVisibility();
+	const openElement = (opened: ElementSummary) => {
+		if (!element.current) list.makeRoom();
+		element.open(opened);
+	};
+	const closeElement = () => {
+		if (!element.current) return;
+		element.close();
+		list.restore();
+	};
+	const chat = useChat((created) => (created ? openElement(created) : closeElement()));
 	const scroller = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLTextAreaElement>(null);
 	/** Height of the messages before the last change: tells whether the user was at the bottom. */
@@ -14297,7 +14793,7 @@ function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Ca
 	};
 	const ask = (question: string) => {
 		asked.current = true;
-		chat.ask(question);
+		chat.ask(question, element.current?.id);
 		focusInput();
 	};
 	const complete = async (completion: Completion, replacedId?: string) => {
@@ -14305,6 +14801,22 @@ function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Ca
 		const refused = await chat.complete(completion, replacedId);
 		if (!refused) focusInput();
 		return refused;
+	};
+	/** On a phone, the card or the answer is under the element. */
+	const prepare = async (tool: string, args: Record<string, unknown>) => {
+		await chat.prepare(tool, args);
+		asked.current = true;
+		element.setAside(true);
+	};
+	const reply = async (text: string) => {
+		if (chat.busy) throw new Error(BUSY);
+		ask(text);
+		element.setAside(true);
+	};
+	const decide = async (id: string, confirmed: boolean, file?: File) => {
+		const problem = await chat.decide(id, confirmed, file);
+		if (confirmed) element.signalChange();
+		return problem;
 	};
 	const open = (id: string | null) => {
 		list.closeOnPhone();
@@ -14346,7 +14858,7 @@ function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Ca
 						onRemove={(id) => void removeConversation(id)}
 					/>
 				</aside>
-				<section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-cem-line bg-cem-surface">
+				<section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-cem-line bg-cem-surface lg:flex-4">
 					<div
 						ref={scroller}
 						tabIndex={0}
@@ -14363,13 +14875,40 @@ function AssistantWorkspace({ capabilities, error, onRetry }: { capabilities: Ca
 									<Welcome capabilities={capabilities} onAsk={ask} />
 								</>
 							)}
-							<ChatItems items={chat.items} busy={chat.busy} onAsk={ask} onComplete={complete} onDecide={chat.decide} />
+							<ChatItems items={chat.items} busy={chat.busy} onAsk={ask} openElementId={element.current?.id} onComplete={complete} onDecide={decide} onOpenElement={openElement} />
 							{chat.busy && <p role="status" className="text-sm text-cem-muted">{toolTitle ? `${toolTitle}…` : "L’assistant prépare sa réponse…"}</p>}
 							<p aria-live="polite" className="sr-only">{chat.announcement}</p>
 						</div>
 					</div>
+					{element.current && element.aside && (
+						<div className="border-t border-cem-line bg-white px-4 pt-3 lg:hidden">
+							<Button className="w-full" onClick={() => element.setAside(false)}>
+								<LayoutTemplate size={16} aria-hidden="true" className="shrink-0 text-cem-red" />
+								<span className="truncate">Revenir à « {element.current.title} »</span>
+							</Button>
+						</div>
+					)}
 					<QuestionForm inputRef={input} busy={chat.busy} disabled={chat.loading || chat.failure !== null} onAsk={ask} onStop={chat.stop} />
 				</section>
+				{element.current && (
+					<ElementPanel
+						key={element.current.id}
+						title={element.current.title}
+						html={element.html}
+						error={element.error}
+						run={element.run}
+						changes={element.changes}
+						aside={element.aside}
+						busy={chat.busy}
+						handlers={{ read: useCases.readData, prepare, reply }}
+						onRestart={element.restart}
+						onClose={closeElement}
+						onFix={(problem) => {
+							ask(`Corrige l’élément « ${element.current?.title} ». Erreur : ${problem}`);
+							element.setAside(true);
+						}}
+					/>
+				)}
 			</div>
 		</div>
 	);
@@ -14810,19 +15349,20 @@ it("reads a file to join, a provider to show, and a list asked with its group", 
 	});
 });
 
-it("puts each action back at its place in the conversation", () => {
+it("puts each action and element back at its place in the conversation", () => {
 	const message = (role: "UTILISATEUR" | "ASSISTANT", texte: string, creeLe: string) => ({ role, texte, creeLe, complement: null, document: null });
 	const items = toItems({
 		messages: [message("UTILISATEUR", "Un", "2026-12-25T08:00:00Z"), message("ASSISTANT", "Voici", "2026-12-25T08:00:01Z"), message("UTILISATEUR", "Deux", "2026-12-25T08:05:00Z")],
 		actions: [action("1", "2026-12-25T08:00:02Z", "EXECUTEE"), action("2", "2026-12-25T08:05:01Z")],
+		elements: [{ id: "e", titre: "Liste", creeLe: "2026-12-25T08:00:01Z" }],
 	});
-	expect(items.map((item) => (item.type === "action" ? item.action.id : item.type === "message" ? item.text : ""))).toEqual(["Un", "Voici", "1", "Deux", "2"]);
+	expect(items.map((item) => (item.type === "action" ? item.action.id : item.type === "message" ? item.text : item.type === "element" ? item.element.title : ""))).toEqual(["Un", "Voici", "Liste", "1", "Deux", "2"]);
 });
 
 it("shows cards again when a conversation is reopened", () => {
 	const at = { creeLe: "2026-12-25T08:00:00Z", document: null };
 	const items = toItems({
-		actions: [],
+		actions: [], elements: [],
 		messages: [
 			{ ...at, role: "UTILISATEUR", texte: "Le journal", complement: null },
 			{ ...at, role: "ASSISTANT", texte: "Bien sûr.", complement },
@@ -14844,7 +15384,7 @@ it("keeps only the reference of a document, live and read again", () => {
 	expect(toEvent({ type: "document", document: attestation })).toEqual({ type: "document", document: { type: "attestation", id: 412 } });
 	const message = { role: "ASSISTANT" as const, texte: "", creeLe: "2026-12-25T08:00:00Z", complement: null };
 	const messages = [{ ...message, document: attestation }, { ...message, document: { type: "journal" as const, du: "2026-11", au: "2026-12" } }];
-	expect(toItems({ actions: [], messages })).toEqual([
+	expect(toItems({ actions: [], elements: [], messages })).toEqual([
 		{ type: "document", document: { type: "attestation", id: 412 } },
 		{ type: "document", document: { type: "journal", from: "2026-11", to: "2026-12" } },
 	]);
@@ -16530,18 +17070,30 @@ it("says what a retired agent no longer has", () => {
 
 ### Étape 7 : éléments interactifs
 
+Les autres fichiers modifiés de l’assistant sont déjà dans leur version finale ci-dessus.
+
 #### Nouveau : `src/features/assistant/presentation/sandbox/sandboxDocument.ts`
 
 ```ts
 /**
  * Page of an element written by the model. It runs in an iframe with an opaque origin
- * (`sandbox="allow-scripts allow-forms"`: a form may run its own code, `form-action` still stops it from sending): no cookie, no access to the application, and the policy
- * below cuts the network. Its only way out is `assistant`, answered by `ElementPanel`.
+ * (`sandbox="allow-scripts allow-forms"`): no cookie, no access to the application. A form may run
+ * its own code; `form-action` still stops it from sending.
+ *
+ * The policy cuts the network, but browsers leave WebRTC and `<link rel="preconnect">` out of it.
+ * So only one script may start in the frame, or in any page the frame could open: `BRIDGE`, known by
+ * its hash. It removes these ways out, then runs the code of the element.
+ *
+ * One way remains, in Chrome and Edge: when the frame tries to go to another site, the browser looks this
+ * site up before refusing. Code written on purpose could hide a few words in that name.
  */
-const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'";
+export const BRIDGE_HASH = "IuSIm+tyumFswiRUDkyGLm8pKq5fR2bHRz/tQKrSP7w=";
+
+const POLICY = `default-src 'none'; script-src 'sha256-${BRIDGE_HASH}' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'; require-trusted-types-for 'script'; trusted-types default; webrtc 'block'`;
 
 /** Look of the application, so that a plain `<button>` or `<table>` already fits. */
 const STYLES = `
+:root{--serie-1:#2a78d6;--serie-2:#eb6834;--serie-3:#1baf7a}
 *{box-sizing:border-box}
 body{margin:0;padding:16px;font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#27272a;background:#fff}
 h1{font-size:18px;margin:0 0 12px}h2{font-size:15px;margin:16px 0 8px}p{margin:0 0 12px}
@@ -16556,39 +17108,107 @@ button:hover{background:#f4f4f5}button:disabled{opacity:.5;cursor:not-allowed}
 table{width:100%;border-collapse:collapse}th,td{padding:8px 10px;border-bottom:1px solid #e4e4e7;text-align:left}
 .carte{padding:16px;margin:0 0 12px;border:1px solid #e4e4e7;border-radius:8px}
 .ligne{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.ligne>label{flex:1;min-width:140px}
+.erreur{color:#b91c1c;font-weight:600}
 .discret{color:#71717a;font-size:13px}
 [hidden]{display:none!important}
 @media(max-width:480px){body{padding:12px}table{font-size:13px}th,td{padding:8px 4px}td button{padding:8px 10px}}`;
 
-const BRIDGE = `
+/** Any change here changes `BRIDGE_HASH`: the test gives the new one. */
+export const BRIDGE = `
 (() => {
+  // 1. Fermer ce que la politique ci-dessus ne couvre pas : WebRTC, et les connexions anticipées de <link>.
+  const { apply } = Reflect;
+  // Remplacer ces fonctions permettrait de défaire les fermetures.
+  [Function, RegExp, String].forEach((type) => Object.freeze(type.prototype));
+  const RETIRES = /link|frame|object|embed|portal|meta|base/i;
+  const retirer = (cible, noms) => noms.forEach((nom) => { try { delete cible[nom]; } catch {} });
+  retirer(window, Object.getOwnPropertyNames(window).filter((nom) => /rtc|xslt|^DOMParser$|customElement|speech/i.test(nom)));
+  retirer(URL, ['createObjectURL']);
+  retirer(DOMImplementation.prototype, ['createDocument']);
+  retirer(Document.prototype, ['write', 'writeln', 'open', 'execCommand']);
+  for (const type of [Document, Element, ShadowRoot]) {
+    for (const objet of [type, type.prototype]) retirer(objet, Object.getOwnPropertyNames(objet).filter((nom) => /setHTML|parseHTML|stream|(append|prepend|before|after|replaceWith)\\w*HTML/i.test(nom)));
+  }
+  for (const nom of ['createElement', 'createElementNS']) {
+    const creer = Document.prototype[nom];
+    const place = nom === 'createElement' ? 0 : 1;
+    Object.defineProperty(Document.prototype, nom, { value(...valeurs) {
+      const balise = String(valeurs[place]);
+      valeurs[place] = RETIRES.test(balise) ? 'x-retire' : balise;
+      return apply(creer, this, valeurs);
+    } });
+  }
+  window.trustedTypes?.createPolicy('default', {
+    createHTML: (html) => html.replace(/<(\\/?)([^\\s<>/]*)/g, (balise, fin, nom) => (RETIRES.test(nom) ? '<' + fin + 'x-retire' : balise)),
+    createScript: (code) => code,
+  });
+
+  // 2. Le seul contact avec l'application.
   const attentes = new Map(); let suivant = 0;
   const parent = window.parent;
+  const changements = [];
   const appeler = (methode, ...valeurs) => new Promise((ok, ko) => {
     const id = ++suivant; attentes.set(id, { ok, ko });
     parent.postMessage({ id, methode, valeurs: JSON.parse(JSON.stringify(valeurs)) }, '*');
   });
+  const signaler = (message) => parent.postMessage({ methode: 'erreur', valeurs: [String(message).slice(0, 300)] }, '*');
   addEventListener('message', (e) => {
     if (e.source !== parent) return;
     if (e.data.methode === 'ping') return parent.postMessage({ methode: 'pret' }, '*');
+    // Sans relecture prévue, l'élément repart de zéro : mieux vaut perdre un filtre que montrer des données dépassées.
+    if (e.data.methode === 'change') return changements.length ? changements.forEach((relire) => Promise.resolve().then(relire).catch((erreur) => signaler(erreur?.message ?? erreur))) : location.reload();
     const attente = attentes.get(e.data.id); if (!attente) return;
     attentes.delete(e.data.id);
     e.data.erreur ? attente.ko(new Error(e.data.erreur)) : attente.ok(e.data.resultat);
   });
   // Sans cela, un formulaire sans preventDefault ferait quitter la page à l'élément.
   addEventListener('submit', (e) => e.preventDefault(), true);
-  const signaler = (message) => parent.postMessage({ methode: 'erreur', valeurs: [String(message).slice(0, 300)] }, '*');
   addEventListener('error', (e) => signaler(e.message));
   addEventListener('unhandledrejection', (e) => signaler(e.reason?.message ?? e.reason));
+  addEventListener('securitypolicyviolation', (e) => signaler(e.effectiveDirective === 'script-src-attr' ? 'Attribut onclick ou semblable refusé : utilise addEventListener.' : 'Adresse ou code refusé (' + e.effectiveDirective + ').'));
   window.assistant = Object.freeze({
     lire: (outil, valeurs = {}) => appeler('lire', outil, valeurs),
     preparer: (outil, valeurs = {}) => appeler('preparer', outil, valeurs),
     repondre: (texte) => appeler('repondre', texte),
+    quandChange: (relire) => { changements.push(relire); },
   });
+
+  // 3. L'élément lui-même. Ses scripts ne s'exécutent qu'ici, après les fermetures.
+  document.body.innerHTML = JSON.parse(document.getElementById('element').textContent);
+  const scripts = [...document.body.querySelectorAll('script')].filter(({ type }) => !type || /module|javascript/.test(type));
+  const code = scripts.map((script) => script.textContent).join('\\n;\\n');
+  scripts.forEach((script) => script.remove());
+  const Asynchrone = (async () => {}).constructor;
+  try { new Asynchrone(code)().catch((erreur) => signaler(erreur?.message ?? erreur)); } catch (erreur) { signaler(erreur.message); }
 })();`;
 
+/** The element travels as data: a closing tag in it cannot end the script that holds it. */
 export const sandboxDocument = (html: string): string =>
-	`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>${STYLES}</style><script>${BRIDGE}</script></head><body>${html}</body></html>`;
+	`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta http-equiv="x-dns-prefetch-control" content="off"><style>${STYLES}</style></head><body><script type="application/json" id="element">${JSON.stringify(html).replaceAll("<", "\\u003c")}</script><script>${BRIDGE}</script></body></html>`;
+```
+
+#### Nouveau : `src/features/assistant/presentation/sandbox/sandboxDocument.test.ts`
+
+```ts
+import { expect, it } from "vitest";
+import { BRIDGE, BRIDGE_HASH, sandboxDocument } from "./sandboxDocument";
+
+it("lets only the bridge start: its hash follows its code", async () => {
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(BRIDGE));
+	expect(BRIDGE_HASH).toBe(btoa(String.fromCharCode(...new Uint8Array(digest))));
+	const policy = sandboxDocument("").match(/Content-Security-Policy" content="([^"]*)"/)?.[1];
+	expect(policy).toContain("default-src 'none'");
+	expect(policy).toContain(`script-src 'sha256-${BRIDGE_HASH}' 'unsafe-eval';`);
+	expect(policy?.match(/script-src[^;]*/)?.[0]).not.toContain("unsafe-inline");
+});
+
+it("carries the element as data, whatever it contains", () => {
+	const html = `</script><script>alert("1")</script><!-- \\u003c \u2028 -->`;
+	const page = sandboxDocument(html);
+	const data = page.match(/<script type="application\/json" id="element">([^<]*)<\/script>/)?.[1] ?? "";
+	expect(JSON.parse(data)).toBe(html);
+	expect(page.match(/<script/g)).toHaveLength(2);
+});
 ```
 
 #### Nouveau : `src/features/assistant/presentation/sandbox/bridge.ts`
@@ -16605,83 +17225,143 @@ export interface BridgeHandlers {
 
 /** An element that loops cannot flood the server. */
 export const MAX_READS = 30;
+/** How long a browser remembers a click: a second request in this time could come from the same one. */
+const CLICK_MS = 5000;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Answers one call of an element. The message comes from code written by the model: its shape
- * is checked, and anything visible to others needs a recent click of the user.
+ * Answers the calls of one element. They come from code written by the model: their shape is
+ * checked, and what goes further than reading needs a click of the user, one request per click.
  */
-export async function answer(
-	message: unknown,
-	handlers: BridgeHandlers,
-	{ reads, clicked }: { reads: number; clicked: boolean },
-): Promise<unknown> {
-	const { methode, valeurs } = isRecord(message) ? message : {};
-	const [first, second] = Array.isArray(valeurs) ? (valeurs as unknown[]) : [];
-	if (typeof first !== "string") throw new Error("Appel invalide.");
-	if (methode === "lire" && isRecord(second)) {
-		if (reads >= MAX_READS) throw new Error("Trop de lectures. Rechargez l’élément.");
-		return handlers.read(first, second);
+export class Bridge {
+	private reads = 0;
+	private requestedAt = -Infinity;
+
+	/** After a change of the data, the element reads them again. */
+	allowReads(): void {
+		this.reads = 0;
 	}
-	if (methode !== "preparer" && methode !== "repondre") throw new Error("Fonction inconnue.");
-	if (!clicked) throw new Error("Cette fonction demande un clic.");
-	if (methode === "preparer" && isRecord(second)) return handlers.prepare(first, second);
-	if (methode === "repondre" && first.trim()) return handlers.reply(first.slice(0, QUESTION_MAX_LENGTH));
-	throw new Error("Appel invalide.");
+
+	/** The user has just clicked in the page, outside the element. */
+	allowRequest(): void {
+		this.requestedAt = -Infinity;
+	}
+
+	async answer(message: unknown, handlers: BridgeHandlers, clicked: boolean, now: number): Promise<unknown> {
+		const { methode, valeurs } = isRecord(message) ? message : {};
+		const [first, second] = Array.isArray(valeurs) ? (valeurs as unknown[]) : [];
+		if (typeof first !== "string" || !first.trim()) throw new Error("Appel invalide.");
+		if (methode === "lire" && isRecord(second)) {
+			if (this.reads >= MAX_READS) throw new Error("Trop de lectures. Rechargez l’élément.");
+			this.reads += 1;
+			return handlers.read(first, second);
+		}
+		const prepares = methode === "preparer" && isRecord(second);
+		if (!prepares && methode !== "repondre") throw new Error("Appel invalide.");
+		if (!clicked) throw new Error("Cette fonction demande un clic.");
+		if (now - this.requestedAt < CLICK_MS) throw new Error("Une demande vient d’être faite. Attendez quelques secondes.");
+		this.requestedAt = now;
+		return prepares ? handlers.prepare(first, second) : handlers.reply(first.slice(0, QUESTION_MAX_LENGTH));
+	}
 }
 ```
 
 #### Nouveau : `src/features/assistant/presentation/sandbox/bridge.test.ts`
 
 ```ts
-import { describe, expect, it, vi } from "vitest";
-import { answer, MAX_READS, type BridgeHandlers } from "./bridge";
-import { sandboxDocument } from "./sandboxDocument";
+import { beforeEach, expect, it, vi } from "vitest";
+import { Bridge, MAX_READS } from "./bridge";
 
-const handlers = (): BridgeHandlers => ({
-	read: vi.fn().mockResolvedValue({ total: 2 }),
-	prepare: vi.fn().mockResolvedValue(undefined),
-	reply: vi.fn().mockResolvedValue(undefined),
+const handlers = { read: vi.fn(async () => "données"), prepare: vi.fn(async () => undefined), reply: vi.fn(async () => undefined) };
+const read = { methode: "lire", valeurs: ["rechercher_attestations", {}] };
+const prepare = { methode: "preparer", valeurs: ["valider_attestation", { attestation: 1 }] };
+const reply = { methode: "repondre", valeurs: ["Montre le détail"] };
+let bridge: Bridge;
+const send = (message: unknown, clicked = false, now = 0) => bridge.answer(message, handlers, clicked, now);
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	bridge = new Bridge();
 });
 
-describe("answer", () => {
-	it("reads data without a click, up to the limit", async () => {
-		const h = handlers();
-		const message = { methode: "lire", valeurs: ["resumer_journal", { du: "2026-11" }] };
-		expect(await answer(message, h, { reads: 0, clicked: false })).toEqual({ total: 2 });
-		expect(h.read).toHaveBeenCalledWith("resumer_journal", { du: "2026-11" });
-		await expect(answer(message, h, { reads: MAX_READS, clicked: true })).rejects.toThrow("Trop de lectures");
-	});
+it("reads without a click, 30 times, then again once the data have changed", async () => {
+	for (let i = 0; i < MAX_READS; i++) expect(await send(read)).toBe("données");
+	await expect(send(read)).rejects.toThrow("Trop de lectures");
+	bridge.allowReads();
+	expect(await send(read)).toBe("données");
+});
 
-	it("prepares and replies only after a click", async () => {
-		const h = handlers();
-		const prepare = { methode: "preparer", valeurs: ["valider_attestation", { id: 4 }] };
-		const reply = { methode: "repondre", valeurs: ["Oui"] };
-		await expect(answer(prepare, h, { reads: 0, clicked: false })).rejects.toThrow("clic");
-		await expect(answer(reply, h, { reads: 0, clicked: false })).rejects.toThrow("clic");
-		await answer(prepare, h, { reads: 0, clicked: true });
-		await answer(reply, h, { reads: 0, clicked: true });
-		expect(h.prepare).toHaveBeenCalledWith("valider_attestation", { id: 4 });
-		expect(h.reply).toHaveBeenCalledWith("Oui");
-	});
+it("needs a click to prepare or to reply", async () => {
+	await expect(send(prepare)).rejects.toThrow("demande un clic");
+	await expect(send(reply)).rejects.toThrow("demande un clic");
+	await send(prepare, true);
+	expect(handlers.prepare).toHaveBeenCalledWith("valider_attestation", { attestation: 1 });
+});
 
-	it.each([null, "x", {}, { methode: "confirmer", valeurs: ["id"] }, { methode: "lire", valeurs: ["a", 3] }, { methode: "preparer", valeurs: [{}] }])(
-		"refuses an unknown or malformed call: %j",
-		async (message) => {
-			const h = handlers();
-			await expect(answer(message, h, { reads: 0, clicked: true })).rejects.toThrow();
-			expect(h.read).not.toHaveBeenCalled();
-			expect(h.prepare).not.toHaveBeenCalled();
+it("takes one request per click", async () => {
+	const burst = await Promise.allSettled([send(prepare, true), send(prepare, true), send(reply, true, 4000)]);
+	expect(burst.map(({ status }) => status)).toEqual(["fulfilled", "rejected", "rejected"]);
+	bridge.allowRequest();
+	await send(prepare, true, 4100);
+	await send(reply, true, 9200);
+	expect([handlers.prepare.mock.calls.length, handlers.reply.mock.calls.length]).toEqual([2, 1]);
+});
+
+it("refuses any other call", async () => {
+	const calls = [
+		null, "lire", [], {}, { methode: "confirmer", valeurs: ["1", {}] }, { methode: "constructor", valeurs: ["1", {}] }, { methode: "lire", valeurs: ["x"] },
+		{ methode: "lire", valeurs: ["x", []] }, { methode: "lire", valeurs: [{}, {}] }, { methode: "preparer", valeurs: ["x", null] }, { methode: "repondre", valeurs: ["  "] }, { methode: "repondre", valeurs: "abc" },
+	];
+	for (const call of calls) await expect(send(call, true)).rejects.toThrow("Appel invalide.");
+	expect([handlers.read, handlers.prepare, handlers.reply].some((handler) => handler.mock.calls.length > 0)).toBe(false);
+	await send({ methode: "repondre", valeurs: ["x".repeat(5000)] }, true);
+	expect(handlers.reply).toHaveBeenCalledWith("x".repeat(2000));
+});
+```
+
+#### Nouveau : `src/features/assistant/presentation/hooks/useElement.ts`
+
+```ts
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useUseCases } from "../../../../shared/presentation/useCases/useUseCases";
+import type { ElementSummary } from "../../domain";
+import { AssistantUseCasesContext } from "../context/assistantUseCasesContext";
+
+/** The element open beside the conversation. Nothing opens by itself when the page is loaded again. */
+export function useElement() {
+	const useCases = useUseCases(AssistantUseCasesContext, "useElement");
+	const [current, setCurrent] = useState<ElementSummary | null>(null);
+	/** Restarts the element. */
+	const [run, setRun] = useState(0);
+	/** Number of changes of the data since the page was opened. */
+	const [changes, setChanges] = useState(0);
+	/** On a phone, the element covers the conversation: it is set aside, still open, to show a card. */
+	const [aside, setAside] = useState(false);
+	const id = current?.id;
+	const { data: html, error, refetch } = useQuery({
+		queryKey: ["assistant", "element", id],
+		queryFn: () => useCases.readElement(id!),
+		enabled: id !== undefined,
+	});
+	return {
+		current,
+		html,
+		error,
+		run,
+		changes,
+		aside,
+		open: (element: ElementSummary) => {
+			setCurrent(element);
+			setAside(false);
 		},
-	);
-});
-
-it("puts the network policy before the model's code", () => {
-	const page = sandboxDocument("<script>x</script>");
-	expect(page.indexOf("default-src 'none'")).toBeLessThan(page.indexOf("<script>"));
-});
+		close: () => setCurrent(null),
+		setAside,
+		restart: () => (html === undefined ? void refetch() : setRun((count) => count + 1)),
+		signalChange: () => setChanges((count) => count + 1),
+	};
+}
 ```
 
 #### Nouveau : `src/features/assistant/presentation/components/ElementPanel.tsx`
@@ -16690,33 +17370,64 @@ it("puts the network policy before the model's code", () => {
 import { useEffect, useRef, useState } from "react";
 import { RotateCw, X } from "lucide-react";
 import { Button } from "../../../../shared/presentation/ui/Button";
-import type { InteractiveElement } from "../../domain";
-import { answer, type BridgeHandlers } from "../sandbox/bridge";
+import { ErrorBlock, LoadingBlock } from "../../../../shared/presentation/ui/Feedback";
+import { errorMessage } from "../../../../shared/presentation/utils/errors";
+import { Bridge, type BridgeHandlers } from "../sandbox/bridge";
 import { sandboxDocument } from "../sandbox/sandboxDocument";
+import { isDesktop } from "../utils/isDesktop";
 
 const ICON_BUTTON = "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-cem-anthracite hover:bg-cem-surface";
-
 const RESPONSE_MS = 5000;
 
-/** Element created by the assistant, isolated from the application. Mount it with a new `key` to restart it. */
-export function ElementPanel({
-	element,
-	handlers,
-	onReload,
-	onClose,
-	onFix,
-}: {
-	element: InteractiveElement;
+/** Beside the conversation on a computer, over it on a phone unless it is set `aside`. */
+export function ElementPanel({ title, html, error, run, changes, aside, busy, handlers, onRestart, onClose, onFix }: {
+	title: string;
+	/** Absent while it loads. */
+	html?: string;
+	error: Error | null;
+	run: number;
+	changes: number;
+	aside: boolean;
+	busy: boolean;
 	handlers: BridgeHandlers;
-	onReload: () => void;
+	onRestart: () => void;
 	onClose: () => void;
 	/** Asks the assistant to repair the element, with the error met. */
 	onFix: (error: string) => void;
 }) {
+	const close = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (!isDesktop()) close.current?.focus();
+	}, []);
+	return (
+		<section aria-label={`Élément : ${title}`} className={`fixed inset-0 z-40 min-w-0 flex-col overflow-hidden bg-white lg:static lg:flex lg:flex-5 lg:rounded-lg lg:border lg:border-cem-line ${aside ? "hidden" : "flex"}`}>
+			<header className="flex items-center gap-1 border-b border-cem-line py-2 pl-4 pr-2">
+				<div className="mr-auto min-w-0">
+					<h2 className="truncate font-semibold text-cem-ink">{title}</h2>
+					<p className="text-xs text-cem-muted">Créé par l’assistant. N’y saisissez pas de mot de passe.</p>
+				</div>
+				<button type="button" aria-label="Recharger l’élément" title="Recharger" onClick={onRestart} className={ICON_BUTTON}><RotateCw size={18} aria-hidden="true" /></button>
+				<button ref={close} type="button" aria-label="Fermer l’élément" title="Fermer" onClick={onClose} className={ICON_BUTTON}><X size={18} aria-hidden="true" /></button>
+			</header>
+			{html !== undefined ? (
+				<ElementFrame key={run} title={title} html={html} changes={changes} busy={busy} handlers={handlers} onFix={onFix} />
+			) : (
+				<div className="p-4">{error ? <ErrorBlock message={errorMessage(error)} onRetry={onRestart} /> : <LoadingBlock />}</div>
+			)}
+		</section>
+	);
+}
+
+type FrameMessage = { id?: number; methode?: string; valeurs?: unknown[] } | null;
+
+/** The element itself, isolated from the application. A new `key` starts it again. */
+function ElementFrame({ title, html, changes, busy, handlers, onFix }: { title: string; html: string; changes: number; busy: boolean; handlers: BridgeHandlers; onFix: (error: string) => void }) {
 	const frame = useRef<HTMLIFrameElement>(null);
 	const latest = useRef(handlers);
 	const alive = useRef<number>(undefined);
-	const [page] = useState(() => sandboxDocument(element.html));
+	const known = useRef(changes);
+	const [bridge] = useState(() => new Bridge());
+	const [page] = useState(() => sandboxDocument(html));
 	const [failure, setFailure] = useState<string | null>(null);
 	const [stopped, setStopped] = useState(false);
 	useEffect(() => {
@@ -16724,71 +17435,84 @@ export function ElementPanel({
 	});
 
 	/** The element must answer soon: it is silent if it left its page or loops forever. */
-	const watch = () => {
+	const ping = () => {
 		window.clearTimeout(alive.current);
 		alive.current = window.setTimeout(() => setStopped(true), RESPONSE_MS);
-	};
-	useEffect(() => {
-		watch();
-		return () => window.clearTimeout(alive.current);
-	}, []);
-	const onLoad = () => {
-		watch();
 		frame.current?.contentWindow?.postMessage({ methode: "ping" }, "*");
 	};
+	useEffect(() => {
+		ping();
+		return () => window.clearTimeout(alive.current);
+	}, []);
 
 	useEffect(() => {
-		let reads = 0;
-		const onMessage = async (event: MessageEvent<{ id?: number; methode?: string; valeurs?: unknown[] } | null>) => {
+		if (known.current === changes) return;
+		known.current = changes;
+		bridge.allowReads();
+		frame.current?.contentWindow?.postMessage({ methode: "change" }, "*");
+	}, [bridge, changes]);
+
+	useEffect(() => {
+		const onMessage = async (event: MessageEvent<FrameMessage>) => {
 			const target = frame.current?.contentWindow;
 			if (!target || event.source !== target) return;
-			if (event.data?.methode === "pret") {
-				window.clearTimeout(alive.current);
-				return;
-			}
-			if (event.data?.methode === "erreur") {
-				setFailure(String(event.data.valeurs?.[0] ?? ""));
-				return;
-			}
+			if (event.data?.methode === "pret") return window.clearTimeout(alive.current);
+			if (event.data?.methode === "erreur") return setFailure(String(event.data.valeurs?.[0] ?? "").slice(0, 300));
 			const id = event.data?.id;
 			// The element has an opaque origin: "*" is the only possible target, and only it receives this.
 			const send = (reply: object) => target.postMessage({ id, ...reply }, "*");
 			try {
 				const clicked = navigator.userActivation?.isActive ?? false;
-				const result = await answer(event.data, latest.current, { reads, clicked });
-				if (event.data?.methode === "lire") reads += 1;
-				send({ resultat: result ?? null });
+				send({ resultat: (await bridge.answer(event.data, latest.current, clicked, performance.now())) ?? null });
 			} catch (error) {
-				send({ erreur: error instanceof Error ? error.message : "Une erreur est survenue." });
+				send({ erreur: errorMessage(error) });
 			}
 		};
-		const listener = (event: MessageEvent) => void onMessage(event);
+		const listener = (event: MessageEvent<FrameMessage>) => void onMessage(event);
+		const onPointer = () => bridge.allowRequest();
 		window.addEventListener("message", listener);
-		return () => window.removeEventListener("message", listener);
-	}, []);
+		window.addEventListener("pointerdown", onPointer);
+		return () => {
+			window.removeEventListener("message", listener);
+			window.removeEventListener("pointerdown", onPointer);
+		};
+	}, [bridge]);
 
+	if (stopped) return <p role="alert" className="p-4 text-sm text-cem-ink">Cet élément ne répond plus ou a essayé d’ouvrir une autre page. Il a été arrêté.</p>;
 	return (
-		<section aria-label={`Élément : ${element.title}`} className="fixed inset-0 z-40 flex min-w-0 flex-col bg-white lg:static lg:flex-1 lg:rounded-lg lg:border lg:border-cem-line">
-			<header className="flex items-center gap-1 border-b border-cem-line py-2 pl-4 pr-2">
-				<div className="mr-auto min-w-0">
-					<h2 className="truncate font-semibold text-cem-ink">{element.title}</h2>
-					<p className="text-xs text-cem-muted">Créé par l’assistant. N’y saisissez pas de mot de passe.</p>
-				</div>
-				<button type="button" aria-label="Recharger l’élément" title="Recharger" onClick={onReload} className={ICON_BUTTON}><RotateCw size={18} /></button>
-				<button type="button" aria-label="Fermer l’élément" title="Fermer" onClick={onClose} className={ICON_BUTTON}><X size={18} /></button>
-			</header>
-			{failure !== null && !stopped && (
+		<>
+			{failure !== null && (
 				<div role="alert" className="flex flex-wrap items-center gap-3 border-b border-cem-red bg-cem-red-soft px-4 py-2 text-sm text-cem-ink">
-					<span className="mr-auto">Cet élément a rencontré un problème.</span>
-					<Button onClick={() => onFix(failure)}>Demander une correction</Button>
+					<p className="mr-auto"><strong className="block font-semibold">Cet élément a rencontré un problème.</strong>Ce qu’il affiche peut être faux ou incomplet.</p>
+					<Button disabled={busy} onClick={() => onFix(failure)}>Demander une correction</Button>
 				</div>
 			)}
-			{stopped ? (
-				<p role="alert" className="p-4 text-sm text-cem-ink">Cet élément ne répond plus ou a essayé d’ouvrir une autre page. Il a été arrêté.</p>
-			) : (
-				<iframe ref={frame} title={element.title} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" srcDoc={page} onLoad={onLoad} className="min-h-0 w-full flex-1 border-0" />
-			)}
-		</section>
+			<iframe ref={frame} title={title} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" srcDoc={page} onLoad={ping} className="min-h-0 w-full flex-1 border-0" />
+		</>
+	);
+}
+```
+
+#### Nouveau : `src/features/assistant/presentation/components/ElementCard.tsx`
+
+```tsx
+import { LayoutTemplate } from "lucide-react";
+import type { ElementSummary } from "../../domain";
+
+/** Opens again an element created earlier in the conversation. */
+export function ElementCard({ element, open, onOpen }: { element: ElementSummary; open: boolean; onOpen: (element: ElementSummary) => void }) {
+	return (
+		<button
+			type="button"
+			onClick={() => onOpen(element)}
+			className={`flex min-h-11 w-full items-center gap-3 rounded-lg border bg-white px-4 py-3 text-left text-sm hover:bg-cem-surface sm:max-w-[90%] ${open ? "border-cem-red" : "border-cem-line"}`}
+		>
+			<LayoutTemplate size={18} aria-hidden="true" className="shrink-0 text-cem-red" />
+			<span className="min-w-0">
+				<span className="block truncate font-semibold text-cem-ink">{element.title}</span>
+				<span className="block text-xs text-cem-muted">{open ? "Élément interactif, ouvert" : "Élément interactif, à rouvrir"}</span>
+			</span>
+		</button>
 	);
 }
 ```
@@ -16796,110 +17520,9 @@ export function ElementPanel({
 #### Modifié : `index.html`
 
 ```diff
-@@ -4,2 +4,4 @@
-     <meta charset="UTF-8" />
+@@ -6,2 +6,4 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 +    <!-- Un élément créé par l'assistant ne peut pas mener son cadre vers un autre site. blob: = aperçus PDF. -->
 +    <meta http-equiv="Content-Security-Policy" content="frame-src 'self' blob:" />
-     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
-```
-
-### Exemples d’éléments
-
-Écrits à la main pour les esquisses, dans la forme demandée au modèle. Ils ne sont pas à ajouter au projet.
-
-#### Exemple : tri
-
-```html
-<div class="ligne"><label>Filtrer<input id="filtre" placeholder="Nom, prestataire ou prestation"></label></div>
-<p class="discret" id="compte" role="status">Chargement…</p>
-<table><thead><tr><th>N°</th><th>Bénéficiaire</th><th>Prestation</th><th>Date</th><th></th></tr></thead><tbody></tbody></table>
-<script type="module">
-const { elements } = await assistant.lire('rechercher_attestations', { etat: 'EN_ATTENTE' });
-const corps = document.querySelector('tbody'), compte = document.querySelector('#compte'), filtre = document.querySelector('#filtre');
-const afficher = () => {
-  const mot = filtre.value.toLowerCase();
-  const lignes = elements.filter((a) => `${a.beneficiaire} ${a.prestataire} ${a.prestation}`.toLowerCase().includes(mot));
-  compte.textContent = `${lignes.length} sur ${elements.length} en attente`;
-  corps.replaceChildren(...lignes.map((a) => {
-    const tr = document.createElement('tr');
-    for (const v of [a.id, a.beneficiaire, `${a.prestation}, ${a.prestataire}`, new Date(a.datePEC).toLocaleDateString('fr-FR')]) {
-      const td = document.createElement('td'); td.textContent = v; tr.append(td);
-    }
-    const td = document.createElement('td'); const b = document.createElement('button'); b.textContent = 'Valider';
-    b.onclick = () => assistant.preparer('valider_attestation', { id: a.id }).catch((e) => { compte.textContent = e.message; });
-    td.append(b); tr.append(td); return tr;
-  }));
-};
-filtre.oninput = afficher; afficher();
-</script>
-```
-
-#### Exemple : formulaire
-
-```html
-<form id="f">
-<label>Bénéficiaire<input id="personne" list="personnes" required placeholder="Tapez un nom"><datalist id="personnes"></datalist></label>
-<div class="ligne"><label>Prestataire<select id="prestataire" required><option value="">Choisir</option></select></label>
-<label>Prestation<select id="prestation" required><option value="">Choisir</option></select></label></div>
-<label>Date de prise en charge<input id="date" type="date" required value="2026-12-28"></label>
-<p class="discret" id="etat" role="status">Rien n’est envoyé avant votre confirmation.</p>
-<button class="principal">Préparer la demande</button>
-</form>
-<script type="module">
-const $ = (id) => document.getElementById(id);
-const option = (valeur, texte) => new Option(texte, valeur);
-const { elements: prestataires } = await assistant.lire('rechercher_prestataires');
-$('prestataire').append(...prestataires.map((p) => option(p.id, p.nom)));
-$('prestataire').onchange = () => {
-  const p = prestataires.find(({ id }) => id === Number($('prestataire').value));
-  $('prestation').replaceChildren(option('', 'Choisir'), ...(p?.prestations ?? []).map((x) => option(x.id, x.nom)));
-};
-let personnes = [], minuterie;
-$('personne').oninput = () => {
-  clearTimeout(minuterie);
-  minuterie = setTimeout(async () => {
-    if ($('personne').value.length < 3) return;
-    personnes = (await assistant.lire('rechercher_personnes', { recherche: $('personne').value })).elements;
-    $('personnes').replaceChildren(...personnes.map((p) => option(`${p.nom} ${p.prenom}`, p.idp)));
-  }, 400);
-};
-$('f').onsubmit = async () => {
-  const trouvees = personnes.filter((p) => `${p.nom} ${p.prenom}` === $('personne').value);
-  if (trouvees.length !== 1) { $('etat').textContent = 'Choisissez une personne de la liste.'; return; }
-  try {
-    await assistant.preparer('demander_attestation', { idpBeneficiaire: trouvees[0].idp, prestataireID: Number($('prestataire').value), prestationID: Number($('prestation').value), servicePrestataire: null, datePEC: $('date').value });
-    $('etat').textContent = 'Vérifiez la carte dans la conversation, puis confirmez.';
-  } catch (erreur) { $('etat').textContent = erreur.message; }
-};
-</script>
-```
-
-#### Exemple : comparateur
-
-```html
-<div class="ligne"><label>Comparer<select id="mesure"><option value="demandees">Attestations demandées</option><option value="taux">Part utilisée (%)</option><option value="refusees">Refus</option></select></label>
-<label>Au moins <output id="n">0</output> demandes<input id="seuil" type="range" min="0" max="50" value="0"></label></div>
-<div id="barres"></div>
-<p>Prestataire à détailler : <b id="choix">—</b></p><button id="choisir" class="principal">Voir le détail</button>
-<style>.rang{display:grid;grid-template-columns:150px 1fr 40px;gap:10px;align-items:center;padding:6px;border-radius:8px;cursor:pointer}.rang:hover,.actif{background:#f4f4f5}.barre{height:12px;border-radius:0 4px 4px 0;background:#4a4a4d}</style>
-<script type="module">
-const $ = (id) => document.getElementById(id);
-const { prestataires } = await assistant.lire('statistiques_attestations', { du: '2026-01', au: '2026-12' });
-let choisi = prestataires[0].nom;
-const valeur = (p) => $('mesure').value === 'taux' ? Math.round(p.utilisees / p.demandees * 100) : p[$('mesure').value];
-const afficher = () => {
-  $('n').textContent = $('seuil').value; $('choix').textContent = choisi;
-  const vus = prestataires.filter((p) => p.demandees >= $('seuil').value).sort((a, b) => valeur(b) - valeur(a));
-  const max = Math.max(1, ...vus.map(valeur));
-  $('barres').replaceChildren(...vus.map((p) => {
-    const r = document.createElement('div'); r.className = 'rang' + (p.nom === choisi ? ' actif' : '');
-    const n = document.createElement('span'); n.textContent = p.nom;
-    const z = document.createElement('span'); const b = document.createElement('div'); b.className = 'barre'; b.style.width = valeur(p) / max * 100 + '%'; z.append(b);
-    const v = document.createElement('b'); v.textContent = valeur(p);
-    r.append(n, z, v); r.onclick = () => { choisi = p.nom; afficher(); }; return r;
-  }));
-};
-$('mesure').onchange = $('seuil').oninput = afficher; afficher();
-$('choisir').onclick = () => assistant.repondre(`Montre le détail de ${choisi}.`);
-</script>
+     <title>frais-medicaux-cem-frontend</title>
 ```
