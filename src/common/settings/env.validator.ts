@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
 import {
   bool,
   cleanEnv,
@@ -16,6 +16,12 @@ import {
   EnvMissingKeyError,
   InvalidDirNameError,
 } from '../errors/env.validation.error.js';
+
+/**
+ * Une variable déjà définie garde sa valeur. Le conteneur de développement ne lit `.devcontainer/.env`
+ * qu'à sa création : le relire ici prend en compte ce qui a été ajouté depuis, au redémarrage de l'API.
+ */
+config({ path: process.env.DOTENV_CONFIG_PATH ?? ['.env', '.devcontainer/.env'], quiet: true });
 
 const DEFAULT_MAX_IMAGE_SIZE = 2 * 1024 * 1024;
 
