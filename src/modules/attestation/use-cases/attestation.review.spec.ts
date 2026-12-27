@@ -1,3 +1,4 @@
+import { PreconditionFailedException } from '@nestjs/common';
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { plainToInstance } from 'class-transformer';
@@ -146,6 +147,36 @@ describe('ReviewAttestationUseCase', () => {
     expect(validee.dateExpiration!.getTime()).toBeGreaterThan(validee.dateValidation!.getTime());
     expect(supprimerPdf).not.toHaveBeenCalled();
     await expect(cas.reject(id, 'Trop tard')).rejects.toBeInstanceOf(TransitionAttestationInterditeError);
+  });
+});
+
+describe('ReviewAttestationUseCase : version consultée (ATT-1)', () => {
+  const lire = (id: number) => prisma.attestation.findUniqueOrThrow({ where: { id } });
+
+  it.each(['approve', 'reject'] as const)('%s : refuse une fiche modifiée depuis la lecture', async (decision) => {
+    const id = await creer();
+    const { updatedAt: vue } = await lire(id);
+    await prisma.attestation.update({
+      where: { id },
+      data: { servicePrestataire: 'Changé', updatedAt: new Date(vue.getTime() + 1000) },
+    });
+    const decider = (version: Date) =>
+      decision === 'approve' ? cas.approve(id, version) : cas.reject(id, 'Motif', null, version);
+
+    await expect(decider(vue)).rejects.toBeInstanceOf(PreconditionFailedException);
+    expect((await lire(id)).statut).toBe('EN_ATTENTE');
+    expect(enregistrer).not.toHaveBeenCalled();
+    expect(supprimerPdf).not.toHaveBeenCalled();
+
+    const { statut } = await decider((await lire(id)).updatedAt);
+    expect(statut).toBe(decision === 'approve' ? 'VALIDEE' : 'REFUSEE');
+  });
+
+  it('une fiche déjà décidée répond « déjà décidée », pas « modifiée »', async () => {
+    const id = await creer();
+    const { updatedAt: vue } = await lire(id);
+    await cas.approve(id, vue);
+    await expect(cas.reject(id, 'Trop tard', null, vue)).rejects.toBeInstanceOf(TransitionAttestationInterditeError);
   });
 });
 

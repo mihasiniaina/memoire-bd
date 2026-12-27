@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   createParamDecorator,
+  HttpException,
+  HttpStatus,
   PreconditionFailedException,
   type ExecutionContext,
 } from '@nestjs/common';
@@ -28,6 +30,18 @@ export function versionPerimee(): PreconditionFailedException {
   );
 }
 
+/** Date lue dans `If-Match`, ou `undefined` s'il est absent ou vaut `*`. */
+function lireVersion(context: ExecutionContext): Date | undefined {
+  const brut = context.switchToHttp().getRequest<Request>().header('if-match');
+  if (!brut || brut.trim() === '*') return undefined;
+  const valeur = brut.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
+  const date = new Date(valeur);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestException('En-tête If-Match invalide : version attendue au format ISO 8601.');
+  }
+  return date;
+}
+
 /**
  * Lit l'en-tête `If-Match` et le convertit en date, ou `undefined` s'il est absent.
  * Accepte la forme ETag (`"…"`, `W/"…"`).
@@ -35,23 +49,33 @@ export function versionPerimee(): PreconditionFailedException {
  * @throws BadRequestException si la valeur n'est pas une date valide.
  */
 export const VersionAttendue = createParamDecorator(
-  (_: unknown, context: ExecutionContext): Date | undefined => {
-    const brut = context.switchToHttp().getRequest<Request>().header('if-match');
-    if (!brut || brut.trim() === '*') return undefined;
-    const valeur = brut.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
-    const date = new Date(valeur);
-    if (Number.isNaN(date.getTime())) {
-      throw new BadRequestException('En-tête If-Match invalide : version attendue au format ISO 8601.');
+  (_: unknown, context: ExecutionContext): Date | undefined => lireVersion(context),
+);
+
+/**
+ * Comme `VersionAttendue`, mais l'en-tête est exigé : pour une décision définitive,
+ * qui doit porter sur la fiche réellement affichée.
+ *
+ * @throws HttpException (428) si l'en-tête est absent ou vaut `*`.
+ */
+export const VersionObligatoire = createParamDecorator(
+  (_: unknown, context: ExecutionContext): Date => {
+    const version = lireVersion(context);
+    if (!version) {
+      throw new HttpException(
+        'La version de la fiche consultée est obligatoire (en-tête If-Match). Rechargez la page, puis recommencez.',
+        HttpStatus.PRECONDITION_REQUIRED,
+      );
     }
-    return date;
+    return version;
   },
 );
 
 /** Documente l'en-tête `If-Match` dans Swagger. */
-export const ApiIfMatch = () =>
+export const ApiIfMatch = ({ obligatoire = false } = {}) =>
   ApiHeader({
     name: 'If-Match',
-    required: false,
+    required: obligatoire,
     description:
       'Version de la fiche lue (champ `version`). Si elle a changé depuis, la modification est refusée (412).',
   });

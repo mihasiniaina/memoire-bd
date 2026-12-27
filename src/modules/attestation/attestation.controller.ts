@@ -37,7 +37,7 @@ import { ActionMetier } from '../../infrastructure/journalisation/action-metier.
 import { Notifier, SansNotification } from '../notification/notifier.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
-import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
+import { ApiIfMatch, VersionAttendue, VersionObligatoire } from '../../common/concurrence/version.js';
 
 /** Attestations de prise en charge : demande, modification, validation, aperçu et PDF. */
 @Controller('attestations')
@@ -92,10 +92,12 @@ export class AttestationController {
     type: AttestationResponseDto,
     description: 'Attestation approuvée.',
   })
+  @ApiIfMatch({ obligatoire: true })
   async approve(
     @Param('id', ParseIntPipe) id: number,
+    @VersionObligatoire() version: Date,
   ): Promise<AttestationResponseDto> {
-    return versAttestationResponse(await this.attestationReviewUseCase.approve(id));
+    return versAttestationResponse(await this.attestationReviewUseCase.approve(id, version));
   }
 
   /** Refuse une attestation avec un motif, supprime son PDF et prévient son demandeur. */
@@ -108,12 +110,14 @@ export class AttestationController {
     type: AttestationResponseDto,
     description: 'Attestation rejetée.',
   })
+  @ApiIfMatch({ obligatoire: true })
   async reject(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: RejectAttestationDto,
+    @VersionObligatoire() version: Date,
   ): Promise<AttestationResponseDto> {
     return versAttestationResponse(
-      await this.attestationReviewUseCase.reject(id, dto.motif, dto.explication),
+      await this.attestationReviewUseCase.reject(id, dto.motif, dto.explication, version),
     );
   }
 

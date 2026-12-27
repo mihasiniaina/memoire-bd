@@ -4,6 +4,7 @@ import { NotificationService } from '../../notification/notification.service.js'
 import { AttestationRepository } from '../repositories/attestation.repository.js';
 import { MotifRefusRepository } from '../repositories/motif-refus.repository.js';
 import { AttestationPdfService } from '../services/attesatation-pdf.service.js';
+import { verifierVersion } from '../../../common/concurrence/version.js';
 import type { DbClient } from '../../../infrastructure/prisma/db-client.type.js';
 import {
   StatutAttestation,
@@ -35,10 +36,11 @@ export class ReviewAttestationUseCase {
    * (`ATTESTATION_VALIDEE`).
    *
    * @throws RecordNotFoundError si l'attestation n'existe pas.
+   * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    * @throws TransitionAttestationInterditeError (409) si son état l'interdit.
    */
-  async approve(attestationId: number): Promise<ReadAttestation> {
-    const { decidee } = await this.decider(attestationId, (etat) => etat.valider());
+  async approve(attestationId: number, version?: Date): Promise<ReadAttestation> {
+    const { decidee } = await this.decider(attestationId, version, (etat) => etat.valider());
     return decidee;
   }
 
@@ -48,15 +50,18 @@ export class ReviewAttestationUseCase {
    * est supprimé une fois le refus enregistré.
    *
    * @throws RecordNotFoundError si l'attestation n'existe pas.
+   * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    * @throws TransitionAttestationInterditeError (409) si son état l'interdit.
    */
   async reject(
     attestationId: number,
     motif: string,
     explication: string | null = null,
+    version?: Date,
   ): Promise<ReadAttestation> {
     const { decidee, ancienPdf } = await this.decider(
       attestationId,
+      version,
       (etat) => etat.refuser(),
       async (tx) => ({
         motifRefusID: await this.motifs.trouverOuCreer(motif, tx),
@@ -78,12 +83,15 @@ export class ReviewAttestationUseCase {
    */
   private async decider(
     attestationId: number,
+    version: Date | undefined,
     transition: Transition,
     preparerRefus?: (tx: DbClient) => Promise<RefusAttestation>,
   ): Promise<{ decidee: ReadAttestation; ancienPdf: string | null }> {
     const resultat = await this.prisma.$transaction(async (tx) => {
       const actuelle = await this.attestationRepository.findById(attestationId, tx);
       const statut = transition(etatAttestation(actuelle.statut));
+      // Après l'état : « déjà validée » est plus utile que « modifiée entre-temps ».
+      await verifierVersion(tx, '"pec"."attestations"', 'id', attestationId, version);
       const decidee = await this.attestationRepository.transitionStatus(
         attestationId,
         actuelle.statut,
