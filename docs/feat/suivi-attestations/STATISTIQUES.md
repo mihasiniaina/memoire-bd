@@ -26,6 +26,7 @@ La première condition remplie l'emporte. Les prestataires trop récents ne comp
 - Période de mois à mois, par défaut les 12 derniers mois, mois en cours compris.
 - Une demande compte dans son mois de création, à l'heure d'Antananarivo. « Utilisée » : demandée dans la période, puis utilisée.
 - Les attestations supprimées ou en attente de suppression ne sont pas comptées.
+- Une prestation supprimée ou en attente de suppression n'est jamais nommée. Ses attestations restent comptées, dans « Non rattachée ». Si la demande de suppression est rejetée ou annulée, la prestation réapparaît avec ses chiffres.
 - Une attestation compte comme utilisée dès que sa date d'utilisation est remplie, même future.
 - Une personne compte une fois par mois. Les mois ne s'additionnent donc pas.
 - Part acceptée = validées ÷ (validées + refusées), vide sans décision.

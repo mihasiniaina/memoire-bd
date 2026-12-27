@@ -27,15 +27,18 @@ const COMPTES = Prisma.sql`'demandees', count(a.id), 'utilisees', count(a.dt_uti
 /**
  * Attestations actives (ni supprimées, ni en attente de suppression) créées dans la
  * période. `created_at` est en UTC sans fuseau ; `jour` et `mois` sont ceux d'Antananarivo.
+ * Une prestation supprimée ou en attente de suppression est masquée : ses attestations restent
+ * comptées, comme celles sans prestation.
  */
 const attestations = ({ debut, fin }: PeriodeMois) => {
   const utc = (date: Date) => date.toISOString().slice(0, 19);
   return Prisma.sql`a AS MATERIALIZED (
-    SELECT t.id, t.beneficiaire_id, t.prestataire_id, t.prestation_id, t.statut, t.motif_refus_id,
+    SELECT t.id, t.beneficiaire_id, t.prestataire_id, n.id AS prestation_id, t.statut, t.motif_refus_id,
            t.dt_expiration, t.dt_utilisation, (t.created_at + interval '3 hours')::date AS jour,
            to_char(t.created_at + interval '3 hours', 'YYYY-MM') AS mois,
            t.dt_utilisation > t.dt_expiration AS en_retard
       FROM pec.attestations t
+      LEFT JOIN pec.prestations n ON n.id = t.prestation_id AND n."suppressionStatut" IS NULL
      WHERE t."suppressionStatut" IS NULL
        AND t.created_at >= ${utc(debut)}::timestamp AND t.created_at < ${utc(fin)}::timestamp)`;
 };

@@ -172,6 +172,31 @@ it('répond 404 pour un bénéficiaire inconnu ou en attente de suppression', as
   }
 });
 
+it.each(['en_attente', 'rejete'])('masque une prestation %s partout, sans perdre ses demandes', async (statut) => {
+  await db.exec(`UPDATE pec.prestations SET "suppressionStatut" = '${statut}' WHERE id = 1`);
+  try {
+    const periode = periodeMois('2026-01', '2026-03');
+    const general = await lire('2026-01', '2026-03');
+    expect(general.synthese.demandees).toBe(7);
+    expect(general.prestations.map(({ id, nom, demandees }) => [id, nom, demandees])).toEqual([
+      [2, 'Radiologie', 1],
+      [null, null, 6],
+    ]);
+    expect(general.prestataires[0].prestations.map(({ id, demandees }) => [id, demandees])).toEqual([[2, 1], [null, 3]]);
+    const [aina, hery] = await depot.beneficiaires(periode);
+    expect([aina.prestation, aina.demandees, hery.prestation, hery.demandees]).toEqual([null, 3, 'Radiologie', 4]);
+    const detail = await depot.beneficiaire('A1', periode);
+    expect(detail!.lignes.map(({ prestation, prestataire, demandees }) => [prestation, prestataire, demandees])).toEqual([
+      ['Radiologie', 'Clinique du Lac', 1],
+      [null, 'Clinique du Lac', 2],
+      [null, 'Hôpital', 1],
+    ]);
+    expect(JSON.stringify([general, aina, hery, detail])).not.toContain('Consultation');
+  } finally {
+    await db.exec('UPDATE pec.prestations SET "suppressionStatut" = NULL WHERE id = 1');
+  }
+});
+
 it('refuse une période inversée ou de plus de 12 mois', () => {
   expect(() => periodeMois('2026-02', '2026-01')).toThrow('Le mois de fin doit suivre le mois de début.');
   expect(() => periodeMois('2025-12', '2026-12')).toThrow('La période est limitée à 12 mois.');
