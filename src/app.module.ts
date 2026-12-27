@@ -29,6 +29,7 @@ import { MessagingModule } from './infrastructure/messaging/messaging.module.js'
 import { NotificationTempsReelModule } from './modules/notification-temps-reel/notification-temps-reel.module.js';
 import { env } from './common/settings/env.validator.js';
 import { NotificationModule } from './modules/notification/notification.module.js';
+import { AssistantModule } from './modules/assistant/assistant.module.js';
 import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
 
 @Module({
@@ -55,6 +56,7 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     UtilisateurModule,
     MessagingModule,
     NotificationModule,
+    AssistantModule,
     ...(env.NOTIFICATION_TEMPS_REEL_INTEGRE ? [NotificationTempsReelModule] : []),
   ],
 })

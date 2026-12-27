@@ -8,6 +8,7 @@ import { periodeMois } from '../../common/utils/periode-mois.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { StatistiquesRepository } from './repositories/statistiques.repository.js';
+import { StatistiquesService } from './statistiques.service.js';
 import { StatistiquesController } from './statistiques.controller.js';
 
 /** Statistiques calculées sur le schéma réel. « Aujourd'hui » est le 20/03/2026. */
@@ -133,7 +134,7 @@ it('détaille chaque prestataire actif, même sans demande, et ce que lui seul c
 });
 
 it('ajoute l’avis et ne renvoie pas le champ interne', async () => {
-  const { prestataires } = await new StatistiquesController(depot).attestations({ du: '2026-01', au: '2026-03' });
+  const { prestataires } = await new StatistiquesController(depot, new StatistiquesService(depot)).attestations({ du: '2026-01', au: '2026-03' });
   expect(prestataires.find(({ nom }) => nom === 'Hôpital')).toMatchObject({ avis: 'A_EXAMINER' });
   expect(prestataires[0]).toMatchObject({ avis: 'A_GARDER' });
   expect(prestataires[0]).not.toHaveProperty('recent');
@@ -166,7 +167,7 @@ it('détaille un bénéficiaire par prestation et prestataire, la plus demandée
 });
 
 it('répond 404 pour un bénéficiaire inconnu ou en attente de suppression', async () => {
-  const controleur = new StatistiquesController(depot);
+  const controleur = new StatistiquesController(depot, new StatistiquesService(depot));
   for (const idp of ['INCONNU', 'E2']) {
     await expect(controleur.beneficiaire(idp, { du: '2026-01', au: '2026-03' })).rejects.toThrow(NotFoundException);
   }

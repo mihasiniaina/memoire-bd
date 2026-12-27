@@ -41,6 +41,18 @@ import { ReadServiceUseCase } from './use-cases/service.read.js';
     UpdateServiceUseCase,
     ReadServiceUseCase,
   ],
-  exports: [ServiceRepository, StructureOrganisationnelleRepository],
+  exports: [
+    ServiceRepository,
+    StructureOrganisationnelleRepository,
+    CreateAgenceUseCase,
+    UpdateAgenceUseCase,
+    ReadAllAgencesUseCase,
+    CreateDirectionUseCase,
+    UpdateDirectionUseCase,
+    ReadAllDirectionsUseCase,
+    CreateServiceUseCase,
+    UpdateServiceUseCase,
+    ReadServiceUseCase,
+  ],
 })
 export class OrganizationalStructureModule {}

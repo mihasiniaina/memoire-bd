@@ -85,11 +85,14 @@ export class UpdateAgentUseCase {
         );
       }
 
+      // E41 : un service dépend de sa direction. L'agent qui en part ne le garde pas.
+      const retirerService = agent.structureID != null && agent.structureID !== existingAgent.structureID && agent.codeService == null;
+
       // La version est celle de la ligne agent : on la fait avancer même quand seuls
       // des champs de la personne (nom, prénom…) changent.
       await this.agentRepository.updatePartial(
         existingAgent.id,
-        { ...agent, updatedAt: new Date() },
+        { ...agent, retirerService, updatedAt: new Date() },
         tx,
       );
       await this.personneRepository.update(existingAgent.id, personne, tx);

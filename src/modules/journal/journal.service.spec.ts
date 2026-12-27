@@ -82,6 +82,23 @@ afterAll(async () => {
 });
 
 describe('JournalService', () => {
+  it('résume une période avec les totaux et les noms d’action de la liste', async () => {
+    const mois = moisCourant();
+    const [resume, page] = await Promise.all([service.resumer(mois, mois), service.lister(mois, mois, 1, 50)]);
+    expect(resume.total).toBe(page.total);
+    const attendu = new Map<string, number>();
+    for (const { action } of page.actions) attendu.set(action, (attendu.get(action) ?? 0) + 1);
+    expect(new Map(resume.parAction.map(({ libelle, nombre }) => [libelle, nombre]))).toEqual(attendu);
+    expect(resume.parUtilisateur).toEqual([{ libelle: 'Andrews R.', nombre: 4 }, { libelle: 'SYSTEME', nombre: 1 }]);
+    expect(resume.parJour.reduce((somme, { nombre }) => somme + nombre, 0)).toBe(page.total);
+  });
+
+  it('résume une période vide', async () => {
+    expect(await service.resumer('2020-01', '2020-02')).toEqual({
+      periode: 'de janvier 2020 à février 2020', total: 0, parUtilisateur: [], parAction: [], parJour: [],
+    });
+  });
+
   it('liste les actions de la plus récente à la plus ancienne, sans identifiant', async () => {
     const mois = moisCourant();
     const page = await service.lister(mois, mois, 1, 50);

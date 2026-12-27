@@ -13,6 +13,6 @@ import { UpdateBeneficiaryUseCase } from './use-cases/beneficiary.update.js';
     ReadBeneficiaryUseCase,
     UpdateBeneficiaryUseCase,
   ],
-  exports: [BeneficiaryRepository],
+  exports: [BeneficiaryRepository, UpdateBeneficiaryUseCase],
 })
 export class BeneficiaryModule {}

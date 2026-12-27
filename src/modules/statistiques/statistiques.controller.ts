@@ -4,19 +4,22 @@ import { PeriodeMoisQueryDto } from '../../common/dtos/periode-mois.dto.js';
 import { periodeMois } from '../../common/utils/periode-mois.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import { PERMISSIONS } from '../securite/permissions/permission-codes.js';
-import { jugerPrestataires } from './domain/avis-prestataire.js';
 import {
   BeneficiaireStatistiqueDto,
   DetailBeneficiaireDto,
   StatistiquesAttestationsDto,
 } from './dtos/statistiques.dto.js';
+import { StatistiquesService } from './statistiques.service.js';
 import { StatistiquesRepository } from './repositories/statistiques.repository.js';
 
 /** Statistiques des attestations demandées entre deux mois inclus (12 au plus). Lecture seule. */
 @ApiTags('Statistiques')
 @Controller('statistiques')
 export class StatistiquesController {
-  constructor(private readonly statistiques: StatistiquesRepository) {}
+  constructor(
+    private readonly statistiques: StatistiquesRepository,
+    private readonly service: StatistiquesService,
+  ) {}
 
   /** Chiffres généraux, sans donnée nominative, avec un avis sur chaque prestataire. */
   @Get('attestations')
@@ -24,12 +27,7 @@ export class StatistiquesController {
   @ApiOperation({ summary: 'Statistiques générales des attestations et des prestataires' })
   @ApiOkResponse({ type: StatistiquesAttestationsDto })
   async attestations(@Query() { du, au }: PeriodeMoisQueryDto): Promise<StatistiquesAttestationsDto> {
-    const { prestataires, ...reste } = await this.statistiques.attestations(periodeMois(du, au));
-    const avis = jugerPrestataires(prestataires);
-    return {
-      ...reste,
-      prestataires: prestataires.map(({ recent: _interne, ...p }, i) => ({ ...p, avis: avis[i] })),
-    };
+    return this.service.attestations(periodeMois(du, au));
   }
 
   /** Récapitulatif par bénéficiaire, par nom. */

@@ -10,5 +10,6 @@ import { JournalPdfService } from './services/journal-pdf.service.js';
   imports: [PrismaModule, AuthModule],
   controllers: [JournalController],
   providers: [JournalService, JournalPdfService],
+  exports: [JournalService],
 })
 export class JournalModule {}

@@ -1,0 +1,5 @@
+<p>Le début de l’élément s’affiche, puis son code échoue.</p>
+<script type="module">
+const { prestataires } = await assistant.lire('rechercher_prestataires');
+document.body.append(prestataires.length);
+</script>

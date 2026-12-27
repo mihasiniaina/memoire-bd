@@ -1,0 +1,10 @@
+<h2>Choisir un prestataire</h2>
+<div class="ligne" id="choix"></div><p id="etat" class="discret" role="status"></p>
+<script type="module">
+const { elements } = await assistant.lire('rechercher_prestataires');
+document.getElementById('choix').append(...elements.slice(0, 6).map(({ nom }) => {
+  const b = document.createElement('button'); b.textContent = nom;
+  b.addEventListener('click', () => assistant.repondre(`Montre la fiche du prestataire ${nom}`).catch((e) => { document.getElementById('etat').textContent = e.message; }));
+  return b;
+}));
+</script>

@@ -148,6 +148,14 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'statistiques',
   },
 
+  {
+    code: PERMISSIONS.assistant.utiliser,
+    nom: 'Utiliser l’assistant',
+    description:
+      'Poser des questions à l’assistant et lui faire préparer des actions, dans la limite de ses autres permissions.',
+    module: 'assistant',
+  },
+
   // Workflow de suppression
   {
     code: PERMISSIONS.suppression.creer,

@@ -1,0 +1,33 @@
+<label>Filtrer<input id="filtre" placeholder="Nom, prestataire ou prestation"></label>
+<p class="discret" id="compte" role="status">Chargement…</p>
+<table><thead><tr><th>N°</th><th>Bénéficiaire</th><th>Prestation</th><th>Date</th><th></th></tr></thead><tbody id="lignes"></tbody></table>
+<style>.boutons{display:flex;gap:6px;justify-content:flex-end}@media(max-width:620px){.boutons{flex-direction:column}}@media(max-width:480px){thead{display:none}tr{display:block;padding:12px 0;border-bottom:1px solid #e4e4e7}td{display:block;border:0;padding:2px 0}.boutons{flex-direction:row;justify-content:flex-start;margin-top:8px}}</style>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let elements = [];
+const cellule = (...contenu) => { const td = document.createElement('td'); td.append(...contenu); return td; };
+const bouton = (texte, action, a) => {
+  const b = document.createElement('button');
+  b.textContent = texte;
+  b.setAttribute('aria-label', `${texte} l’attestation ${a.reference}`);
+  b.addEventListener('click', () => assistant.preparer(action, { attestation: a.id }).catch((e) => { $('compte').textContent = e.message; }));
+  return b;
+};
+const afficher = () => {
+  const mot = $('filtre').value.toLowerCase();
+  const vues = elements.filter((a) => `${a.beneficiaire} ${a.prestataire} ${a.prestation}`.toLowerCase().includes(mot));
+  $('compte').textContent = `${vues.length} sur ${elements.length} en attente`;
+  $('lignes').replaceChildren(...vues.map((a) => {
+    const tr = document.createElement('tr');
+    const chez = document.createElement('div'); chez.className = 'discret'; chez.textContent = a.prestataire;
+    const boutons = document.createElement('div'); boutons.className = 'boutons';
+    boutons.append(bouton('Valider', 'valider_attestation', a), bouton('Refuser', 'refuser_attestation', a));
+    tr.append(cellule(a.reference), cellule(a.beneficiaire), cellule(a.prestation, chez), cellule(new Date(a.datePEC).toLocaleDateString('fr-FR')), cellule(boutons));
+    return tr;
+  }));
+};
+const lire = async () => { elements = (await assistant.lire('rechercher_attestations', { etat: 'EN_ATTENTE' })).elements; afficher(); };
+$('filtre').addEventListener('input', afficher);
+assistant.quandChange(lire);
+await lire();
+</script>

@@ -24,6 +24,6 @@ import { NotificationService } from './notification.service.js';
     NotificationLectureService,
     NotificationPurgeService,
   ],
-  exports: [NotificationService],
+  exports: [NotificationService, NotificationLectureService],
 })
 export class NotificationModule {}
