@@ -152,15 +152,20 @@ export class AttestationRepository {
   ): Promise<ReadAttestation> {
     const updated = await this.client(tx).attestation.update({
       where: { id },
-      data: omitNullish({
-        attestationPath: attestation.attestationPath,
-        prestationID: attestation.prestationID,
-        naturePrestation: attestation.naturePrestation,
-        servicePrestataire: attestation.servicePrestataire,
-        prestataireID: attestation.prestataireID,
-        idpBeneficiaire: attestation.idpBeneficiaire,
-        datePEC: attestation.datePEC,
-      }),
+      data: {
+        ...omitNullish({
+          attestationPath: attestation.attestationPath,
+          prestationID: attestation.prestationID,
+          naturePrestation: attestation.naturePrestation,
+          prestataireID: attestation.prestataireID,
+          idpBeneficiaire: attestation.idpBeneficiaire,
+          datePEC: attestation.datePEC,
+        }),
+        // Seul champ effaçable : absent, il ne change pas ; `null` ou vide, il est effacé.
+        ...(attestation.servicePrestataire !== undefined && {
+          servicePrestataire: attestation.servicePrestataire?.trim() || null,
+        }),
+      },
       include: ATTESTATION_INCLUDE,
     });
     return this.toReadAttestation(updated);

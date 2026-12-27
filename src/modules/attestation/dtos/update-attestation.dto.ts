@@ -20,6 +20,7 @@ export class UpdatePartialAttestationDto {
   @Min(1)
   prestationID?: number | null;
 
+  /** Service du prestataire ; absent, il ne change pas ; `null`, il est effacé. */
   @IsOptional()
   @IsString()
   @MaxLength(255)

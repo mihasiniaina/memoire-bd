@@ -22,6 +22,27 @@ describe('AttestationRepository.updateById', () => {
   });
 });
 
+describe('AttestationRepository.updateById : service du prestataire (ATT-2)', () => {
+  const ecrit = async (champs: object) => {
+    const update = vi.fn().mockRejectedValue(new Error('arrêt après capture'));
+    await new AttestationRepository({ attestation: { update } } as never)
+      .updateById(5, champs)
+      .catch(() => undefined);
+    return update.mock.calls[0][0].data;
+  };
+
+  it('absent, le service ne change pas ; null ou blanc, il est effacé', async () => {
+    expect(await ecrit({ attestationPath: 'a.pdf' })).toEqual({ attestationPath: 'a.pdf' });
+    expect(await ecrit({ servicePrestataire: null })).toEqual({ servicePrestataire: null });
+    expect(await ecrit({ servicePrestataire: '  ' })).toEqual({ servicePrestataire: null });
+    expect(await ecrit({ servicePrestataire: 'Radio' })).toEqual({ servicePrestataire: 'Radio' });
+  });
+
+  it('un autre champ à null reste ignoré', async () => {
+    expect(await ecrit({ prestataireID: null, servicePrestataire: null })).toEqual({ servicePrestataire: null });
+  });
+});
+
 describe('AttestationRepository.avecLibelles (P4)', () => {
   const agent = (matricule: number, extra: Record<string, unknown>) => ({
     matricule,
