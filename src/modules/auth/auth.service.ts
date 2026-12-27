@@ -13,6 +13,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import type { AuthContext } from './auth.types.js';
 import { estEmailAutorise, messageEmailAutorise } from '../../common/utils/gmail.js';
 import { KeycloakOidcService } from './keycloak/keycloak-oidc.service.js';
+import { statutsPermettant } from '../securite/invitations/domain/etat-invitation.js';
 import { construireUrlApresConnexion } from './redirection-frontend.js';
 import {
   SessionService,
@@ -126,15 +127,20 @@ export class AuthService {
       });
     }
 
-    if (identite.email !== undefined) {
-      await this.prisma.invitation.updateMany({
-        where: {
-          email: identite.email,
-          statut: { in: ['EN_ATTENTE', 'ENVOYEE'] },
-        },
-        data: { statut: 'ACCEPTEE', accepteeLe: new Date() },
-      });
-    }
+    // Par le compte et non par l'adresse, qui a pu changer ; même expirée : la
+    // personne est entrée, l'annuler supprimerait un compte utilisé.
+    await this.prisma.invitation.updateMany({
+      where: {
+        utilisateurId: utilisateur.id,
+        statut: { in: statutsPermettant('accepter') },
+      },
+      data: {
+        statut: 'ACCEPTEE',
+        accepteeLe: new Date(),
+        derniereErreur: null,
+        updatedBy: utilisateur.id,
+      },
+    });
 
     return {
       session,

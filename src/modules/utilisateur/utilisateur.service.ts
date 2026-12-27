@@ -57,6 +57,11 @@ const UTILISATEUR_SELECT = {
     },
     orderBy: { groupe: { code: 'asc' } },
   },
+  invitationsRecues: {
+    where: { statut: StatutInvitation.ACCEPTEE },
+    select: { id: true },
+    take: 1,
+  },
 } as const;
 
 type UtilisateurAvecRelations = Prisma.UtilisateurGetPayload<{
@@ -100,6 +105,7 @@ export class UtilisateurService {
     const codesRoles = this.analyserRolesFiltre(filtres.role);
     const roles =
       codesRoles === undefined ? undefined : await this.chargerRoles(codesRoles);
+    await this.invitations.synchroniser();
     const utilisateurs = await this.prisma.utilisateur.findMany({
       where: {
         ...(roles === undefined
@@ -795,6 +801,8 @@ export class UtilisateurService {
       actif: utilisateur.actif,
       superAdmin: utilisateur.superAdmin,
       premiereConnexionLe: utilisateur.premiereConnexionLe,
+      compteCree:
+        utilisateur.premiereConnexionLe !== null || utilisateur.invitationsRecues.length > 0,
       profil: utilisateur.profil,
       roles: utilisateur.roles.map(({ role }) => ({
         id: role.id,

@@ -67,6 +67,7 @@ describe('UtilisateurService', () => {
         updatedAt: maintenant,
         roles: [{ role }],
         groupes: [],
+        invitationsRecues: [],
       },
     ]);
     const prisma = {
@@ -76,7 +77,7 @@ describe('UtilisateurService', () => {
     const service = new UtilisateurService(
       prisma,
       {} as never,
-      {} as never,
+      { synchroniser: vi.fn() } as never,
       {} as never,
       {} as never,
     );

@@ -57,6 +57,20 @@ export class AuditContextService {
     this.cls.set(JOURNAL_ACTION_KEY, libelle);
   }
 
+  /**
+   * Exécute `fn` au nom d'un autre acteur et sous un autre libellé, sans changer
+   * le contexte de la requête. Sert quand la requête constate l'action d'une autre
+   * personne : le journal doit nommer cette personne.
+   */
+  executerComme<T>(acteurId: number, libelle: string, fn: () => Promise<T>): Promise<T> {
+    return this.cls.run(async () => {
+      this.setActorId(acteurId);
+      this.setAction(libelle);
+      // Attendu ici : Prisma n’exécute la requête qu’au `await`.
+      return await fn();
+    });
+  }
+
   /** Libellé métier de la requête, ou `undefined` hors requête. */
   getAction(): string | undefined {
     if (!this.cls.isActive()) return undefined;

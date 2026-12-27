@@ -78,6 +78,8 @@ beforeAll(async () => {
   const keycloak = {
     mettreAJourUtilisateur: vi.fn(),
     activerUtilisateur: vi.fn(),
+    desactiverUtilisateur: vi.fn(),
+    motDePasseChoisiLe: vi.fn(async () => null),
     supprimerUtilisateur: vi.fn(),
     creerUtilisateur: vi.fn(async () => ({
       utilisateur: { id: crypto.randomUUID() },
@@ -214,7 +216,7 @@ describe('Droits sur les comptes', () => {
       });
     expect(await statut(invitations.annuler((await creer(PRINCIPAL.id)).id))).toBe(409);
     expect((await utilisateurs.obtenir(PRINCIPAL.id)).actif).toBe(true);
-    expect(await statut(invitations.annuler((await creer(SANS_DROITS)).id))).toBe(200);
+    expect(await statut(invitations.annuler((await creer(JAMAIS_CONNECTE)).id))).toBe(200);
   });
 });
 

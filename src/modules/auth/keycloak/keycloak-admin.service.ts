@@ -290,6 +290,29 @@ export class KeycloakAdminService {
     );
   }
 
+  /**
+   * Date à laquelle la personne a choisi son mot de passe, ou `null` si elle n'en a
+   * pas, si elle doit encore le changer (mot de passe provisoire) ou si le compte
+   * n'existe plus. L'adresse vérifiée ne suffit pas à dire que le compte est créé :
+   * elle l'est dès l'ouverture du lien d'invitation.
+   */
+  async motDePasseChoisiLe(utilisateurId: string): Promise<Date | null> {
+    const chemin = `/users/${encodeURIComponent(utilisateurId)}`;
+    try {
+      const identifiants = await this.requete<{ type: string; createdDate?: number }[]>(
+        `${chemin}/credentials`,
+      );
+      const motDePasse = identifiants.find(({ type }) => type === 'password');
+      if (motDePasse === undefined) return null;
+      const { requiredActions } = await this.requete<{ requiredActions?: string[] }>(chemin);
+      if (requiredActions?.includes('UPDATE_PASSWORD')) return null;
+      return new Date(motDePasse.createdDate ?? 0);
+    } catch (erreur: unknown) {
+      if (erreur instanceof KeycloakAdminError && erreur.status === 404) return null;
+      throw erreur;
+    }
+  }
+
   /** Désactive le compte Keycloak. */
   async desactiverUtilisateur(utilisateurId: string): Promise<void> {
     await this.mettreAJourUtilisateur(utilisateurId, { enabled: false });

@@ -21,7 +21,7 @@ Cette liste laisse de côté les améliorations et les optimisations. Le détail
 | Ordre | N° | Ce qui se passe | Ce qu'il faut faire |
 |---|---|---|---|
 | 5 | DRO-2 | Une personne qui peut seulement inviter, ou seulement gérer les groupes, peut se donner tous les droits. | Interdire d'attribuer un rôle dont on ne possède pas les permissions. |
-| 6 | DRO-3 | Annuler une invitation expirée supprime le compte d'une personne qui s'en sert déjà. | Marquer l'invitation « acceptée » à toute première connexion, et refuser l'annulation ensuite. |
+| 6 | DRO-3 | Annuler une invitation expirée supprime le compte d'une personne qui s'en sert déjà. | **Corrigé.** L'invitation devient « acceptée » dès que la personne a choisi son mot de passe, ou à sa première connexion, même expirée. Elle ne peut alors plus être renvoyée ni annulée. |
 | 7 | ATT-1 | Une attestation peut être validée alors que son contenu a changé depuis l'affichage. | Vérifier la version à la validation et au refus. |
 | 8 | ATT-2 | Vider le service d'une attestation affiche « Attestation modifiée », mais rien ne change. | Enregistrer la valeur vide. |
 | 9 | AGE-1 | Choisir « Retraité » dans la modification d'un agent échoue toujours. | Retirer ce choix, ou appeler la mise à la retraite. |

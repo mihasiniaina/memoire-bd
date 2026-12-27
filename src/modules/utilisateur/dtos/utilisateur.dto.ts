@@ -189,6 +189,11 @@ export class UtilisateurResponseDto {
   })
   premiereConnexionLe!: Date | null;
 
+  @ApiProperty({
+    description: 'La personne a créé son compte depuis l’invitation, même si elle ne s’est pas encore connectée.',
+  })
+  compteCree!: boolean;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   profil!: string | null;
 
