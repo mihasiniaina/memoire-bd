@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { PERMISSIONS_SUPER_ADMIN } from './super-admin.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 
 const UTILISATEUR_AUTHENTIFIE_SELECT = {
@@ -8,6 +9,7 @@ const UTILISATEUR_AUTHENTIFIE_SELECT = {
   email: true,
   nom: true,
   actif: true,
+  superAdmin: true,
   roles: {
     where: { role: { actif: true } },
     select: {
@@ -57,7 +59,8 @@ export class AuthorizationService {
 
   /**
    * Charge l'utilisateur et calcule l'union de ses permissions directes et
-   * héritées de ses groupes. Les rôles et groupes désactivés sont ignorés.
+   * héritées de ses groupes, plus celles du titre de super admin. Les rôles et
+   * groupes désactivés sont ignorés.
    */
   async chargerUtilisateurAuthentifie(
     utilisateurId: number,
@@ -68,7 +71,9 @@ export class AuthorizationService {
     });
     if (utilisateur === null) return null;
 
-    const permissions = new Set<string>();
+    const permissions = new Set<string>(
+      utilisateur.superAdmin === null ? [] : PERMISSIONS_SUPER_ADMIN,
+    );
     for (const { role } of utilisateur.roles) {
       for (const { permission } of role.permissions) {
         permissions.add(permission.code);
@@ -88,6 +93,7 @@ export class AuthorizationService {
       email: utilisateur.email,
       nom: utilisateur.nom,
       actif: utilisateur.actif,
+      superAdmin: utilisateur.superAdmin,
       roles: utilisateur.roles.map(({ role }) => ({
         id: role.id,
         code: role.code,

@@ -12,7 +12,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { TypeGroupe } from '../../../generated/prisma/enums.js';
+import { NiveauSuperAdmin, TypeGroupe } from '../../../generated/prisma/enums.js';
 import { InvitationResponseDto } from '../../securite/invitations/dtos/invitation.dto.js';
 import { IsEmailAutorise } from '../../../common/utils/gmail.js';
 
@@ -113,6 +113,15 @@ export class DefinirGroupesUtilisateurDto {
   groupes!: number[];
 }
 
+export class ConfirmationSuperAdminDto {
+  @ApiProperty({ description: 'Adresse e-mail de la personne, saisie pour confirmer l’action.' })
+  @Transform(normaliserEmail)
+  @IsString({ message: 'L’adresse e-mail de confirmation est obligatoire.' })
+  @IsNotEmpty({ message: 'L’adresse e-mail de confirmation est obligatoire.' })
+  @MaxLength(254)
+  email!: string;
+}
+
 export class FiltresUtilisateursDto {
   @IsOptional()
   @IsString({ message: 'Le filtre de rôle doit être une chaîne.' })
@@ -169,6 +178,16 @@ export class UtilisateurResponseDto {
 
   @ApiProperty()
   actif!: boolean;
+
+  @ApiProperty({ enum: NiveauSuperAdmin, enumName: 'NiveauSuperAdmin', nullable: true })
+  superAdmin!: NiveauSuperAdmin | null;
+
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description: 'Première connexion à l’application ; vide si la personne ne s’est jamais connectée.',
+  })
+  premiereConnexionLe!: Date | null;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   profil!: string | null;

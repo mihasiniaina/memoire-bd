@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { TypeGroupe } from '../../../generated/prisma/enums.js';
+import { NiveauSuperAdmin, TypeGroupe } from '../../../generated/prisma/enums.js';
 import {
   CODES_PERMISSIONS,
   type PermissionCode,
@@ -42,6 +42,14 @@ export class UtilisateurAuthentifieDto {
 
   @ApiProperty()
   actif!: boolean;
+
+  @ApiProperty({
+    enum: NiveauSuperAdmin,
+    enumName: 'NiveauSuperAdmin',
+    nullable: true,
+    description: 'Titre de super administrateur : gère les rôles, les groupes et les droits.',
+  })
+  superAdmin!: NiveauSuperAdmin | null;
 
   @ApiProperty({ type: RoleResumeDto, isArray: true })
   roles!: RoleResumeDto[];

@@ -19,8 +19,11 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import type { AuthContext } from '../../auth/auth.types.js';
+import { AuthCourante } from '../../auth/decorators/auth-courante.decorator.js';
 import { CsrfGuard } from '../../auth/guards/csrf.guard.js';
 import { RequiertPermissions } from '../authorization/require-permissions.decorator.js';
+import { ReserveSuperAdmin } from '../authorization/reserve-super-admin.decorator.js';
 import {
   CreerGroupeDto,
   DefinirMembresGroupeDto,
@@ -62,7 +65,7 @@ export class GroupesController {
   /** Crée un groupe métier. */
   @Post()
   @Notifier('GROUPE_CREE')
-  @RequiertPermissions('groupes.creer')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Créer un groupe métier' })
   @ApiCreatedResponse({ type: GroupeDetailResponseDto })
   creer(@Body() donnees: CreerGroupeDto): Promise<GroupeDetailResponseDto> {
@@ -72,7 +75,7 @@ export class GroupesController {
   /** Modifie le nom, la description, le type ou l'état actif d'un groupe. */
   @Patch(':id')
   @Notifier('GROUPE_MODIFIE')
-  @RequiertPermissions('groupes.modifier')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Modifier un groupe métier' })
   @ApiOkResponse({ type: GroupeDetailResponseDto })
   modifier(
@@ -85,7 +88,7 @@ export class GroupesController {
   /** Remplace l'ensemble des rôles portés par un groupe. */
   @Put(':id/roles')
   @Notifier('GROUPE_MODIFIE')
-  @RequiertPermissions('groupes.roles.gerer')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Définir les rôles portés par un groupe' })
   @ApiOkResponse({ type: GroupeDetailResponseDto })
   definirRoles(
@@ -98,20 +101,21 @@ export class GroupesController {
   /** Remplace l'ensemble des membres d'un groupe. */
   @Put(':id/membres')
   @Notifier('GROUPE_MODIFIE')
-  @RequiertPermissions('groupes.membres.gerer')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Définir les membres d’un groupe' })
   @ApiOkResponse({ type: GroupeDetailResponseDto })
   definirMembres(
     @Param('id', ParseIntPipe) id: number,
     @Body() donnees: DefinirMembresGroupeDto,
+    @AuthCourante() contexte: AuthContext,
   ): Promise<GroupeDetailResponseDto> {
-    return this.groupes.definirMembres(id, donnees);
+    return this.groupes.definirMembres(contexte.utilisateur, id, donnees);
   }
 
   /** Supprime un groupe qui ne contient plus de membres. */
   @Delete(':id')
   @Notifier('GROUPE_SUPPRIME')
-  @RequiertPermissions('groupes.supprimer')
+  @ReserveSuperAdmin()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Supprimer un groupe vide' })
   @ApiNoContentResponse()

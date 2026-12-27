@@ -14,6 +14,8 @@ Cette liste laisse de côté les améliorations et les optimisations. Le détail
 | 3 | TRA-1 | Une installation neuve du frontend échoue : `npm ci` et `npm install` s'arrêtent sur un conflit de versions. | Aligner TypeScript et `openapi-typescript`. |
 | 4 | DRO-1 | Le dernier administrateur peut retirer son propre rôle ou se désactiver. Plus personne ne gère les droits, et seule une requête SQL permet d'en sortir. | Refuser l'action si elle ne laisse aucun administrateur actif. |
 
+**Depuis le 27/12/2026**, la règle de DRO-1 est remplacée par le super admin principal, qui ne peut être ni retiré ni désactivé. DRO-2 est corrigé côté serveur : seul un super admin donne des droits. Mise en service et secours : [Super administrateur](../feat/super-admin/README.md).
+
 ## 2. À corriger avant de confier l'application à de vrais utilisateurs
 
 | Ordre | N° | Ce qui se passe | Ce qu'il faut faire |

@@ -1,3 +1,12 @@
+/// Titre de super administrateur : gère les rôles, les groupes et les droits.
+enum NiveauSuperAdmin {
+  SIMPLE    @map("simple")
+  PRINCIPAL @map("principal")
+
+  @@map("niveau_super_admin")
+  @@schema("utilisateur")
+}
+
 model Utilisateur {
   id         Int     @id @default(autoincrement())
   keycloakId String? @unique @map("keycloak_id") @db.Uuid
@@ -5,6 +14,10 @@ model Utilisateur {
   email      String? @unique
   profil     String?
   actif      Boolean @default(true)
+
+  /// Un seul PRINCIPAL, toujours actif (index unique partiel et CHECK en SQL).
+  superAdmin          NiveauSuperAdmin? @map("super_admin")
+  premiereConnexionLe DateTime?         @map("premiere_connexion_le")
 
   createdBy     Int?         @default(0) @map("created_by")
   createdByUser Utilisateur? @relation("Utilisateur_createdBy", fields: [createdBy], references: [id], onDelete: Restrict)

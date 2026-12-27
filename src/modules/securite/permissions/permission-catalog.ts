@@ -63,24 +63,11 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
       'Créer un compte Keycloak et envoyer une invitation à un utilisateur.',
     module: 'utilisateurs',
   },
-  {
-    code: 'utilisateurs.roles.gerer',
-    nom: 'Gérer les rôles des utilisateurs',
-    description: 'Attribuer ou retirer les rôles directs d’un utilisateur.',
-    module: 'utilisateurs',
-  },
-  {
-    code: 'utilisateurs.groupes.gerer',
-    nom: 'Gérer les groupes des utilisateurs',
-    description: 'Ajouter ou retirer un utilisateur de ses groupes.',
-    module: 'utilisateurs',
-  },
 
-  ...crud(PERMISSIONS.roles, 'roles', 'les rôles'),
   {
-    code: 'roles.permissions.gerer',
-    nom: 'Gérer les permissions des rôles',
-    description: 'Attribuer ou retirer les permissions d’un rôle.',
+    code: PERMISSIONS.roles.lire,
+    nom: 'Consulter les rôles',
+    description: 'Consulter les données du module roles.',
     module: 'roles',
   },
   {
@@ -90,20 +77,12 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     module: 'permissions',
   },
 
-  ...crud(PERMISSIONS.groupes, 'groupes', 'les groupes'),
   {
-    code: 'groupes.membres.gerer',
-    nom: 'Gérer les membres des groupes',
-    description: 'Ajouter ou retirer les membres d’un groupe.',
+    code: PERMISSIONS.groupes.lire,
+    nom: 'Consulter les groupes',
+    description: 'Consulter les données du module groupes.',
     module: 'groupes',
   },
-  {
-    code: 'groupes.roles.gerer',
-    nom: 'Gérer les rôles des groupes',
-    description: 'Attribuer ou retirer les rôles portés par un groupe.',
-    module: 'groupes',
-  },
-
   {
     code: 'invitations.lire',
     nom: 'Consulter les invitations',

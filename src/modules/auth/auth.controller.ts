@@ -227,6 +227,7 @@ export class AuthController {
       email: utilisateur.email,
       nom: utilisateur.nom,
       actif: utilisateur.actif,
+      superAdmin: utilisateur.superAdmin,
       roles: utilisateur.roles,
       groupes: utilisateur.groupes,
       permissions: utilisateur.permissions.filter(estPermissionCode),

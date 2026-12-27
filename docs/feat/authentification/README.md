@@ -489,7 +489,8 @@ Chaque point suit le même plan : **besoin**, **réalisation**, **vérification*
 - **Seed** (`npm run seed:securite`) :
   - il synchronise le catalogue : il crée les nouveaux codes et supprime ceux qui ont disparu ;
   - `heriteDe` accorde un nouveau code aux rôles qui avaient l'ancien (par exemple `familles_agents.*` à ceux qui avaient `agents.*`), à la création du code seulement ;
-  - il ne crée que le rôle **ADMIN**, avec toutes les permissions ; `SECURITE_ADMIN_EMAIL` et `SECURITE_ADMIN_PASSWORD` créent le premier compte.
+  - il ne crée que le rôle **ADMIN**, avec toutes les permissions ; `SECURITE_ADMIN_EMAIL` et `SECURITE_ADMIN_PASSWORD` créent le premier compte ;
+  - ce compte devient le super admin principal : voir [Super administrateur](../super-admin/README.md).
 - **Contrat** : `/auth/me` publie `permissions` avec l'énumération OpenAPI `PermissionCode`. `npm run api:types` en fait un type TypeScript pour le frontend (`5f21bc8`).
 
 **Vérification** : `permission-catalog.spec.ts`, `routes-protegees.spec.ts` ; base contrôlée après le seed (64 permissions, toutes attribuées à ADMIN).

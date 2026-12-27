@@ -13,9 +13,13 @@ import { ProviderCategoryController } from '../../provider-category/provider-cat
 import { LieuController } from '../../location/location.controller.js';
 import { StructureOrganisationnelleController } from '../../organizational-structure/organizational-structure.controller.js';
 import { DemandeSuppressionController } from '../../suppression/demande-suppression.controller.js';
+import { GroupesController } from '../groupes/groupes.controller.js';
+import { RolesController } from '../roles/roles.controller.js';
+import { UtilisateurController } from '../../utilisateur/utilisateur.controller.js';
+import { SUPER_ADMIN_METADATA } from './reserve-super-admin.decorator.js';
 import { PERMISSIONS_METADATA } from './require-permissions.decorator.js';
 
-type Route = { methode: RequestMethod; chemin: string; permissions?: string[]; publique: boolean };
+type Route = { methode: RequestMethod; chemin: string; permissions?: string[]; niveau?: string; publique: boolean };
 
 function routes(controleur: Type): Route[] {
   const prototype = controleur.prototype as Record<string, unknown>;
@@ -28,6 +32,7 @@ function routes(controleur: Type): Route[] {
       chemin: String(Reflect.getMetadata(PATH_METADATA, handler)),
       permissions: (Reflect.getMetadata(PERMISSIONS_METADATA, handler) ??
         Reflect.getMetadata(PERMISSIONS_METADATA, controleur)) as string[] | undefined,
+      niveau: Reflect.getMetadata(SUPER_ADMIN_METADATA, handler) as string | undefined,
       publique: Reflect.getMetadata(ROUTE_PUBLIQUE, handler) === true,
     }));
 }
@@ -65,6 +70,29 @@ describe('Protection des routes', () => {
       }
     },
   );
+
+  it.each([RolesController, GroupesController].map((c) => [c.name, c] as const))(
+    '%s : lecture par permission, écriture réservée aux super admins',
+    (_nom, controleur) => {
+      for (const route of routes(controleur)) {
+        if (route.methode === RequestMethod.GET) expect(route.permissions?.length).toBeGreaterThan(0);
+        else expect(route.niveau).toBe('SUPER_ADMIN');
+      }
+    },
+  );
+
+  it('UtilisateurController : droits réservés aux super admins, titre au principal', () => {
+    const toutes = routes(UtilisateurController);
+    expect(toutes.filter((r) => !r.permissions?.length && !r.niveau)).toEqual([]);
+    const reservees = (niveau: string) =>
+      toutes.filter((r) => r.niveau === niveau).map((r) => r.chemin).sort();
+    expect(reservees('SUPER_ADMIN')).toEqual([':id/groupes', ':id/roles']);
+    expect(reservees('PRINCIPAL')).toEqual([
+      ':id/super-admin/nommer',
+      ':id/super-admin/retirer',
+      ':id/super-admin/transmettre',
+    ]);
+  });
 
   it('seules les routes de démarrage OIDC sont publiques', () => {
     const publiques = routes(AuthController)

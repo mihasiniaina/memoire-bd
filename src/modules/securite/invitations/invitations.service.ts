@@ -15,7 +15,6 @@ import {
   KeycloakAdminError,
   KeycloakAdminService,
 } from '../../auth/keycloak/keycloak-admin.service.js';
-import { preserverAdministrateur } from '../authorization/dernier-administrateur.js';
 import type { InvitationResponseDto } from './dtos/invitation.dto.js';
 import { NotificationService } from '../../notification/notification.service.js';
 
@@ -155,7 +154,7 @@ export class InvitationsService {
    *
    * @param id - Identifiant de l'invitation.
    * @throws NotFoundException si l'invitation n'existe pas.
-   * @throws ConflictException si elle est déjà acceptée, ou si plus aucun administrateur ne resterait.
+   * @throws ConflictException si elle est déjà acceptée, ou si c'est celle d'un super admin.
    */
   async annuler(id: number): Promise<InvitationResponseDto> {
     const invitation = await this.prisma.invitation.findUnique({
@@ -170,20 +169,28 @@ export class InvitationsService {
       );
     }
     const annulee = await this.notifications.executerEtNotifier(
-      (tx) =>
-        preserverAdministrateur(tx, async () => {
-          // Coupe l'accès dans la même transaction ; le compte est retiré ensuite.
-          if (invitation.utilisateurId !== null) {
-            await tx.utilisateur.updateMany({
-              where: { id: invitation.utilisateurId },
-              data: { actif: false },
-            });
-          }
-          return tx.invitation.update({
-            where: { id },
-            data: { statut: StatutInvitation.ANNULEE },
+      async (tx) => {
+        if (invitation.utilisateurId !== null) {
+          // Annuler retire le compte : celui d'un super admin est protégé.
+          const superAdmin = await tx.utilisateur.count({
+            where: { id: invitation.utilisateurId, superAdmin: { not: null } },
           });
-        }),
+          if (superAdmin > 0) {
+            throw new ConflictException(
+              'Cette invitation est celle d’un super admin : l’annuler supprimerait son compte.',
+            );
+          }
+          // Coupe l'accès dans la même transaction ; le compte est retiré ensuite.
+          await tx.utilisateur.updateMany({
+            where: { id: invitation.utilisateurId },
+            data: { actif: false },
+          });
+        }
+        return tx.invitation.update({
+          where: { id },
+          data: { statut: StatutInvitation.ANNULEE },
+        });
+      },
       (i) => ({ type: 'INVITATION_ANNULEE', ressourceId: String(i.id), libelle: i.email }),
     );
     const supprime = await this.retirerCompteInvite(invitation);

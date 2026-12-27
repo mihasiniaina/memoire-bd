@@ -34,8 +34,10 @@ import { FileStorageService } from '../../infrastructure/storage/file-storage.se
 import type { AuthContext } from '../auth/auth.types.js';
 import { AuthCourante } from '../auth/decorators/auth-courante.decorator.js';
 import { CsrfGuard } from '../auth/guards/csrf.guard.js';
+import { ReserveSuperAdmin } from '../securite/authorization/reserve-super-admin.decorator.js';
 import { RequiertPermissions } from '../securite/authorization/require-permissions.decorator.js';
 import {
+  ConfirmationSuperAdminDto,
   CreerUtilisateurDto,
   DefinirGroupesUtilisateurDto,
   DefinirRolesUtilisateurDto,
@@ -44,6 +46,7 @@ import {
   UtilisateurReponseAvecMessageDto,
   UtilisateurResponseDto,
 } from './dtos/utilisateur.dto.js';
+import { SuperAdminService } from './super-admin.service.js';
 import { UtilisateurService } from './utilisateur.service.js';
 import { Notifier } from '../notification/notifier.decorator.js';
 import { ApiIfMatch, VersionAttendue } from '../../common/concurrence/version.js';
@@ -67,6 +70,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
 export class UtilisateurController {
   constructor(
     private readonly utilisateurs: UtilisateurService,
+    private readonly superAdmins: SuperAdminService,
     private readonly fileStorage: FileStorageService,
   ) {}
 
@@ -149,10 +153,7 @@ export class UtilisateurController {
       ? await this.fileStorage.saveImage(image, 'profil')
       : undefined;
     try {
-      return await this.utilisateurs.creer(donnees, {
-        profil,
-        creeeParId: contexte.utilisateur.id,
-      });
+      return await this.utilisateurs.creer(contexte.utilisateur, donnees, { profil });
     } catch (erreur: unknown) {
       if (profil !== undefined) await this.fileStorage.deleteImage(profil);
       throw erreur;
@@ -188,6 +189,7 @@ export class UtilisateurController {
   async modifier(
     @Param('id', ParseIntPipe) id: number,
     @Body() donnees: ModifierUtilisateurDto,
+    @AuthCourante() contexte: AuthContext,
     @UploadedFile(createOptionalImageFilePipe())
     image?: Express.Multer.File,
     @VersionAttendue() version?: Date,
@@ -200,7 +202,7 @@ export class UtilisateurController {
       : undefined;
     let utilisateur: UtilisateurResponseDto;
     try {
-      utilisateur = await this.utilisateurs.modifier(id, donnees, {
+      utilisateur = await this.utilisateurs.modifier(contexte.utilisateur, id, donnees, {
         profil: nouveauProfil,
         version,
       });
@@ -226,27 +228,29 @@ export class UtilisateurController {
   /** Remplace les rôles directs de l'utilisateur. */
   @Put(':id/roles')
   @Notifier('UTILISATEUR_MODIFIE')
-  @RequiertPermissions('utilisateurs.roles.gerer')
+  @ReserveSuperAdmin()
   @ApiOkResponse({ type: UtilisateurResponseDto })
   @ApiOperation({ summary: 'Définir les rôles directs d’un utilisateur' })
   definirRoles(
     @Param('id', ParseIntPipe) id: number,
     @Body() donnees: DefinirRolesUtilisateurDto,
+    @AuthCourante() contexte: AuthContext,
   ): Promise<UtilisateurResponseDto> {
-    return this.utilisateurs.definirRoles(id, donnees.roles);
+    return this.utilisateurs.definirRoles(contexte.utilisateur, id, donnees.roles);
   }
 
   /** Remplace les groupes de l'utilisateur. */
   @Put(':id/groupes')
   @Notifier('UTILISATEUR_MODIFIE')
-  @RequiertPermissions('utilisateurs.groupes.gerer')
+  @ReserveSuperAdmin()
   @ApiOkResponse({ type: UtilisateurResponseDto })
   @ApiOperation({ summary: 'Définir les groupes d’un utilisateur' })
   definirGroupes(
     @Param('id', ParseIntPipe) id: number,
     @Body() donnees: DefinirGroupesUtilisateurDto,
+    @AuthCourante() contexte: AuthContext,
   ): Promise<UtilisateurResponseDto> {
-    return this.utilisateurs.definirGroupes(id, donnees.groupes);
+    return this.utilisateurs.definirGroupes(contexte.utilisateur, id, donnees.groupes);
   }
 
   /** Désactive l'utilisateur, révoque ses sessions et désactive son identité Keycloak. */
@@ -262,8 +266,9 @@ export class UtilisateurController {
   })
   async desactiver(
     @Param('id', ParseIntPipe) id: number,
+    @AuthCourante() contexte: AuthContext,
   ): Promise<UtilisateurReponseAvecMessageDto> {
-    const utilisateur = await this.utilisateurs.desactiver(id);
+    const utilisateur = await this.utilisateurs.desactiver(contexte.utilisateur, id);
     return {
       message: 'L’utilisateur a été désactivé.',
       utilisateur,
@@ -282,12 +287,66 @@ export class UtilisateurController {
   })
   async reactiver(
     @Param('id', ParseIntPipe) id: number,
+    @AuthCourante() contexte: AuthContext,
   ): Promise<UtilisateurReponseAvecMessageDto> {
-    const utilisateur = await this.utilisateurs.reactiver(id);
+    const utilisateur = await this.utilisateurs.reactiver(contexte.utilisateur, id);
     return {
       message: 'L’utilisateur a été réactivé.',
       utilisateur,
     };
+  }
+
+  /** Nomme un utilisateur super admin (deuxième niveau : il gère les droits). */
+  @Post(':id/super-admin/nommer')
+  @Notifier('SUPER_ADMIN_NOMME')
+  @ReserveSuperAdmin('PRINCIPAL')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
+  @ApiOperation({
+    summary: 'Nommer un super admin',
+    description: 'Le compte doit être actif et la personne s’être déjà connectée.',
+  })
+  async nommerSuperAdmin(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() { email }: ConfirmationSuperAdminDto,
+    @AuthCourante() contexte: AuthContext,
+  ): Promise<UtilisateurReponseAvecMessageDto> {
+    await this.superAdmins.nommer(contexte.utilisateur, id, email);
+    const utilisateur = await this.utilisateurs.obtenir(id);
+    return { message: `${utilisateur.nom} est super admin.`, utilisateur };
+  }
+
+  /** Retire le titre de super admin ; le compte, ses rôles et ses groupes ne changent pas. */
+  @Post(':id/super-admin/retirer')
+  @Notifier('SUPER_ADMIN_RETIRE')
+  @ReserveSuperAdmin('PRINCIPAL')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
+  @ApiOperation({ summary: 'Retirer le titre de super admin' })
+  async retirerSuperAdmin(
+    @Param('id', ParseIntPipe) id: number,
+    @AuthCourante() contexte: AuthContext,
+  ): Promise<UtilisateurReponseAvecMessageDto> {
+    await this.superAdmins.retirer(contexte.utilisateur, id);
+    const utilisateur = await this.utilisateurs.obtenir(id);
+    return { message: `${utilisateur.nom} n’est plus super admin.`, utilisateur };
+  }
+
+  /** Transmet le titre de principal à un autre super admin ; l'ancien reste super admin. */
+  @Post(':id/super-admin/transmettre')
+  @Notifier('SUPER_ADMIN_TRANSMIS')
+  @ReserveSuperAdmin('PRINCIPAL')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
+  @ApiOperation({ summary: 'Transmettre le titre de super admin principal' })
+  async transmettreSuperAdmin(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() { email }: ConfirmationSuperAdminDto,
+    @AuthCourante() contexte: AuthContext,
+  ): Promise<UtilisateurReponseAvecMessageDto> {
+    await this.superAdmins.transmettre(contexte.utilisateur, id, email);
+    const utilisateur = await this.utilisateurs.obtenir(id);
+    return { message: `${utilisateur.nom} est le super admin principal.`, utilisateur };
   }
 
   /**

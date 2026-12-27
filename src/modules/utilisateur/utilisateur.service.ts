@@ -2,17 +2,18 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
-import { StatutInvitation } from '../../generated/prisma/enums.js';
+import { NiveauSuperAdmin, StatutInvitation } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService, KeycloakAdminError } from '../auth/keycloak/keycloak-admin.service.js';
 import { SessionService } from '../auth/session/session.service.js';
 import { InvitationsService } from '../securite/invitations/invitations.service.js';
-import { preserverAdministrateur } from '../securite/authorization/dernier-administrateur.js';
+import { verifierCompteProtege, type Acteur } from '../securite/authorization/super-admin.js';
 import {
   CreerUtilisateurDto,
   FiltresUtilisateursDto,
@@ -29,6 +30,8 @@ const UTILISATEUR_SELECT = {
   nom: true,
   email: true,
   actif: true,
+  superAdmin: true,
+  premiereConnexionLe: true,
   profil: true,
   createdAt: true,
   updatedAt: true,
@@ -59,6 +62,12 @@ const UTILISATEUR_SELECT = {
 type UtilisateurAvecRelations = Prisma.UtilisateurGetPayload<{
   select: typeof UTILISATEUR_SELECT;
 }>;
+
+/** Toute attribution compte, même par un rôle désactivé : il peut être réactivé. */
+const COMPTE_DROITS = { _count: { select: { roles: true, groupes: true } } } as const;
+
+const aDesDroits = (u: { _count: { roles: number; groupes: number } }) =>
+  u._count.roles > 0 || u._count.groupes > 0;
 
 type RoleAssigne = {
   id: number;
@@ -139,16 +148,27 @@ export class UtilisateurService {
    * Si le compte local échoue, l'identité Keycloak tout juste créée est supprimée.
    * Un échec d'envoi de l'invitation n'annule pas la création : il est signalé dans le message.
    *
+   * @param acteur - Auteur de l'invitation ; seul un super admin peut donner des droits.
    * @param donnees - Nom, e-mail, codes de rôle et identifiants de groupe.
-   * @param options - Chemin de l'image de profil et auteur de l'invitation.
+   * @param options - Chemin de l'image de profil.
+   * @throws ForbiddenException si des droits sont donnés sans être super admin.
    * @throws BadRequestException si un rôle ou un groupe est inconnu ou inactif.
    * @throws ConflictException si l'e-mail est déjà utilisé (localement ou dans Keycloak).
    * @throws BadGatewayException si Keycloak ne répond pas correctement.
    */
   async creer(
+    acteur: Acteur,
     donnees: CreerUtilisateurDto,
-    options: { profil?: string; creeeParId?: number } = {},
+    options: { profil?: string } = {},
   ): Promise<UtilisateurReponseAvecMessageDto> {
+    if (
+      acteur.superAdmin === null &&
+      ((donnees.roles?.length ?? 0) > 0 || (donnees.groupes?.length ?? 0) > 0)
+    ) {
+      throw new ForbiddenException(
+        'Seul un super admin peut donner des rôles ou des groupes. Envoyez l’invitation sans droits.',
+      );
+    }
     const roles = await this.chargerRoles(donnees.roles ?? []);
     const groupes = await this.chargerGroupes(donnees.groupes ?? []);
     const email = donnees.email.trim().toLowerCase();
@@ -226,7 +246,7 @@ export class UtilisateurService {
       utilisateurId: utilisateur.id,
       email,
       keycloakId: identite.utilisateur.id,
-      creeeParId: options.creeeParId,
+      creeeParId: acteur.id,
     });
 
     return {
@@ -244,15 +264,19 @@ export class UtilisateurService {
    * le compte local ; si l'écriture locale échoue, Keycloak est restauré.
    * Enregistre la notification `UTILISATEUR_MODIFIE`.
    *
+   * @param acteur - Auteur de la modification.
    * @param id - Identifiant de l'utilisateur.
    * @param donnees - Champs à modifier.
    * @param options - Chemin de la nouvelle image de profil.
+   * @throws ForbiddenException si le compte est protégé, ou si l'e-mail d'un compte
+   * qui a des droits est changé par quelqu'un qui n'est pas super admin.
    * @throws BadRequestException si aucun champ n'est fourni.
    * @throws NotFoundException si l'utilisateur n'existe pas.
    * @throws ConflictException si l'e-mail est déjà utilisé.
    * @throws BadGatewayException si Keycloak ne répond pas correctement.
    */
   async modifier(
+    acteur: Acteur,
     id: number,
     donnees: ModifierUtilisateurDto,
     options: { profil?: string; version?: Date } = {},
@@ -275,12 +299,15 @@ export class UtilisateurService {
         nom: true,
         email: true,
         profil: true,
+        superAdmin: true,
         updatedAt: true,
+        ...COMPTE_DROITS,
       },
     });
     if (existant === null) {
       throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
     }
+    verifierCompteProtege(acteur, existant, { soiMeme: true });
     // Contrôle anticipé, avant l'appel à Keycloak ; il est refait de façon
     // atomique dans la transaction.
     if (options.version && existant.updatedAt.getTime() !== options.version.getTime()) {
@@ -293,6 +320,13 @@ export class UtilisateurService {
       donnees.nom !== undefined && donnees.nom !== existant.nom;
 
     if (emailChange && email !== undefined) {
+      // Changer l'e-mail, c'est pouvoir prendre le compte et ses droits.
+      verifierCompteProtege(acteur, existant);
+      if (acteur.superAdmin === null && aDesDroits(existant)) {
+        throw new ForbiddenException(
+          'Ce compte a des droits : seul un super admin peut changer son adresse e-mail.',
+        );
+      }
       const autre = await this.prisma.utilisateur.findUnique({
         where: { email },
         select: { id: true },
@@ -386,34 +420,31 @@ export class UtilisateurService {
 
   /**
    * Remplace les rôles directs dans une transaction et enregistre la notification
-   * `UTILISATEUR_MODIFIE`.
+   * `UTILISATEUR_MODIFIE`. N'écrit que les différences : le journal ne montre que
+   * les rôles réellement donnés ou retirés.
    *
+   * @param acteur - Super admin qui agit.
    * @param id - Identifiant de l'utilisateur.
    * @param codes - Codes des rôles (insensibles à la casse).
    * @throws NotFoundException si l'utilisateur n'existe pas.
    * @throws BadRequestException si un rôle est inconnu ou inactif.
-   * @throws ConflictException si plus aucun administrateur ne resterait.
+   * @throws ForbiddenException si c'est le compte d'un autre super admin.
    */
   async definirRoles(
+    acteur: Acteur,
     id: number,
     codes: string[],
   ): Promise<UtilisateurResponseDto> {
-    await this.verifierUtilisateur(id);
+    await this.verifierDroitsModifiables(acteur, id);
     const roles = await this.chargerRoles(codes);
     if (roles.length > 0) await this.verifierPeutRecevoirDesDroits(id);
     await this.prisma.$transaction(async (transaction) => {
-      await preserverAdministrateur(transaction, async () => {
-        await transaction.utilisateurRole.deleteMany({
-          where: { utilisateurId: id },
-        });
-        if (roles.length > 0) {
-          await transaction.utilisateurRole.createMany({
-            data: roles.map(({ id: roleId }) => ({
-              utilisateurId: id,
-              roleId,
-            })),
-          });
-        }
+      await transaction.utilisateurRole.deleteMany({
+        where: { utilisateurId: id, roleId: { notIn: roles.map((r) => r.id) } },
+      });
+      await transaction.utilisateurRole.createMany({
+        data: roles.map(({ id: roleId }) => ({ utilisateurId: id, roleId })),
+        skipDuplicates: true,
       });
       await this.notifierModification(transaction, id, ['roles']);
     });
@@ -424,35 +455,31 @@ export class UtilisateurService {
 
   /**
    * Remplace les groupes dans une transaction et enregistre la notification
-   * `UTILISATEUR_MODIFIE`.
+   * `UTILISATEUR_MODIFIE`. N'écrit que les différences, comme `definirRoles`.
    *
+   * @param acteur - Super admin qui agit.
    * @param id - Identifiant de l'utilisateur.
    * @param identifiants - Identifiants des groupes.
    * @throws NotFoundException si l'utilisateur n'existe pas.
    * @throws BadRequestException si un groupe est inconnu ou inactif.
-   * @throws ConflictException si plus aucun administrateur ne resterait.
+   * @throws ForbiddenException si c'est le compte d'un autre super admin.
    */
   async definirGroupes(
+    acteur: Acteur,
     id: number,
     identifiants: number[],
   ): Promise<UtilisateurResponseDto> {
-    await this.verifierUtilisateur(id);
+    await this.verifierDroitsModifiables(acteur, id);
     const groupes = await this.chargerGroupes(identifiants);
     if (groupes.length > 0) await this.verifierPeutRecevoirDesDroits(id);
 
     await this.prisma.$transaction(async (transaction) => {
-      await preserverAdministrateur(transaction, async () => {
-        await transaction.groupeMembre.deleteMany({
-          where: { utilisateurId: id },
-        });
-        if (groupes.length > 0) {
-          await transaction.groupeMembre.createMany({
-            data: groupes.map(({ id: groupeId }) => ({
-              utilisateurId: id,
-              groupeId,
-            })),
-          });
-        }
+      await transaction.groupeMembre.deleteMany({
+        where: { utilisateurId: id, groupeId: { notIn: groupes.map((g) => g.id) } },
+      });
+      await transaction.groupeMembre.createMany({
+        data: groupes.map(({ id: groupeId }) => ({ utilisateurId: id, groupeId })),
+        skipDuplicates: true,
       });
       await this.notifierModification(transaction, id, ['groupes']);
     });
@@ -467,17 +494,21 @@ export class UtilisateurService {
    * Keycloak est seulement journalisé. Sans effet si le compte est déjà inactif.
    *
    * @throws NotFoundException si l'utilisateur n'existe pas.
-   * @throws ConflictException si plus aucun administrateur ne resterait.
+   * @throws ForbiddenException si c'est le compte d'un super admin et que l'acteur n'est pas le principal.
+   * @throws ConflictException si c'est le super admin principal.
    */
-  async desactiver(id: number): Promise<UtilisateurResponseDto> {
+  async desactiver(acteur: Acteur, id: number): Promise<UtilisateurResponseDto> {
     const utilisateur = await this.trouverOuEchouer(id);
+    verifierCompteProtege(acteur, utilisateur);
+    if (utilisateur.superAdmin === NiveauSuperAdmin.PRINCIPAL) {
+      throw new ConflictException(
+        'Le super admin principal ne peut pas être désactivé. Transmettez d’abord ce titre.',
+      );
+    }
     if (!utilisateur.actif) return this.versReponse(utilisateur);
 
     await this.notifications.executerEtNotifier(
-      (tx) =>
-        preserverAdministrateur(tx, () =>
-          tx.utilisateur.update({ where: { id }, data: { actif: false } }),
-        ),
+      (tx) => tx.utilisateur.update({ where: { id }, data: { actif: false } }),
       () => ({
         type: 'UTILISATEUR_MODIFIE',
         ressourceId: String(id),
@@ -507,11 +538,25 @@ export class UtilisateurService {
    * `UTILISATEUR_MODIFIE`. Sans effet si le compte est déjà actif.
    *
    * @throws NotFoundException si l'utilisateur n'existe pas.
+   * @throws ForbiddenException si le compte est protégé, ou s'il a des droits et que
+   * l'acteur n'est pas super admin : le réactiver revient à redonner ces droits.
    * @throws BadGatewayException si Keycloak ne répond pas correctement.
    */
-  async reactiver(id: number): Promise<UtilisateurResponseDto> {
+  async reactiver(acteur: Acteur, id: number): Promise<UtilisateurResponseDto> {
     const utilisateur = await this.trouverOuEchouer(id);
+    verifierCompteProtege(acteur, utilisateur);
     if (utilisateur.actif) return this.versReponse(utilisateur);
+    if (acteur.superAdmin === null) {
+      const droits = await this.prisma.utilisateur.findUniqueOrThrow({
+        where: { id },
+        select: COMPTE_DROITS,
+      });
+      if (aDesDroits(droits)) {
+        throw new ForbiddenException(
+          'Ce compte a des droits : seul un super admin peut le réactiver.',
+        );
+      }
+    }
 
     if (utilisateur.keycloakId !== null) {
       try {
@@ -594,12 +639,19 @@ export class UtilisateurService {
     }
   }
 
-  /** Vérifie que l'utilisateur existe, sinon lève `NotFoundException`. */
-  private async verifierUtilisateur(id: number): Promise<void> {
-    const existe = await this.prisma.utilisateur.count({ where: { id } });
-    if (existe === 0) {
+  /**
+   * Vérifie que l'utilisateur existe et que l'acteur peut changer ses droits. Un
+   * super admin peut changer les siens.
+   */
+  private async verifierDroitsModifiables(acteur: Acteur, id: number): Promise<void> {
+    const cible = await this.prisma.utilisateur.findUnique({
+      where: { id },
+      select: { id: true, superAdmin: true },
+    });
+    if (cible === null) {
       throw new NotFoundException(`L’utilisateur ${id} est introuvable.`);
     }
+    verifierCompteProtege(acteur, cible, { soiMeme: true });
   }
 
   /** Charge les rôles par code (dédoublonnés, en majuscules) ; lève `BadRequestException` si l'un est inconnu ou inactif. */
@@ -741,6 +793,8 @@ export class UtilisateurService {
       nom: utilisateur.nom,
       email: utilisateur.email,
       actif: utilisateur.actif,
+      superAdmin: utilisateur.superAdmin,
+      premiereConnexionLe: utilisateur.premiereConnexionLe,
       profil: utilisateur.profil,
       roles: utilisateur.roles.map(({ role }) => ({
         id: role.id,

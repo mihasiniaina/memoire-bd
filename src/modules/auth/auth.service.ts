@@ -118,6 +118,14 @@ export class AuthService {
       this.sessions.depuisReponse(jetons),
     );
 
+    if (utilisateur.premiereConnexionLe === null) {
+      await this.prisma.utilisateur.updateMany({
+        where: { id: utilisateur.id, premiereConnexionLe: null },
+        // L'auteur est la personne elle-même, pas le dernier à avoir modifié sa fiche.
+        data: { premiereConnexionLe: new Date(), updatedBy: utilisateur.id },
+      });
+    }
+
     if (identite.email !== undefined) {
       await this.prisma.invitation.updateMany({
         where: {

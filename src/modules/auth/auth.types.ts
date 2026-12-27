@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import type { TypeGroupe } from '../../generated/prisma/enums.js';
+import type { NiveauSuperAdmin, TypeGroupe } from '../../generated/prisma/enums.js';
 import type { JetonAccesVerifie } from './keycloak/token-verifier.service.js';
 
 /** Rôle de l'utilisateur, sous forme résumée. */
@@ -24,6 +24,8 @@ export interface UtilisateurAuthentifie {
   email: string | null;
   nom: string;
   actif: boolean;
+  /** Titre de super administrateur, ou `null`. */
+  superAdmin: NiveauSuperAdmin | null;
   roles: RoleResume[];
   groupes: GroupeResume[];
   permissions: string[];

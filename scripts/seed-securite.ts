@@ -8,6 +8,7 @@ import { StatutInvitation } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService } from '../src/modules/auth/keycloak/keycloak-admin.service.js';
 import { InvitationsService } from '../src/modules/securite/invitations/invitations.service.js';
+import { designerPrincipal } from '../src/modules/securite/authorization/super-admin.js';
 import {
   CATALOGUE_PERMISSIONS,
   ROLE_ADMIN,
@@ -189,6 +190,8 @@ async function bootstrapAdmin(
     console.log(`Administrateur existant mis à jour (id ${utilisateur.id}).`);
   }
 
+  await designerSuperAdminPrincipal(prisma, utilisateur.id);
+
   if (motDePasse !== undefined) {
     console.log(
       'Mot de passe administrateur défini dans Keycloak (aucun mot de passe stocké en base).',
@@ -248,6 +251,27 @@ async function bootstrapAdmin(
   }
 }
 
+/**
+ * Le premier administrateur devient le super admin principal. S'il y en a déjà un
+ * autre, il n'est remplacé qu'avec l'option `--reprendre-principal`.
+ */
+async function designerSuperAdminPrincipal(
+  prisma: PrismaService,
+  utilisateurId: number,
+): Promise<void> {
+  const resultat = await prisma.$transaction((tx) =>
+    designerPrincipal(tx, utilisateurId, process.argv.includes('--reprendre-principal')),
+  );
+  console.log(
+    {
+      designe: 'Ce compte est maintenant le super admin principal.',
+      deja_principal: 'Ce compte est déjà le super admin principal.',
+      autre_principal:
+        'Un autre compte est déjà super admin principal : rien n’a changé. S’il n’est plus joignable, relancez avec : npm run seed:securite -- --reprendre-principal',
+    }[resultat],
+  );
+}
+
 async function main(): Promise<void> {
   const audit = new AuditContextService(ClsServiceManager.getClsService());
   const prisma = new PrismaService(audit);
@@ -273,6 +297,11 @@ async function main(): Promise<void> {
       `Catalogue synchronisé : ${nombre} permissions, rôle ${ROLE_ADMIN.code} complet.`,
     );
     await bootstrapAdmin(prisma, keycloak, invitations);
+    if ((await prisma.utilisateur.count({ where: { superAdmin: 'PRINCIPAL' } })) === 0) {
+      console.warn(
+        'Aucun super admin principal : personne ne peut gérer les rôles et les droits. Définissez SECURITE_ADMIN_EMAIL puis relancez.',
+      );
+    }
   } finally {
     await prisma.$disconnect();
   }

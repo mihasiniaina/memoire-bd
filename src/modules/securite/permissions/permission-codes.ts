@@ -45,16 +45,12 @@ export const PERMISSIONS = {
   utilisateurs: {
     ...crud('utilisateurs'),
     inviter: 'utilisateurs.inviter',
-    gererRoles: 'utilisateurs.roles.gerer',
-    gererGroupes: 'utilisateurs.groupes.gerer',
   },
-  roles: { ...crud('roles'), gererPermissions: 'roles.permissions.gerer' },
+  // Gérer les rôles, les groupes et les droits est réservé aux super admins
+  // (`@ReserveSuperAdmin`) : aucune permission ne le donne.
+  roles: { lire: 'roles.lire' },
   permissions: { lire: 'permissions.lire' },
-  groupes: {
-    ...crud('groupes'),
-    gererMembres: 'groupes.membres.gerer',
-    gererRoles: 'groupes.roles.gerer',
-  },
+  groupes: { lire: 'groupes.lire' },
   invitations: { lire: 'invitations.lire' },
   journal: { lire: 'journal.lire' },
   statistiques: { lire: 'statistiques.lire', beneficiaires: 'statistiques.beneficiaires' },

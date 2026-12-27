@@ -21,6 +21,7 @@ import {
 } from '@nestjs/swagger';
 import { CsrfGuard } from '../../auth/guards/csrf.guard.js';
 import { RequiertPermissions } from '../authorization/require-permissions.decorator.js';
+import { ReserveSuperAdmin } from '../authorization/reserve-super-admin.decorator.js';
 import {
   CreerRoleDto,
   DefinirPermissionsRoleDto,
@@ -58,7 +59,7 @@ export class RolesController {
   /** Crée un rôle métier. */
   @Post()
   @Notifier('ROLE_CREE')
-  @RequiertPermissions('roles.creer')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Créer un rôle métier' })
   @ApiCreatedResponse({ type: RoleResponseDto })
   creer(@Body() donnees: CreerRoleDto): Promise<RoleResponseDto> {
@@ -68,7 +69,7 @@ export class RolesController {
   /** Modifie le nom, la description ou l'état actif d'un rôle. */
   @Patch(':id')
   @Notifier('ROLE_MODIFIE')
-  @RequiertPermissions('roles.modifier')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Modifier un rôle métier' })
   @ApiOkResponse({ type: RoleResponseDto })
   modifier(
@@ -81,7 +82,7 @@ export class RolesController {
   /** Remplace l'ensemble des permissions d'un rôle non système. */
   @Put(':id/permissions')
   @Notifier('ROLE_MODIFIE')
-  @RequiertPermissions('roles.permissions.gerer')
+  @ReserveSuperAdmin()
   @ApiOperation({ summary: 'Définir les permissions d’un rôle' })
   @ApiOkResponse({ type: RoleResponseDto })
   definirPermissions(
@@ -94,7 +95,7 @@ export class RolesController {
   /** Supprime un rôle non système qui n'est attribué à personne. */
   @Delete(':id')
   @Notifier('ROLE_SUPPRIME')
-  @RequiertPermissions('roles.supprimer')
+  @ReserveSuperAdmin()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Supprimer un rôle non attribué' })
   @ApiNoContentResponse()

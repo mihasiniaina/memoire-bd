@@ -14,7 +14,7 @@ import {
   type GroupeResponseDto,
   ModifierGroupeDto,
 } from './dtos/groupe.dto.js';
-import { preserverAdministrateur } from '../authorization/dernier-administrateur.js';
+import { verifierCompteProtege, type Acteur } from '../authorization/super-admin.js';
 import { NotificationService, champsFournis } from '../../notification/notification.service.js';
 
 const GROUPE_INCLUDE = {
@@ -122,7 +122,6 @@ export class GroupesService {
    * @param donnees - Champs à modifier (au moins un).
    * @throws BadRequestException si aucun champ n'est fourni.
    * @throws NotFoundException si le groupe n'existe pas.
-   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async modifier(
     id: number,
@@ -141,18 +140,16 @@ export class GroupesService {
     try {
       await this.notifications.executerEtNotifier(
         (tx) =>
-          preserverAdministrateur(tx, () =>
-            tx.groupe.update({
-              where: { id },
-              data: {
-                nom: donnees.nom,
-                description: donnees.description,
-                type: donnees.type,
-                actif: donnees.actif,
-              },
-              select: { nom: true },
-            }),
-          ),
+          tx.groupe.update({
+            where: { id },
+            data: {
+              nom: donnees.nom,
+              description: donnees.description,
+              type: donnees.type,
+              actif: donnees.actif,
+            },
+            select: { nom: true },
+          }),
         (g) => ({
         type: 'GROUPE_MODIFIE',
         ressourceId: String(id),
@@ -177,7 +174,6 @@ export class GroupesService {
    * @param donnees - Codes des rôles à attribuer.
    * @throws NotFoundException si le groupe n'existe pas.
    * @throws BadRequestException si un rôle est inconnu ou inactif.
-   * @throws ConflictException si plus aucun administrateur ne resterait.
    */
   async definirRoles(
     id: number,
@@ -206,14 +202,12 @@ export class GroupesService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      await preserverAdministrateur(transaction, async () => {
-        await transaction.groupeRole.deleteMany({ where: { groupeId: id } });
-        if (roles.length > 0) {
-          await transaction.groupeRole.createMany({
-            data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
-          });
-        }
-      });
+      await transaction.groupeRole.deleteMany({ where: { groupeId: id } });
+      if (roles.length > 0) {
+        await transaction.groupeRole.createMany({
+          data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
+        });
+      }
       const { nom } = await transaction.groupe.findUniqueOrThrow({
         where: { id },
         select: { nom: true },
@@ -234,15 +228,18 @@ export class GroupesService {
 
   /**
    * Remplace tous les membres du groupe dans une transaction et enregistre
-   * la notification `GROUPE_MODIFIE`.
+   * la notification `GROUPE_MODIFIE`. N'écrit que les différences : le journal ne
+   * montre que les personnes réellement ajoutées ou retirées.
    *
+   * @param acteur - Super admin qui agit.
    * @param id - Identifiant du groupe.
    * @param donnees - Identifiants des utilisateurs membres.
    * @throws NotFoundException si le groupe n'existe pas.
    * @throws BadRequestException si un utilisateur est inconnu.
-   * @throws ConflictException si plus aucun administrateur ne resterait.
+   * @throws ForbiddenException si un autre super admin est ajouté ou retiré sans être le principal.
    */
   async definirMembres(
+    acteur: Acteur,
     id: number,
     donnees: DefinirMembresGroupeDto,
   ): Promise<GroupeDetailResponseDto> {
@@ -250,7 +247,7 @@ export class GroupesService {
 
     const utilisateurs = await this.prisma.utilisateur.findMany({
       where: { id: { in: donnees.utilisateurs } },
-      select: { id: true },
+      select: { id: true, superAdmin: true },
     });
     const trouves = new Set(utilisateurs.map(({ id: utilisateurId }) => utilisateurId));
     const inconnus = donnees.utilisateurs.filter(
@@ -263,16 +260,22 @@ export class GroupesService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      await preserverAdministrateur(transaction, async () => {
-        await transaction.groupeMembre.deleteMany({ where: { groupeId: id } });
-        if (utilisateurs.length > 0) {
-          await transaction.groupeMembre.createMany({
-            data: utilisateurs.map(({ id: utilisateurId }) => ({
-              groupeId: id,
-              utilisateurId,
-            })),
-          });
-        }
+      const membres = await transaction.groupeMembre.findMany({
+        where: { groupeId: id },
+        select: { utilisateur: { select: { id: true, superAdmin: true } } },
+      });
+      const dejaMembres = new Set(membres.map(({ utilisateur }) => utilisateur.id));
+      const ajoutes = utilisateurs.filter((u) => !dejaMembres.has(u.id));
+      const retires = membres.map((m) => m.utilisateur).filter((u) => !trouves.has(u.id));
+      for (const cible of [...ajoutes, ...retires]) {
+        verifierCompteProtege(acteur, cible, { soiMeme: true });
+      }
+      await transaction.groupeMembre.deleteMany({
+        where: { groupeId: id, utilisateurId: { in: retires.map((u) => u.id) } },
+      });
+      await transaction.groupeMembre.createMany({
+        data: ajoutes.map((u) => ({ groupeId: id, utilisateurId: u.id })),
+        skipDuplicates: true,
       });
       const { nom } = await transaction.groupe.findUniqueOrThrow({
         where: { id },

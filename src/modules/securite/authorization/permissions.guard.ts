@@ -7,27 +7,32 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { RequeteAuthentifiee } from '../../auth/auth.types.js';
+import { NiveauSuperAdmin } from '../../../generated/prisma/enums.js';
 import { PERMISSIONS_METADATA } from './require-permissions.decorator.js';
+import { SUPER_ADMIN_METADATA, type NiveauExige } from './reserve-super-admin.decorator.js';
 
-/** Applique les permissions exigées par `@RequiertPermissions()` sur la route ou le contrôleur. */
+/** Applique `@RequiertPermissions()` et `@ReserveSuperAdmin()`, posés sur la route ou le contrôleur. */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   /**
-   * Laisse passer si aucune permission n'est exigée ; sinon vérifie que
-   * l'utilisateur les possède toutes.
+   * Laisse passer si rien n'est exigé ; sinon vérifie que l'utilisateur a le
+   * titre demandé et possède toutes les permissions.
    *
    * @param contexte - Contexte d'exécution Nest.
    * @throws UnauthorizedException si la requête n'est pas authentifiée.
-   * @throws ForbiddenException en listant les permissions manquantes.
+   * @throws ForbiddenException si le titre manque, ou en listant les permissions manquantes.
    */
   canActivate(contexte: ExecutionContext): boolean {
-    const permissions = this.reflector.getAllAndOverride<string[]>(
-      PERMISSIONS_METADATA,
-      [contexte.getHandler(), contexte.getClass()],
+    const cibles = [contexte.getHandler(), contexte.getClass()];
+    const permissions =
+      this.reflector.getAllAndOverride<string[]>(PERMISSIONS_METADATA, cibles) ?? [];
+    const niveau = this.reflector.getAllAndOverride<NiveauExige | undefined>(
+      SUPER_ADMIN_METADATA,
+      cibles,
     );
-    if (permissions === undefined || permissions.length === 0) return true;
+    if (permissions.length === 0 && niveau === undefined) return true;
 
     const requete = contexte
       .switchToHttp()
@@ -35,6 +40,16 @@ export class PermissionsGuard implements CanActivate {
     const authentification = requete.auth;
     if (authentification === undefined) {
       throw new UnauthorizedException('Authentification requise.');
+    }
+
+    const titre = authentification.utilisateur.superAdmin;
+    if (niveau === 'PRINCIPAL' && titre !== NiveauSuperAdmin.PRINCIPAL) {
+      throw new ForbiddenException('Action réservée au super admin principal.');
+    }
+    if (niveau === 'SUPER_ADMIN' && !titre) {
+      throw new ForbiddenException(
+        'Seul un super admin peut gérer les rôles, les groupes et les droits.',
+      );
     }
 
     const manquantes = permissions.filter(

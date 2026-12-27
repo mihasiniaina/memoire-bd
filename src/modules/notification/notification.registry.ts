@@ -113,6 +113,39 @@ export const REGISTRE_NOTIFICATIONS = {
     titre: 'Suppression d’un groupe',
     message: '{{acteur}} a supprimé le groupe « {{libelle}} ».',
   },
+  SUPER_ADMIN_NOMME: {
+    action: ActionNotification.MODIFICATION,
+    niveau: NiveauNotification.CRITIQUE,
+    modele: 'Utilisateur',
+    ressourceType: 'utilisateur',
+    // La personne concernée et les autres super admins.
+    cible: ciblee,
+    cliquable: true,
+    titre: 'Nouveau super admin',
+    message: '{{acteur}} a nommé « {{libelle}} » super admin.',
+  },
+  SUPER_ADMIN_RETIRE: {
+    action: ActionNotification.MODIFICATION,
+    niveau: NiveauNotification.CRITIQUE,
+    modele: 'Utilisateur',
+    ressourceType: 'utilisateur',
+    // La personne concernée et les autres super admins.
+    cible: ciblee,
+    cliquable: true,
+    titre: 'Titre de super admin retiré',
+    message: '{{acteur}} a retiré le titre de super admin à « {{libelle}} ».',
+  },
+  SUPER_ADMIN_TRANSMIS: {
+    action: ActionNotification.MODIFICATION,
+    niveau: NiveauNotification.CRITIQUE,
+    modele: 'Utilisateur',
+    ressourceType: 'utilisateur',
+    // La personne concernée et les autres super admins.
+    cible: ciblee,
+    cliquable: true,
+    titre: 'Nouveau super admin principal',
+    message: '{{acteur}} a transmis le titre de super admin principal à « {{libelle}} ».',
+  },
   INVITATION_RENVOYEE: {
     action: ActionNotification.MODIFICATION,
     niveau: NiveauNotification.INFORMATION,

@@ -3,6 +3,7 @@ import { env } from '../../common/settings/env.validator.js';
 import { AuditContextService } from '../../infrastructure/audit/audit-context.service.js';
 import { CategorieNotification, Prisma } from '../../generated/prisma/client.js';
 import type { DbClient } from '../../infrastructure/prisma/db-client.type.js';
+import { PERMISSIONS_SUPER_ADMIN } from '../securite/authorization/super-admin.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { NotificationRelaisService } from './notification-relais.service.js';
 import { definitionDe, rendre, type TypeNotification } from './notification.registry.js';
@@ -116,7 +117,7 @@ export class NotificationService {
     return notification.id;
   }
 
-  /** Utilisateurs actifs qui tiennent la permission, par rôle direct ou par groupe. */
+  /** Utilisateurs actifs qui tiennent la permission : par rôle direct, par groupe ou par le titre de super admin. */
   private async detenteurs(client: DbClient, permission: string): Promise<number[]> {
     const rolePorteur = {
       actif: true,
@@ -126,6 +127,9 @@ export class NotificationService {
       where: {
         actif: true,
         OR: [
+          ...((PERMISSIONS_SUPER_ADMIN as readonly string[]).includes(permission)
+            ? [{ superAdmin: { not: null } }]
+            : []),
           { roles: { some: { role: rolePorteur } } },
           {
             groupes: {

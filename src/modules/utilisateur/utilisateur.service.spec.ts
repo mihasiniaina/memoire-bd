@@ -150,8 +150,8 @@ describe('UtilisateurService', () => {
     );
 
     const resultat = await service.creer(
+      { id: 42, superAdmin: null },
       { nom: 'Opérateur', email: 'USER01@example.com' },
-      { creeeParId: 42 },
     );
 
     expect(keycloak.creerUtilisateur).toHaveBeenCalledWith({

@@ -47,6 +47,8 @@ export const REFERENCES: Readonly<Record<string, string>> = {
                  FROM pec.prestations WHERE id::text = ANY($1)`,
   utilisateur: `SELECT id::text AS cle, nom AS libelle
                   FROM utilisateur.utilisateur WHERE id::text = ANY($1)`,
+  role: `SELECT id::text AS cle, nom AS libelle FROM securite.roles WHERE id::text = ANY($1)`,
+  groupe: `SELECT id::text AS cle, nom AS libelle FROM securite.groupes WHERE id::text = ANY($1)`,
 };
 
 /** Description métier d'une table journalisée. */
@@ -180,6 +182,24 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
   },
   'securite.roles': { libelle: 'Rôle', designation: (l) => texte(l.nom) },
   'securite.groupes': { libelle: 'Groupe', designation: (l) => texte(l.nom) },
+  'securite.utilisateur_roles': {
+    libelle: 'Rôle d’un utilisateur',
+    referencesDesignation: { utilisateur_id: 'utilisateur', role_id: 'role' },
+    designation: (l, r) =>
+      `${ref(r, 'role', l.role_id) ?? 'Rôle supprimé'} — ${ref(r, 'utilisateur', l.utilisateur_id) ?? 'utilisateur supprimé'}`,
+    clesEtrangeres: { utilisateur_id: 'utilisateur', role_id: 'role' },
+    colonnesMasquees: ['attribue_le'],
+    operations: { CREATION: 'Rôle donné', SUPPRESSION_PHYSIQUE: 'Rôle retiré' },
+  },
+  'securite.groupe_membres': {
+    libelle: 'Membre d’un groupe',
+    referencesDesignation: { utilisateur_id: 'utilisateur', groupe_id: 'groupe' },
+    designation: (l, r) =>
+      `${ref(r, 'groupe', l.groupe_id) ?? 'Groupe supprimé'} — ${ref(r, 'utilisateur', l.utilisateur_id) ?? 'utilisateur supprimé'}`,
+    clesEtrangeres: { utilisateur_id: 'utilisateur', groupe_id: 'groupe' },
+    colonnesMasquees: ['ajoute_le'],
+    operations: { CREATION: 'Ajout au groupe', SUPPRESSION_PHYSIQUE: 'Retrait du groupe' },
+  },
   'securite.invitations': {
     libelle: 'Invitation',
     designation: (l) => `Invitation de ${texte(l.email)}`,
@@ -275,7 +295,11 @@ export const COLONNES: Readonly<Record<string, string>> = {
   envoyee_le: 'Envoyée le',
   acceptee_le: 'Acceptée le',
   derniere_erreur: 'Dernière erreur',
-  utilisateur_id: 'Utilisateur invité',
+  utilisateur_id: 'Utilisateur concerné',
+  role_id: 'Rôle',
+  groupe_id: 'Groupe',
+  super_admin: 'Titre de super admin',
+  premiere_connexion_le: 'Première connexion',
   creee_par_id: 'Créée par',
 };
 
