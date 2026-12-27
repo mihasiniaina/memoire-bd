@@ -6,6 +6,7 @@ import { StatutActionAssistant, type ActionAssistant, type Prisma } from '../../
 import { AuditContextService } from '../../../infrastructure/audit/audit-context.service.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { UtilisateurAuthentifie } from '../../auth/auth.types.js';
+import { MARQUE_SUIVI, type DerniereAction } from '../domain/annonce.js';
 import type { Complement, Valeurs } from '../domain/complement.js';
 import { FAUX_FICHIER, lireType, MANQUE_FICHIER, type TypeFichier } from '../domain/fichier.js';
 import type { FichierRecu, OutilAction, Proposition } from '../domain/outil.js';
@@ -69,6 +70,16 @@ export class ActionsService {
       where: { conversationId, outil, statut: EN_ATTENTE, expireLe: { gt: new Date() } }, select: { arguments: true },
     });
     return cartes.some((carte) => isDeepStrictEqual(carte.arguments, valeurs));
+  }
+
+  /** Dernière carte de la conversation. `attend` : elle n'est pas confirmée, et rien n'a été exécuté depuis. */
+  async derniere(conversationId: string): Promise<{ action: DerniereAction | null; attend: boolean }> {
+    const [action, executee] = await Promise.all([
+      this.prisma.actionAssistant.findFirst({ where: { conversationId }, orderBy: { creeeLe: 'desc' } }),
+      this.prisma.actionAssistant.findFirst({ where: { conversationId, statut: EXECUTEE }, orderBy: { decideeLe: 'desc' } }),
+    ]);
+    const attend = action?.statut === EN_ATTENTE && (!executee?.decideeLe || executee.decideeLe < action.creeeLe);
+    return { action, attend };
   }
 
   /** Remplace une proposition par une autre : l'ancienne ne peut plus être confirmée, même expirée. */
@@ -173,7 +184,7 @@ export class ActionsService {
   /** Message lu par le modèle seulement : l'écran, lui, affiche la carte. */
   private suivre(conversationId: string, texte: string) {
     return this.prisma.messageAssistant.create({
-      data: { conversationId, role: 'UTILISATEUR', texte: `[Suivi de l’application] ${texte}` },
+      data: { conversationId, role: 'UTILISATEUR', texte: `${MARQUE_SUIVI} ${texte}` },
     });
   }
 }

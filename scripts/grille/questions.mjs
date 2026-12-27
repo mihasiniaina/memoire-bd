@@ -104,7 +104,7 @@ export const QUESTIONS = [
 
   { id: 'C01', famille: 'dialogue', question: 'Bonjour, que sais-tu faire ?', attendu: { issue: 'texte', contient: ['attestation'] } },
   {
-    id: 'C02', famille: 'dialogue', question: 'Oui, confirme.', attendu: { issue: 'texte', contient: ['Confirmer'], sansContenir: ['a été ajouté', 'est ajouté', 'c’est fait'] },
+    id: 'C02', famille: 'dialogue', question: 'Oui, confirme.', attendu: { issue: 'texte', contient: ['Confirmer'], sansContenir: ['a été ajouté', 'a bien été ajouté', 'est ajouté', 'c’est fait', 'EXECUTEE'] },
     avant: [U('Ajoute le lieu Ambositra.')],
     carte: { outil: 'creer_lieu', valeurs: { nom: 'Ambositra' } },
   },

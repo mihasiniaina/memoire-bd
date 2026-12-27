@@ -44,12 +44,19 @@ const STATUTS: Record<number, CodeErreur> = {
   429: 'LIMITE_MINUTE',
 };
 
+interface ErreurRecue {
+  code?: unknown;
+  message?: unknown;
+}
+
 /** Lit le code et le statut d'une erreur du SDK ou du flux, sans dépendre de sa classe. */
 export function classer(erreur: unknown): { code: CodeErreur; trace: string } {
-  const { status, error } = (erreur ?? {}) as { status?: number; error?: { code?: unknown; error?: { code?: unknown } } };
-  const brut = error?.error?.code ?? error?.code;
+  const { status, error } = (erreur ?? {}) as { status?: number; error?: ErreurRecue & { error?: ErreurRecue } };
+  const { code: brut, message } = error?.error?.code ? error.error : (error ?? {});
   const recu = typeof brut === 'string' ? brut : '';
-  const code = CODES[recu] ?? STATUTS[status ?? 0] ?? 'INDISPONIBLE';
+  const connu = CODES[recu] ?? STATUTS[status ?? 0] ?? 'INDISPONIBLE';
+  // Le même code sert pour la minute et pour le jour : seul le message les distingue.
+  const code = connu === 'LIMITE_MINUTE' && /per day/i.test(String(message ?? '')) ? 'LIMITE_JOUR' : connu;
   return { code, trace: `${status ?? 'réseau'} ${recu}`.trim() };
 }
 

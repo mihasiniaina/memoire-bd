@@ -70,6 +70,16 @@ describe('Adaptateur Gemini', () => {
     expect(recues).toHaveLength(appels);
   });
 
+  it('distingue la limite du jour de celle de la minute, avec le même code', async () => {
+    const refuser = (message: string) => (res: http.ServerResponse) => {
+      res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { code: 'too_many_requests', message } }));
+    };
+    repondre = refuser('Rate limit exceeded for model x (limit: 500 requests per day on Free Tier). Please retry in 22h20m55s.');
+    await expect(poser()).rejects.toMatchObject({ code: 'LIMITE_JOUR' });
+    repondre = refuser('Rate limit exceeded for model x (limit: 15 requests per minute on Free Tier).');
+    await expect(poser()).rejects.toMatchObject({ code: 'LIMITE_MINUTE' });
+  });
+
   it('traduit une erreur en cours de flux et une réponse coupée', async () => {
     repondre = flux({ event_type: 'error', error: { code: 'quota_exceeded', message: 'x' } });
     await expect(poser()).rejects.toMatchObject({ code: 'LIMITE_JOUR' });

@@ -660,6 +660,35 @@ describe('Confirmation d’une action', () => {
     expect(carteDe((await demander(admin, 'Refais-la', conversationId)).evenements).statut).toBe('EN_ATTENTE');
   });
 
+  it('n’affiche jamais une action comme faite tant que la carte attend', async () => {
+    const { carte, conversationId } = await proposer();
+    const dire = async (...morceaux: string[]) => {
+      const generer = vi.spyOn(modele, 'generer').mockImplementationOnce(async (_, surTexte) => {
+        morceaux.forEach(surTexte);
+        return { brut: [], appels: [], jetonsEntree: 1, jetonsSortie: 1 };
+      });
+      const { evenements } = await demander(admin, 'Oui, confirme', conversationId);
+      generer.mockRestore();
+      return evenements.map((e) => (e.type === 'texte' ? e.texte : e.type)).join('');
+    };
+    for (const faux of ['[Suivi de l’application] EXECUTEE. Le lieu a bien été ajouté.', 'Le lieu Ambositra a bien été ajouté.', 'C’est fait !']) {
+      const vu = await dire(faux.slice(0, 5), faux.slice(5));
+      expect(vu).toBe('La carte est déjà affichée plus haut : appuyez sur « Confirmer » pour lancer l’action.');
+    }
+    expect((await conversations.lire(admin, conversationId)).messages.map(({ texte: t }) => t).join()).not.toMatch(/EXECUTEE|ajouté/);
+    const bonne = 'Cliquez sur « Confirmer » : le lieu n’est ajouté qu’après.';
+    expect(await dire(bonne)).toBe(bonne);
+    await prisma.actionAssistant.update({ where: { id: carte.id }, data: { expireLe: new Date(0) } });
+    expect(await dire('C’est fait.')).toContain('a expiré');
+    await prisma.actionAssistant.update({ where: { id: carte.id }, data: { expireLe: new Date(Date.now() + 60_000) } });
+    await actions.confirmer(carte.id, admin);
+    // Une fois faite, le modèle peut le dire ; s'il imite un suivi, l'application donne le vrai résultat.
+    expect(await dire('Le lieu a bien été ajouté.')).toBe('Le lieu a bien été ajouté.');
+    const { resultat } = await prisma.actionAssistant.findUniqueOrThrow({ where: { id: carte.id } });
+    expect(await dire('Voici. ', '[Suivi de l’application] ANNULEE')).toBe(`Voici. \n\n${resultat}`);
+    executions = 0;
+  });
+
   it('refuse si la fiche a changé entre la carte et le clic', async () => {
     const { carte } = await proposer();
     version = new Date(1);

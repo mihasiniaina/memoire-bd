@@ -8,6 +8,7 @@ import {
   COMPLETER_DEMANDE, PREPARER_ACTION, estIncomplet, garderValeurs, lireDemande, parametresDe, preparerAction, texteDemande, texteReponse, type Complement,
   type TypeChamp, type Valeurs,
 } from '../domain/complement.js';
+import { annonceUneAction, DEJA_AFFICHEE, etatReel, imiteUnSuivi } from '../domain/annonce.js';
 import { redigerConsigne } from '../domain/consigne.js';
 import { lireDocument, texteDocument, type DocumentAffiche } from '../domain/document.js';
 import { CREER_ELEMENT, type DonneesConnues } from '../domain/element.js';
@@ -47,7 +48,6 @@ export type Evenement =
   | { type: 'fin' };
 
 const UNE_PAR_UNE = 'Cette décision est définitive : je les prépare une par une.';
-const DEJA_AFFICHEE = 'La carte est déjà affichée plus haut : appuyez sur « Confirmer » pour lancer l’action.';
 const AFFICHE = 'Moyens de compléter affichés à l’utilisateur.';
 const AFFICHE_DOCUMENT = 'Affiché à l’utilisateur avec ses boutons.';
 const PAR_PAGE = 30;
@@ -230,20 +230,38 @@ export class ConversationService {
         demande.messages.at(-1)!.texte += `\n\n[Données lues par l’application avec ${outil.nom}]\n${contenu}`;
       }
       let montre = false;
+      const carte = await this.actions.derniere(conversationId);
 
       for (let etape = 0; etape < ETAPES_MAXIMUM; etape++) {
         signal.throwIfAborted();
         let debut = true;
+        const ecrire = (morceau: string) => {
+          if (!morceau) return;
+          const texte = debut && bilan.texte ? `\n\n${morceau}` : morceau;
+          debut = false;
+          bilan.texte += texte;
+          emettre({ type: 'texte', texte });
+        };
+        let dit = '';
+        let ecrit = 0;
         const reponse = await this.modele.generer(
           demande,
           (morceau) => {
-            const texte = debut && bilan.texte ? `\n\n${morceau}` : morceau;
-            debut = false;
-            bilan.texte += texte;
-            emettre({ type: 'texte', texte });
+            dit += morceau;
+            // Une fausse annonce ne doit pas s'afficher, même un instant : un crochet, ou tout si une carte attend, est relu avant.
+            const sur = carte.attend ? 0 : dit.indexOf('[');
+            const fin = sur < 0 ? dit.length : sur;
+            ecrire(dit.slice(ecrit, fin));
+            ecrit = Math.max(ecrit, fin);
           },
           signal,
         );
+        const fausse = imiteUnSuivi(dit) || (carte.attend && lus.length === 0 && annonceUneAction(dit));
+        if (!fausse) ecrire(dit.slice(ecrit));
+        else if (reponse.appels.length === 0) {
+          debut = true;
+          ecrire(etatReel(carte.action));
+        }
         bilan.jetonsEntree += reponse.jetonsEntree;
         bilan.jetonsSortie += reponse.jetonsSortie;
         if (reponse.probleme) throw new ErreurAssistant(reponse.probleme);

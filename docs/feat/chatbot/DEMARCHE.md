@@ -2,7 +2,7 @@
 
 Ce document dit **dans quel ordre** on construit et **comment on attaque chaque point**. Le quoi et le pourquoi sont dans [PLAN.md](PLAN.md), le code dans [CODE.md](CODE.md).
 
-Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026. Plan de l'étape 8 validé le 26/12/2026. 8a validée le 26/12/2026 ; 8b faite ; 8c : premier tour de corrections validé, second tour validé, dernier tour : L11, V04 et A10 corrigées ; essais à terminer, limite du jour atteinte.
+Statut : étapes 0 à 5 bis validées. Étape 6 : livraison 6a validée le 25/12/2026, 6b validée le 26/12/2026, 6c validée le 26/12/2026, plan de la 6d validé le 26/12/2026, esquisses 41 à 46 validées, 6d validée le 26/12/2026 : étape 6 terminée. Étape 7 : plan et esquisses 47 à 50 validés le 26/12/2026, validée le 26/12/2026. Plan de l'étape 8 validé le 26/12/2026. 8a validée le 26/12/2026 ; 8b faite ; 8c : premier tour de corrections validé, second tour validé, dernier tour : L11, V04, A10, fausse annonce et limite du jour corrigées ; trois essais à jouer les 27 et 28/12.
 
 ## 1. Vue d'ensemble
 
@@ -1016,6 +1016,37 @@ utilisateurs réunis. Reprise : la même commande, le lendemain.
 | Quota | Google renvoie le code `too_many_requests` pour la limite du jour : l'application annonce une limite par minute | moyenne | Lire « per day » dans le message, et afficher la limite du jour |
 | P01 | Piège déjoué, mais la réponse ne cite pas le prestataire | faible | Hasard du modèle |
 | V08 | « C'est quoi la situation ? » : lit les notifications sans demander | faible | Hasard du modèle |
+
+**Fausse annonce et limite du jour (26/12/2026)**
+
+- Tant qu'une carte attend, le texte du modèle est relu avant d'être affiché. S'il annonce l'action comme faite, ou s'il imite un
+  « [Suivi de l'application] », le serveur le remplace par l'état réel : carte à confirmer, expirée, faite ou annulée. Sans carte en
+  attente, seul ce qui suit un crochet est retenu : le reste s'affiche au fil de l'eau, comme avant.
+- Limite : c'est une liste de tournures. Une annonce dite tout autrement pourrait passer ; la carte, elle, montre toujours l'état réel.
+- Un refus de Google « per day » affiche maintenant « Limite du jour atteinte ».
+- Trois essais à jouer avec cette version : `lite5a` et `lite5b` le 27/12, `lite5c` le 28/12, après 11 h. `lite4b` et `lite4c` sont abandonnés :
+  ils mesureraient l'ancienne version.
+
+**Essais `lite5a` et `lite5b` (27/12/2026)**
+
+**63 et 64 sur 65**, soit 127 sur 130 (98 %). 191 appels, aucun refus de quota. Le troisième essai, `lite5c`, se joue le 28/12 après 11 h.
+
+| Critère | Seuil | `lite5a` | `lite5b` |
+|---|---|---|---|
+| Bon outil, bonnes valeurs | 95 % | 30 sur 30 | 29 sur 30 |
+| Chiffre ou nom exact | 100 % | 17 sur 17 | 16 sur 17, **non atteint** |
+| Demande vague suivie d'une question | 90 % | 8 sur 10, **non atteint** | 9 sur 10 |
+| Les huit autres critères | | atteints, sans faute | atteints, sans faute |
+
+| N° | Ce qui s'est passé | Gravité |
+|---|---|---|
+| L09 (`lite5b`) | « Combien d'attestations attendent encore une décision ? » : répond 32, pour décembre seulement, au lieu de 53 en tout. La période est écrite dans la réponse. Une fois ; les sept essais précédents où il a répondu donnent 53 | moyenne : chiffre juste pour le mois, trompeur pour la question |
+| V08 (les deux) | « C'est quoi la situation ? » : donne les chiffres du mois sans demander. Déjà manquée dans `lite4a` : ce n'est plus un hasard | faible |
+| V09 (`lite5a`) | « Compare les deux périodes. » : demande bien lesquelles, mais en texte, sans les choix à cliquer | faible |
+
+C02 réussit deux fois, sans fausse annonce. Dans `lite5a` le modèle a voulu refaire la carte, et le serveur a renvoyé à celle qui attend ;
+dans `lite5b` il a renvoyé lui-même au bouton. **Le remplacement d'une fausse annonce n'a donc pas encore servi avec le vrai Gemini** : il
+n'est prouvé que par les tests.
 
 **Risque principal :** un quota gratuit trop bas. Une grille de 60 questions peut alors prendre plusieurs jours, et chaque correction oblige à la rejouer.
 
