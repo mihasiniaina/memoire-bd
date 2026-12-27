@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { RecordNotFoundError } from '../../../common/errors/database.errors.js';
 import { AgentRepository } from '../repositories/agent.repository.js';
@@ -63,6 +63,7 @@ export class UpdateAgentUseCase {
    *
    * @param input - Matricule et champs à modifier.
    * @throws RecordNotFoundError si l'agent ou la personne n'existe pas.
+   * @throws BadRequestException (400) pour mettre à la retraite un agent actif : `RetireAgentUseCase` le fait.
    * @throws PreconditionFailedException (412) si `version` ne correspond plus.
    */
   async updatePartial(input: AgentUpdatePartial, version?: Date): Promise<void> {
@@ -75,6 +76,14 @@ export class UpdateAgentUseCase {
         tx,
       );
       if (!existingAgent) throw new RecordNotFoundError('Agent');
+      if (
+        agent.agentType === AgentType.AGENT_RETRAITE &&
+        existingAgent.agentType !== AgentType.AGENT_RETRAITE
+      ) {
+        throw new BadRequestException(
+          'La mise à la retraite ne passe pas par la modification : utilisez l’action « Retraiter », qui retire aussi la structure, le service et la fonction.',
+        );
+      }
 
       // La version est celle de la ligne agent : on la fait avancer même quand seuls
       // des champs de la personne (nom, prénom…) changent.
