@@ -217,6 +217,11 @@ export const OPERATIONS: Readonly<Record<OperationJournal, string>> = {
   SUPPRESSION_PHYSIQUE: 'Suppression définitive',
 };
 
+/** Libellés techniques d'anciennes entrées, remplacés à l'affichage. */
+export const ANCIENS_LIBELLES: Readonly<Record<string, string>> = {
+  'Callback OIDC et création de la session BFF': 'Connexion à l’application',
+};
+
 /** Colonnes techniques jamais affichées. */
 export const COLONNES_MASQUEES = new Set([
   'id',

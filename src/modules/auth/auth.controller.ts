@@ -18,6 +18,7 @@ import {
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { env } from '../../common/settings/env.validator.js';
+import { ActionMetier } from '../../infrastructure/journalisation/action-metier.decorator.js';
 import { AuthService } from './auth.service.js';
 import { PAGE_CONNEXION_FRONTEND } from './redirection-frontend.js';
 import { AuthCourante } from './decorators/auth-courante.decorator.js';
@@ -112,6 +113,7 @@ export class AuthController {
   @Get('callback')
   @RoutePublique()
   @ApiOperation({ summary: 'Callback OIDC et création de la session BFF' })
+  @ActionMetier('Connexion à l’application')
   async callback(
     @Res() reponse: Response,
     @Query() _query: Record<string, string>,

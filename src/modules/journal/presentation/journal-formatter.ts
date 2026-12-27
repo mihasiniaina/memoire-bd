@@ -1,5 +1,6 @@
 import type { OperationJournal } from '../../../generated/prisma/enums.js';
 import {
+  ANCIENS_LIBELLES,
   COLONNES,
   COLONNES_MASQUEES,
   formaterValeur,
@@ -179,12 +180,14 @@ export function regrouper(
   return [...groupes.values()].map((groupe) => {
     const premiere = groupe[0];
     const details = groupe.map((e) => detailLisible(e, refs));
+    const { actionMetier } = premiere;
     return {
       date: formaterDate(premiere.dateAction),
       utilisateur: premiere.utilisateurNom,
       action:
-        premiere.actionMetier ??
-        `${details[0].operation} : ${details[0].element}`,
+        actionMetier === null
+          ? `${details[0].operation} : ${details[0].element}`
+          : (ANCIENS_LIBELLES[actionMetier] ?? actionMetier),
       details,
     };
   });

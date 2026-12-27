@@ -8,7 +8,7 @@ import { PrismaClient } from '../../generated/prisma/client.js';
 import { AuditContextService } from '../../infrastructure/audit/audit-context.service.js';
 import { installerExtensions } from '../../infrastructure/prisma/prisma.service.js';
 import { JournalService } from './journal.service.js';
-import { detailLisible } from './presentation/journal-formatter.js';
+import { detailLisible, regrouper } from './presentation/journal-formatter.js';
 import { JournalPdfService } from './services/journal-pdf.service.js';
 
 const DOSSIER = join(process.cwd(), 'prisma', 'migrations');
@@ -143,6 +143,16 @@ describe('JournalService', () => {
     expect(libelle('prestataire_prestations', 'CREATION')).toBe('Ajout');
     expect(libelle('prestataire_prestations', 'SUPPRESSION_PHYSIQUE')).toBe('Retrait');
     expect(libelle('prestations', 'SUPPRESSION_PHYSIQUE')).toBe('Suppression définitive');
+  });
+
+  it('remplace le libellé technique des anciennes connexions', () => {
+    const action = (actionMetier: string) =>
+      regrouper(
+        [{ actionMetier, dateAction: new Date(), transactionId: 1n, utilisateurNom: 'A', schemaCible: 'utilisateur', tableCible: 'utilisateur', operation: 'MODIFICATION', champsModifies: [], anciennesValeurs: {}, nouvellesValeurs: {} } as never],
+        new Map(),
+      )[0].action;
+    expect(action('Callback OIDC et création de la session BFF')).toBe('Connexion à l’application');
+    expect(action('Nommer un super admin')).toBe('Nommer un super admin');
   });
 
   it('valide la période', () => {

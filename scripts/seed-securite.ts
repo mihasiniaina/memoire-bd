@@ -7,6 +7,7 @@ import { NotificationService } from '../src/modules/notification/notification.se
 import { StatutInvitation } from '../src/generated/prisma/enums.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { KeycloakAdminService } from '../src/modules/auth/keycloak/keycloak-admin.service.js';
+import { separerNom } from '../src/modules/auth/keycloak/nom-keycloak.js';
 import { InvitationsService } from '../src/modules/securite/invitations/invitations.service.js';
 import { designerPrincipal } from '../src/modules/securite/authorization/super-admin.js';
 import {
@@ -140,7 +141,8 @@ async function bootstrapAdmin(
     await keycloak.mettreAJourUtilisateur(identite.utilisateur.id, {
       enabled: true,
       emailVerified: true,
-      firstName: nom,
+      // Un nom de famille déjà saisi par la personne est gardé.
+      ...(identite.utilisateur.lastName ? { firstName: nom } : separerNom(nom)),
     });
   }
 
