@@ -36,6 +36,16 @@ describe('Adaptateur Gemini', () => {
   beforeEach(() => { recues = []; });
   afterAll(() => { faux.closeAllConnections(); faux.close(); });
 
+  it('dit que l’assistant est mal configuré quand la clé manque', async () => {
+    vi.resetModules();
+    process.env.GEMINI_API_KEY = '';
+    const { GeminiAdapter } = await import('./gemini.adapter.js');
+    process.env.GEMINI_API_KEY = 'factice';
+    const sansCle = new GeminiAdapter();
+    await expect(sansCle.generer({ consigne: 'c', outils: [], messages: [], etapes: [] }, () => undefined, new AbortController().signal)).rejects.toMatchObject({ code: 'CONFIGURATION' });
+    expect(recues).toHaveLength(0);
+  });
+
   it('envoie une requête conforme et relit le flux', async () => {
     repondre = flux(
       { event_type: 'step.start', index: 0, step: { type: 'thought' } },
@@ -53,7 +63,7 @@ describe('Adaptateur Gemini', () => {
       brut: [{ type: 'thought', signature: 's1' }, { type: 'model_output', content: [{ type: 'text', text: 'Je cherche.' }] }, { type: 'function_call', id: 't1', name: 'resumer_journal', arguments: arguments_ }],
       appels: [{ id: 't1', nom: 'resumer_journal', arguments: arguments_ }], jetonsEntree: 100, jetonsSortie: 25,
     });
-    expect(recues[0]).toMatchObject({ model: 'gemini-helium', stream: true, store: false, system_instruction: 'c', tools: [{ type: 'function', name: 'resumer_journal' }] });
+    expect(recues[0]).toMatchObject({ model: 'gemini-3.5-flash-lite', stream: true, store: false, system_instruction: 'c', tools: [{ type: 'function', name: 'resumer_journal' }] });
     expect(recues[0].input.map(({ type }) => type)).toEqual(['user_input', 'model_output', 'user_input', 'thought', 'function_call', 'function_result']);
     expect(recues[0].input[3]).toEqual({ type: 'thought', signature: 's0' });
     expect(recues[0].input[5]).toEqual({ type: 'function_result', call_id: 't0', name: 'resumer_journal', result: 'r', is_error: false });

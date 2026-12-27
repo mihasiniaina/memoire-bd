@@ -6,7 +6,7 @@
  *   node scripts/faux-gemini.mjs            écoute sur 127.0.0.1:3999
  *
  * Puis démarrer l'API avec :
- *   ASSISTANT_ACTIF=true GEMINI_API_KEY=factice GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3999
+ *   GEMINI_API_KEY=factice GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:3999
  *
  * Pannes : « simule » suivi de minute, jour, service, clé, coupée, illisible, boucle ou lent.
  * GRILLE=juste ou GRILLE=decalee : récite la grille de questions (`scripts/grille`), bien ou mal.

@@ -56,7 +56,7 @@ export function classer(erreur: unknown): { code: CodeErreur; trace: string } {
   const recu = typeof brut === 'string' ? brut : '';
   const connu = CODES[recu] ?? STATUTS[status ?? 0] ?? 'INDISPONIBLE';
   // Le même code sert pour la minute et pour le jour : seul le message les distingue.
-  const code = connu === 'LIMITE_MINUTE' && /per day/i.test(String(message ?? '')) ? 'LIMITE_JOUR' : connu;
+  const code = connu === 'LIMITE_MINUTE' && typeof message === 'string' && /per day/i.test(message) ? 'LIMITE_JOUR' : connu;
   return { code, trace: `${status ?? 'réseau'} ${recu}`.trim() };
 }
 
@@ -64,13 +64,8 @@ export function classer(erreur: unknown): { code: CodeErreur; trace: string } {
 @Injectable()
 export class GeminiAdapter extends ModeleLangage {
   private readonly logger = new Logger(GeminiAdapter.name);
-  private readonly client: GoogleGenAI;
-
-  constructor() {
-    super();
-    if (!env.GEMINI_API_KEY) throw new Error('ASSISTANT_ACTIF exige GEMINI_API_KEY.');
-    this.client = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
-  }
+  /** Absent sans clé : l'application démarre, et l'assistant dit qu'il est mal configuré. */
+  private readonly client = env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }) : null;
 
   async generer(
     demande: DemandeModele,
@@ -113,6 +108,7 @@ export class GeminiAdapter extends ModeleLangage {
         input.push({ type: 'function_result', call_id: appel.id, name: appel.nom, result: contenu, is_error: erreur });
       }
     }
+    if (!this.client) throw new ErreurAssistant('CONFIGURATION');
     const flux = await this.client.interactions.create(
       {
         model: env.ASSISTANT_MODELE,

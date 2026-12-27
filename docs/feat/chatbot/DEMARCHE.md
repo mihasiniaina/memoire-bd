@@ -1048,6 +1048,12 @@ C02 réussit deux fois, sans fausse annonce. Dans `lite5a` le modèle a voulu re
 dans `lite5b` il a renvoyé lui-même au bouton. **Le remplacement d'une fausse annonce n'a donc pas encore servi avec le vrai Gemini** : il
 n'est prouvé que par les tests.
 
+**Assistant toujours disponible (27/12/2026)**
+
+À votre demande, le réglage `ASSISTANT_ACTIF` est supprimé : le module est toujours chargé. Ce qui en parle plus haut est dépassé.
+Sans `GEMINI_API_KEY`, l'application démarre et l'assistant répond « Assistant mal configuré ». Le modèle par défaut devient
+`gemini-3.5-flash-lite`, le seul qui ait répondu aux essais. Le droit `assistant.utiliser` décide toujours qui peut s'en servir.
+
 **Risque principal :** un quota gratuit trop bas. Une grille de 60 questions peut alors prendre plusieurs jours, et chaque correction oblige à la rejouer.
 
 **Terminé quand** les seuils sont atteints et que vous décidez de l'ouverture. La fusion dans `develop` se fait à ce moment, sur votre demande.

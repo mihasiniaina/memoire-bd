@@ -56,7 +56,7 @@ import { UtilisateurModule } from './modules/utilisateur/utilisateur.module.js';
     UtilisateurModule,
     MessagingModule,
     NotificationModule,
-    ...(env.ASSISTANT_ACTIF ? [AssistantModule] : []),
+    AssistantModule,
     ...(env.NOTIFICATION_TEMPS_REEL_INTEGRE ? [NotificationTempsReelModule] : []),
   ],
 })

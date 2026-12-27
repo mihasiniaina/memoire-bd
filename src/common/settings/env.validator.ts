@@ -113,11 +113,9 @@ const validators = {
   NOTIFICATION_RETENTION_LUES_JOURS: num({ default: 15 }),
   NOTIFICATION_RETENTION_NON_LUES_JOURS: num({ default: 45 }),
 
-  /** Assistant : module chargé seulement si vrai. */
-  ASSISTANT_ACTIF: bool({ default: false }),
-  /** Clé de l'API Gemini, lue par le serveur seulement. */
+  /** Clé de l'API Gemini, lue par le serveur seulement. Vide : l'assistant dit qu'il est mal configuré. */
   GEMINI_API_KEY: str({ default: '' }),
-  ASSISTANT_MODELE: str({ default: 'gemini-helium' }),
+  ASSISTANT_MODELE: str({ default: 'gemini-3.5-flash-lite' }),
 };
 
 /** Convertit les erreurs envalid en erreurs de démarrage propres à l'application. */
