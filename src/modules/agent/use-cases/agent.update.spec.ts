@@ -21,7 +21,7 @@ describe('UpdateAgentUseCase (AGE-1)', () => {
     const { useCase, agents, notifications } = creer('AGENT_ACTIF');
     const essai = useCase.updatePartial({ matricule: 100090, backOfficeFrontOffice: 'RETRAITE' });
     await expect(essai).rejects.toBeInstanceOf(BadRequestException);
-    await expect(essai).rejects.toThrow('Retraiter');
+    await expect(essai).rejects.toThrow('Mettre à la retraite');
     expect(agents.updatePartial).not.toHaveBeenCalled();
     expect(notifications.enregistrer).not.toHaveBeenCalled();
   });

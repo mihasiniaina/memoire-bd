@@ -84,10 +84,10 @@ describe('Droits', () => {
     expect(permis(avec(approuver))).toEqual([]);
     expect(permis(avec(consulter))).toEqual([]);
     expect(() => executeur.trouver('valider_attestation', avec(approuver))).toThrow(
-      '« Valider une attestation » demande un droit que vous n’avez pas : « Consulter les prises en charge (attestations) ». Demandez-le à un administrateur.',
+      '« Valider une attestation » demande un droit que vous n’avez pas : « Consulter les attestations ». Demandez-le à un administrateur.',
     );
     expect(() => executeur.trouver('valider_attestation', avec())).toThrow(
-      '« Valider une attestation » demande des droits que vous n’avez pas : « Approuver une prise en charge », « Consulter les prises en charge (attestations) ». Demandez-les à un administrateur.',
+      '« Valider une attestation » demande des droits que vous n’avez pas : « Valider une attestation », « Consulter les attestations ». Demandez-les à un administrateur.',
     );
   });
 

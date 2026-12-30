@@ -81,7 +81,7 @@ export class UpdateAgentUseCase {
         existingAgent.agentType !== AgentType.AGENT_RETRAITE
       ) {
         throw new BadRequestException(
-          'La mise à la retraite ne passe pas par la modification : utilisez l’action « Retraiter », qui retire aussi la structure, le service et la fonction.',
+          'La mise à la retraite ne passe pas par la modification : utilisez l’action « Mettre à la retraite », qui retire aussi la structure, le service et la fonction.',
         );
       }
 

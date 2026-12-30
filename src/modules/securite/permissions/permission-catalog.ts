@@ -99,24 +99,24 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
     supprimer: ['agents.supprimer', 'personnes.supprimer'],
   }),
   ...crud(PERMISSIONS.beneficiaires, 'beneficiaires', 'les bénéficiaires'),
-  ...crud(PERMISSIONS.attestations, 'attestations', 'les prises en charge (attestations)'),
+  ...crud(PERMISSIONS.attestations, 'attestations', 'les attestations'),
   {
     code: PERMISSIONS.attestations.approuver,
-    nom: 'Approuver une prise en charge',
+    nom: 'Valider une attestation',
     description: 'Approuver une attestation de prise en charge.',
     module: 'attestations',
     heriteDe: ['attestations.modifier'],
   },
   {
     code: PERMISSIONS.attestations.rejeter,
-    nom: 'Rejeter une prise en charge',
+    nom: 'Rejeter une attestation',
     description: 'Rejeter une attestation de prise en charge.',
     module: 'attestations',
     heriteDe: ['attestations.modifier'],
   },
   {
     code: PERMISSIONS.attestations.simuler,
-    nom: 'Simuler l’utilisation d’une prise en charge',
+    nom: 'Simuler l’utilisation d’une attestation',
     description: 'Enregistrer la date d’utilisation simulée d’une attestation validée.',
     module: 'attestations',
   },
@@ -194,7 +194,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
   },
   {
     code: 'notifications.prise_en_charge',
-    nom: 'Notifications : prise en charge',
+    nom: 'Notifications : attestations',
     description:
       'Être notifié des bénéficiaires et des demandes et modifications d’attestations.',
     module: 'notification',
@@ -208,7 +208,7 @@ export const CATALOGUE_PERMISSIONS: readonly PermissionDefinition[] = [
   },
   {
     code: 'notifications.referentiels',
-    nom: 'Notifications : référentiels',
+    nom: 'Notifications : données de référence',
     description:
       'Être notifié des changements de catégories, structures et lieux.',
     module: 'notification',
