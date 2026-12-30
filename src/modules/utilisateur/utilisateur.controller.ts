@@ -275,10 +275,10 @@ export class UtilisateurController {
     };
   }
 
-  /** Réactive l'utilisateur et son identité Keycloak. */
+  /** Réactive l'utilisateur et son identité Keycloak. Même permission que la désactivation. */
   @Post(':id/reactiver')
   @Notifier('UTILISATEUR_MODIFIE')
-  @RequiertPermissions('utilisateurs.modifier')
+  @RequiertPermissions('utilisateurs.supprimer')
   @HttpCode(HttpStatus.OK)
   @ApiOkResponse({ type: UtilisateurReponseAvecMessageDto })
   @ApiOperation({
