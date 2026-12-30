@@ -244,7 +244,7 @@ Une demande (`suppression.demandes_suppression`) porte :
 - l'option « avec éléments dépendants » (vraie par défaut) ;
 - un motif obligatoire ;
 - le statut : `EN_ATTENTE`, `APPROUVEE`, `REJETEE` ou `ANNULEE` ;
-- le demandeur, le décideur, les dates et le commentaire de décision.
+- le demandeur, le décideur, les dates et le commentaire de rejet.
 
 Chaque ligne entraînée est un élément de la demande (`elements_demande_suppression`), avec un rôle :
 
@@ -295,7 +295,7 @@ Sans l'option « avec éléments dépendants », une demande est refusée (409) 
 ### Frontend
 
 - **Boîte de dialogue commune** : elle est utilisée par les agents, la famille, les prestataires, les référentiels et les attestations. Elle affiche l'arbre des lignes entraînées, l'option « avec éléments dépendants » et le motif.
-- **Page « Demandes de suppression »** : filtre par statut, arbre de chaque demande, approbation ou rejet avec commentaire, annulation de sa propre demande.
+- **Page « Demandes de suppression »** : filtre par statut, arbre de chaque demande, approbation, ou rejet avec un commentaire facultatif, annulation de sa propre demande.
 - **Mode mock** : supprimé le 17/12/2026 (`d76fcb0`, memoire-fd). Le frontend n'utilise plus que l'API.
 
 ## 7. État des constats

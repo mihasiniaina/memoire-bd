@@ -59,8 +59,9 @@ export class CreerDemandeSuppressionDto extends CibleSuppressionDto {
   motif!: string;
 }
 
+/** Corps du rejet d'une demande ; l'approbation n'a pas de commentaire. */
 export class DecisionDemandeSuppressionDto {
-  @ApiPropertyOptional({ example: 'Vérifié avec le service RH.' })
+  @ApiPropertyOptional({ example: 'Agent encore en activité.' })
   @IsOptional()
   @IsString()
   @MaxLength(1000)

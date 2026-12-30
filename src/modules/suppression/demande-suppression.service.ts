@@ -296,12 +296,11 @@ export class DemandeSuppressionService {
    *
    * @param demandeId - Identifiant de la demande.
    * @param acteurId - Utilisateur qui décide.
-   * @param commentaire - Commentaire facultatif de la décision.
    * @throws DecisionInterditeError si l'acteur est le demandeur.
    * @throws DemandePerimeeError si de nouvelles lignes dépendantes sont apparues.
    * @throws EncoreUtiliseError si des lignes à déplacer d'abord y sont rattachées.
    */
-  async approuver(demandeId: number, acteurId: number, commentaire?: string) {
+  async approuver(demandeId: number, acteurId: number) {
     const fichiers: string[] = [];
     const resultat = await this.decider(
       demandeId,
@@ -327,7 +326,7 @@ export class DemandeSuppressionService {
             () => new DemandePerimeeError(demandeId, [element.libelle]),
           );
         }
-        return { statut: StatutDemandeSuppression.APPROUVEE, commentaire };
+        return { statut: StatutDemandeSuppression.APPROUVEE };
       },
     );
     await this.effacerFichiers(fichiers);
@@ -337,6 +336,7 @@ export class DemandeSuppressionService {
   /**
    * Refuse la demande : toutes ses lignes redeviennent actives.
    *
+   * @param commentaire - Commentaire facultatif, transmis au demandeur.
    * @throws DecisionInterditeError si l'acteur est le demandeur (il doit annuler).
    */
   rejeter(demandeId: number, acteurId: number, commentaire?: string) {

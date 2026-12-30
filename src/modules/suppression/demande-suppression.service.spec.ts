@@ -404,12 +404,12 @@ describe('décision', () => {
     const { prestataires } = await creerLieuAvecPrestataires(1);
     const demande = await demander('prestataire', prestataires[0].id);
 
-    const decidee = await service.approuver(demande.id, APPROBATEUR, 'OK');
+    const decidee = await service.approuver(demande.id, APPROBATEUR);
 
     expect(decidee).toMatchObject({
       statut: 'APPROUVEE',
       decideeParId: APPROBATEUR,
-      commentaireDecision: 'OK',
+      commentaireDecision: null,
     });
     expect(decidee.decideeLe).toBeInstanceOf(Date);
     expect(decidee.elements.every((e) => !e.active)).toBe(true);
@@ -432,7 +432,12 @@ describe('décision', () => {
     const { categorie, prestataires } = await creerLieuAvecPrestataires(1);
     const demande = await demander('categoriePrestataire', categorie.id);
 
-    await service.rejeter(demande.id, APPROBATEUR, 'Encore utilisé');
+    await expect(
+      service.rejeter(demande.id, APPROBATEUR, 'Encore utilisé'),
+    ).resolves.toMatchObject({
+      statut: 'REJETEE',
+      commentaireDecision: 'Encore utilisé',
+    });
 
     expect(await statut('pec.categories_prestataire', 'id', categorie.id)).toBeNull();
     expect(await statut('pec.prestataires', 'id', prestataires[0].id)).toBeNull();

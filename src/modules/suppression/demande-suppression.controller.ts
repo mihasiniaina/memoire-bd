@@ -130,10 +130,9 @@ export class DemandeSuppressionController {
   @ApiOkResponse({ type: DemandeSuppressionDto })
   async approuver(
     @Param('id', ParseIntPipe) id: number,
-    @Body() corps: DecisionDemandeSuppressionDto,
     @AuthCourante() auth: AuthContext,
   ): Promise<DemandeSuppressionDto> {
-    await this.demandes.approuver(id, auth.utilisateur.id, corps.commentaire);
+    await this.demandes.approuver(id, auth.utilisateur.id);
     return versDetail(await this.demandes.detail(id));
   }
 
