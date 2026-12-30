@@ -165,7 +165,8 @@ export class RolesService {
 
   /**
    * Remplace toutes les permissions du rôle dans une transaction et enregistre
-   * la notification `ROLE_MODIFIE`.
+   * la notification `ROLE_MODIFIE`. N'écrit que les différences : le journal ne
+   * garde que les permissions réellement ajoutées ou retirées.
    *
    * @param id - Identifiant du rôle.
    * @param donnees - Codes des permissions à attribuer.
@@ -205,15 +206,13 @@ export class RolesService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.rolePermission.deleteMany({ where: { roleId: id } });
-      if (permissions.length > 0) {
-        await transaction.rolePermission.createMany({
-          data: permissions.map(({ id: permissionId }) => ({
-            roleId: id,
-            permissionId,
-          })),
-        });
-      }
+      await transaction.rolePermission.deleteMany({
+        where: { roleId: id, permissionId: { notIn: permissions.map((p) => p.id) } },
+      });
+      await transaction.rolePermission.createMany({
+        data: permissions.map(({ id: permissionId }) => ({ roleId: id, permissionId })),
+        skipDuplicates: true,
+      });
       await this.notifications.enregistrer(
         {
           type: 'ROLE_MODIFIE',

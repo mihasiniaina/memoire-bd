@@ -49,6 +49,8 @@ export const REFERENCES: Readonly<Record<string, string>> = {
                   FROM utilisateur.utilisateur WHERE id::text = ANY($1)`,
   role: `SELECT id::text AS cle, nom AS libelle FROM securite.roles WHERE id::text = ANY($1)`,
   groupe: `SELECT id::text AS cle, nom AS libelle FROM securite.groupes WHERE id::text = ANY($1)`,
+  permission: `SELECT id::text AS cle, nom AS libelle
+                 FROM securite.permissions WHERE id::text = ANY($1)`,
 };
 
 /** Description métier d'une table journalisée. */
@@ -200,6 +202,23 @@ export const TABLES: Readonly<Record<string, DefinitionTable>> = {
     colonnesMasquees: ['ajoute_le'],
     operations: { CREATION: 'Ajout au groupe', SUPPRESSION_PHYSIQUE: 'Retrait du groupe' },
   },
+  'securite.role_permissions': {
+    libelle: 'Permission d’un rôle',
+    referencesDesignation: { role_id: 'role', permission_id: 'permission' },
+    designation: (l, r) =>
+      `${ref(r, 'permission', l.permission_id) ?? 'Permission supprimée'} — ${ref(r, 'role', l.role_id) ?? 'rôle supprimé'}`,
+    clesEtrangeres: { role_id: 'role', permission_id: 'permission' },
+    operations: { CREATION: 'Permission donnée', SUPPRESSION_PHYSIQUE: 'Permission retirée' },
+  },
+  'securite.groupe_roles': {
+    libelle: 'Rôle d’un groupe',
+    referencesDesignation: { role_id: 'role', groupe_id: 'groupe' },
+    designation: (l, r) =>
+      `${ref(r, 'role', l.role_id) ?? 'Rôle supprimé'} — ${ref(r, 'groupe', l.groupe_id) ?? 'groupe supprimé'}`,
+    clesEtrangeres: { role_id: 'role', groupe_id: 'groupe' },
+    colonnesMasquees: ['attribue_le'],
+    operations: { CREATION: 'Rôle donné', SUPPRESSION_PHYSIQUE: 'Rôle retiré' },
+  },
   'securite.invitations': {
     libelle: 'Invitation',
     designation: (l) => `Invitation de ${texte(l.email)}`,
@@ -303,6 +322,7 @@ export const COLONNES: Readonly<Record<string, string>> = {
   utilisateur_id: 'Utilisateur concerné',
   role_id: 'Rôle',
   groupe_id: 'Groupe',
+  permission_id: 'Permission',
   super_admin: 'Titre de super admin',
   premiere_connexion_le: 'Première connexion',
   creee_par_id: 'Créée par',

@@ -54,11 +54,11 @@ afterAll(async () => {
 });
 
 describe('journalisation — triggers PostgreSQL', () => {
-  it('active le trigger sur les 23 tables suivies', async () => {
+  it('active le trigger sur les 25 tables suivies', async () => {
     const { rows } = await db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'journaliser'`,
     );
-    expect(rows[0].n).toBe(23);
+    expect(rows[0].n).toBe(25);
   });
 
   it('journalise une création avec l’acteur updated_by et l’action métier', async () => {

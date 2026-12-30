@@ -202,12 +202,14 @@ export class GroupesService {
     }
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.groupeRole.deleteMany({ where: { groupeId: id } });
-      if (roles.length > 0) {
-        await transaction.groupeRole.createMany({
-          data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
-        });
-      }
+      // N'écrit que les différences : le journal ne garde que les vrais changements.
+      await transaction.groupeRole.deleteMany({
+        where: { groupeId: id, roleId: { notIn: roles.map((r) => r.id) } },
+      });
+      await transaction.groupeRole.createMany({
+        data: roles.map(({ id: roleId }) => ({ groupeId: id, roleId })),
+        skipDuplicates: true,
+      });
       const { nom } = await transaction.groupe.findUniqueOrThrow({
         where: { id },
         select: { nom: true },

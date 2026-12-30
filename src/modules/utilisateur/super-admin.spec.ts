@@ -13,6 +13,7 @@ import {
   type Acteur,
 } from '../securite/authorization/super-admin.js';
 import { GroupesService } from '../securite/groupes/groupes.service.js';
+import { RolesService } from '../securite/roles/roles.service.js';
 import { InvitationsService } from '../securite/invitations/invitations.service.js';
 import { SuperAdminService } from './super-admin.service.js';
 import { UtilisateurService } from './utilisateur.service.js';
@@ -36,6 +37,7 @@ let db: PGlite;
 let prisma: PrismaClient;
 let utilisateurs: UtilisateurService;
 let groupes: GroupesService;
+let roles: RolesService;
 let invitations: InvitationsService;
 let titres: SuperAdminService;
 let groupe: number;
@@ -96,6 +98,7 @@ beforeAll(async () => {
     notifications,
   );
   groupes = new GroupesService(service, notifications);
+  roles = new RolesService(service, notifications);
   titres = new SuperAdminService(notifications);
 }, 60_000);
 
@@ -287,6 +290,29 @@ describe('Titre de super admin', () => {
     expect(await entrees()).toBe(avant);
     await utilisateurs.definirRoles(PRINCIPAL, AVEC_DROITS, []);
     expect(await entrees()).toBe(avant + 1);
+  });
+
+  it('journalise les permissions d’un rôle et les rôles d’un groupe, sans les lignes inchangées', async () => {
+    await prisma.permission.createMany({
+      data: ['utilisateurs.lire', 'roles.lire'].map((code) => ({ code, nom: code, module: 'essai' })),
+      skipDuplicates: true,
+    });
+    const operations = async (tableCible: string, debut: string) =>
+      (await prisma.journalAction.findMany({
+        where: { tableCible, identifiantLigne: { startsWith: `${debut}:` } },
+        orderBy: { id: 'asc' },
+      })).map((e) => e.operation);
+    const role = await roles.creer({ code: 'JOURNAL', nom: 'Journal' });
+    await roles.definirPermissions(role.id, { permissions: ['utilisateurs.lire', 'roles.lire'] });
+    await roles.definirPermissions(role.id, { permissions: ['utilisateurs.lire'] });
+    expect(await operations('role_permissions', String(role.id))).toEqual([
+      'CREATION', 'CREATION', 'SUPPRESSION_PHYSIQUE',
+    ]);
+
+    await groupes.definirRoles(groupe, { roles: ['JOURNAL'] });
+    await groupes.definirRoles(groupe, { roles: ['JOURNAL'] });
+    await groupes.definirRoles(groupe, { roles: [] });
+    expect(await operations('groupe_roles', String(groupe))).toEqual(['CREATION', 'SUPPRESSION_PHYSIQUE']);
   });
 });
 

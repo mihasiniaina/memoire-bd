@@ -91,13 +91,14 @@ async function synchroniserCatalogue(prisma: PrismaService): Promise<number> {
       select: { id: true },
     });
     await transaction.rolePermission.deleteMany({
-      where: { roleId: roleAdmin.id },
+      where: { roleId: roleAdmin.id, permissionId: { notIn: permissions.map(({ id }) => id) } },
     });
     await transaction.rolePermission.createMany({
       data: permissions.map(({ id }) => ({
         roleId: roleAdmin.id,
         permissionId: id,
       })),
+      skipDuplicates: true,
     });
   });
 
